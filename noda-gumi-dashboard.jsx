@@ -1354,6 +1354,24 @@ function bigOrderGroups_(list, min, today) {
              qty: items.reduce((t, o) => t + (Number(o.qty) || 0), 0), items };
   });
 }
+/* ★ 11/14「月内合計見たい」：月ごとの合計（大口だけ・その月の注文全部）。サイズ別も（純関数）
+   → [{ month: "26/11", label: "2026年11月", count, qty, by: {"20kg": n}, allQty, allCount }] */
+function bigOrderMonths_(list, min) {
+  const m = {};
+  (list || []).forEach((o) => {
+    const d = String((o && o.date) || ""), k = /^\d{2}\/\d{2}\//.test(d) ? d.slice(0, 5) : "";
+    const x = m[k] = m[k] || { month: k, label: k ? "20" + k.slice(0, 2) + "年" + Number(k.slice(3, 5)) + "月" : "日付なし", count: 0, qty: 0, by: {}, allQty: 0, allCount: 0 };
+    const q = Number(o.qty) || 0;
+    x.allQty += q; x.allCount++;
+    if (q < min) return;
+    x.qty += q; x.count++;
+    const sz = orderSizeLabel_(o.name) || "その他";
+    x.by[sz] = (x.by[sz] || 0) + q;
+  });
+  return Object.keys(m).sort().map((k) => m[k]);
+}
+const sizeLine_ = (by) => Object.keys(by).sort((a, b) => parseFloat(a) - parseFloat(b)).map((k) => k + " " + by[k].toLocaleString() + "本").join("・");
+
 function BigOrders({ list }) {
   const [min, setMin] = useState(100);
   // ★ 11/14「日にち毎にたためる様にして」：日ごとにたためる。最初はたたんで、日・件数・サイズ別の本数だけ出す
@@ -1382,8 +1400,24 @@ function BigOrders({ list }) {
       {!list && <p className="text-xs text-slate-400">受注出荷計画表を読み込み中…</p>}
       {list && groups.length === 0 && <p className="text-xs text-slate-400">{min}本以上の注文はありません。</p>}
       <div className="space-y-2">
-        {groups.map((gp) => (
-          <Card key={gp.date} className="overflow-hidden">
+        {groups.map((gp, gi) => (
+          <React.Fragment key={gp.date}>
+          {(gi === 0 || groups[gi - 1].date.slice(0, 5) !== gp.date.slice(0, 5)) && (() => {
+            const mo = bigOrderMonths_(list, min).find((x) => x.month === gp.date.slice(0, 5));
+            if (!mo) return null;
+            return (
+              <div data-big-month={mo.month} className="rounded-md px-3 py-2" style={{ background: NAVY, color: "#fff" }}>
+                <div className="flex items-baseline flex-wrap" style={{ columnGap: 8 }}>
+                  <span className="text-sm font-bold">{mo.label}</span>
+                  <span className="text-[11px] tabular-nums" style={{ color: "#cbd5e1" }}>{min}本以上 {mo.count}件</span>
+                  <span className="ml-auto text-base font-bold tabular-nums">{mo.qty.toLocaleString()}本</span>
+                </div>
+                <div className="text-[11px] tabular-nums" style={{ color: "#e2e8f0" }}>{sizeLine_(mo.by)}</div>
+                <div className="text-[10px] tabular-nums" style={{ color: "#94a3b8" }}>この月の注文ぜんぶ {mo.allCount}件・{mo.allQty.toLocaleString()}本</div>
+              </div>
+            );
+          })()}
+          <Card className="overflow-hidden">
             <button type="button" data-big-day={gp.date} onClick={() => setOpenDays((o) => Object.assign({}, o, { [gp.date]: !o[gp.date] }))}
               className="w-full text-left flex items-baseline flex-wrap px-3 py-1.5" style={{ columnGap: 8, background: gp.past ? "#fff7ed" : "#f1f5f9", border: "none" }}>
               <span className="text-sm font-bold" style={{ color: gp.past ? "#c2410c" : NAVY }}>{gp.label}</span>
@@ -1393,7 +1427,7 @@ function BigOrders({ list }) {
               {!openDays[gp.date] && (
                 <span className="block w-full text-[11px] tabular-nums" style={{ color: VIZ.ink2 }}>
                   {(() => { const by = {}; gp.items.forEach((o) => { const k = orderSizeLabel_(o.name) || "その他"; by[k] = (by[k] || 0) + (Number(o.qty) || 0); });
-                    return Object.keys(by).sort((a, b) => parseFloat(a) - parseFloat(b)).map((k) => k + " " + by[k].toLocaleString() + "本").join("・"); })()}
+                    return sizeLine_(by); })()}
                 </span>
               )}
             </button>
@@ -1410,6 +1444,7 @@ function BigOrders({ list }) {
               ))}
             </div>}
           </Card>
+          </React.Fragment>
         ))}
       </div>
     </div>

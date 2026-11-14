@@ -434,7 +434,7 @@ clasp deploy -i AKfycbwxqaHutswueMr_P_FEKqcIl9i0ffPGv_AMxTFRIMFFuLJKgYeawNDa-GNs
   ことで新規受注を拾う。土日はファイルが無いので「一番新しいファイルとその1つ前」を比べる。
 - **大口の注文**（11/14〜 落合さん「受注のとこで大口の注文が何がいつ入っているか見たい」）：LP容器の注文を全部 `orders` で渡し
   （キャッシュのキーは `orderPlan2`）、受注タブの一番上で本数（100／200／50本以上）で絞って出荷希望日ごとに並べる
-  （`BigOrders`・`bigOrderGroups_`。希望日を過ぎて表に残っている日はオレンジ）。テスト tools/big_orders_test.js。
+  （`BigOrders`・`bigOrderGroups_`。希望日を過ぎて表に残っている日はオレンジ。日ごとにたためる。月の見出しに月内合計＝大口の件数・本数・サイズ別と、その月の注文ぜんぶ `bigOrderMonths_`）。テスト tools/big_orders_test.js。
 
 ### 9.3 出荷作業指図書と出荷実績（`noda_ship_actuals_engine.js`）
 

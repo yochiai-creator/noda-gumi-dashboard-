@@ -2663,6 +2663,34 @@ function bigOrderGroups_(list, min, today) {
     };
   });
 }
+/* ★ 11/14「月内合計見たい」：月ごとの合計（大口だけ・その月の注文全部）。サイズ別も（純関数）
+   → [{ month: "26/11", label: "2026年11月", count, qty, by: {"20kg": n}, allQty, allCount }] */
+function bigOrderMonths_(list, min) {
+  const m = {};
+  (list || []).forEach(o => {
+    const d = String(o && o.date || ""),
+      k = /^\d{2}\/\d{2}\//.test(d) ? d.slice(0, 5) : "";
+    const x = m[k] = m[k] || {
+      month: k,
+      label: k ? "20" + k.slice(0, 2) + "年" + Number(k.slice(3, 5)) + "月" : "日付なし",
+      count: 0,
+      qty: 0,
+      by: {},
+      allQty: 0,
+      allCount: 0
+    };
+    const q = Number(o.qty) || 0;
+    x.allQty += q;
+    x.allCount++;
+    if (q < min) return;
+    x.qty += q;
+    x.count++;
+    const sz = orderSizeLabel_(o.name) || "その他";
+    x.by[sz] = (x.by[sz] || 0) + q;
+  });
+  return Object.keys(m).sort().map(k => m[k]);
+}
+const sizeLine_ = by => Object.keys(by).sort((a, b) => parseFloat(a) - parseFloat(b)).map(k => k + " " + by[k].toLocaleString() + "本").join("・");
 function BigOrders({
   list
 }) {
@@ -2724,8 +2752,44 @@ function BigOrders({
     className: "text-xs text-slate-400"
   }, min, "\u672C\u4EE5\u4E0A\u306E\u6CE8\u6587\u306F\u3042\u308A\u307E\u305B\u3093\u3002"), /*#__PURE__*/React.createElement("div", {
     className: "space-y-2"
-  }, groups.map(gp => /*#__PURE__*/React.createElement(Card, {
-    key: gp.date,
+  }, groups.map((gp, gi) => /*#__PURE__*/React.createElement(React.Fragment, {
+    key: gp.date
+  }, (gi === 0 || groups[gi - 1].date.slice(0, 5) !== gp.date.slice(0, 5)) && (() => {
+    const mo = bigOrderMonths_(list, min).find(x => x.month === gp.date.slice(0, 5));
+    if (!mo) return null;
+    return /*#__PURE__*/React.createElement("div", {
+      "data-big-month": mo.month,
+      className: "rounded-md px-3 py-2",
+      style: {
+        background: NAVY,
+        color: "#fff"
+      }
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "flex items-baseline flex-wrap",
+      style: {
+        columnGap: 8
+      }
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "text-sm font-bold"
+    }, mo.label), /*#__PURE__*/React.createElement("span", {
+      className: "text-[11px] tabular-nums",
+      style: {
+        color: "#cbd5e1"
+      }
+    }, min, "\u672C\u4EE5\u4E0A ", mo.count, "\u4EF6"), /*#__PURE__*/React.createElement("span", {
+      className: "ml-auto text-base font-bold tabular-nums"
+    }, mo.qty.toLocaleString(), "\u672C")), /*#__PURE__*/React.createElement("div", {
+      className: "text-[11px] tabular-nums",
+      style: {
+        color: "#e2e8f0"
+      }
+    }, sizeLine_(mo.by)), /*#__PURE__*/React.createElement("div", {
+      className: "text-[10px] tabular-nums",
+      style: {
+        color: "#94a3b8"
+      }
+    }, "\u3053\u306E\u6708\u306E\u6CE8\u6587\u305C\u3093\u3076 ", mo.allCount, "\u4EF6\u30FB", mo.allQty.toLocaleString(), "\u672C"));
+  })(), /*#__PURE__*/React.createElement(Card, {
     className: "overflow-hidden"
   }, /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -2767,7 +2831,7 @@ function BigOrders({
       const k = orderSizeLabel_(o.name) || "その他";
       by[k] = (by[k] || 0) + (Number(o.qty) || 0);
     });
-    return Object.keys(by).sort((a, b) => parseFloat(a) - parseFloat(b)).map(k => k + " " + by[k].toLocaleString() + "本").join("・");
+    return sizeLine_(by);
   })())), openDays[gp.date] && /*#__PURE__*/React.createElement("div", {
     className: "divide-y divide-slate-100"
   }, gp.items.map((o, i) => /*#__PURE__*/React.createElement("div", {
@@ -2794,7 +2858,7 @@ function BigOrders({
     style: {
       color: VIZ.ink
     }
-  }, Number(o.qty).toLocaleString()))))))));
+  }, Number(o.qty).toLocaleString())))))))));
 }
 function OrdersTab({
   orders,
