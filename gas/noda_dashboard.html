@@ -2667,6 +2667,8 @@ function BigOrders({
   list
 }) {
   const [min, setMin] = useState(100);
+  // ★ 11/14「日にち毎にたためる様にして」：日ごとにたためる。最初はたたんで、日・件数・サイズ別の本数だけ出す
+  const [openDays, setOpenDays] = useState({});
   const today = (() => {
     const d = new Date(),
       p = n => n < 10 ? "0" + n : String(n);
@@ -2693,7 +2695,30 @@ function BigOrders({
     style: chip(min === v)
   }, lab)), /*#__PURE__*/React.createElement("span", {
     className: "text-[11px] text-slate-500 ml-auto tabular-nums"
-  }, count, "\u4EF6\u30FB", total.toLocaleString(), "\u672C")), !list && /*#__PURE__*/React.createElement("p", {
+  }, count, "\u4EF6\u30FB", total.toLocaleString(), "\u672C")), groups.length > 0 && (() => {
+    const allOpen = groups.every(gp => openDays[gp.date]);
+    return /*#__PURE__*/React.createElement("div", {
+      className: "flex mb-1.5",
+      style: {
+        justifyContent: "flex-end"
+      }
+    }, /*#__PURE__*/React.createElement("button", {
+      "data-big-all": "1",
+      onClick: () => {
+        const o = {};
+        if (!allOpen) groups.forEach(gp => {
+          o[gp.date] = true;
+        });
+        setOpenDays(o);
+      },
+      className: "px-2 py-0.5 rounded text-[11px] font-semibold",
+      style: {
+        background: "#f1f5f9",
+        color: NAVY,
+        border: "none"
+      }
+    }, allOpen ? "全部たたむ ▲" : "全部ひらく ▼"));
+  })(), !list && /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-slate-400"
   }, "\u53D7\u6CE8\u51FA\u8377\u8A08\u753B\u8868\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026"), list && groups.length === 0 && /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-slate-400"
@@ -2702,10 +2727,17 @@ function BigOrders({
   }, groups.map(gp => /*#__PURE__*/React.createElement(Card, {
     key: gp.date,
     className: "overflow-hidden"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "flex items-baseline gap-2 px-3 py-1.5",
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    "data-big-day": gp.date,
+    onClick: () => setOpenDays(o => Object.assign({}, o, {
+      [gp.date]: !o[gp.date]
+    })),
+    className: "w-full text-left flex items-baseline flex-wrap px-3 py-1.5",
     style: {
-      background: gp.past ? "#fff7ed" : "#f1f5f9"
+      columnGap: 8,
+      background: gp.past ? "#fff7ed" : "#f1f5f9",
+      border: "none"
     }
   }, /*#__PURE__*/React.createElement("span", {
     className: "text-sm font-bold",
@@ -2718,11 +2750,25 @@ function BigOrders({
       color: "#c2410c"
     }
   }, "\u5E0C\u671B\u65E5\u3092\u904E\u304E\u3066\u307E\u3060"), /*#__PURE__*/React.createElement("span", {
+    className: "text-[11px] text-slate-500 tabular-nums"
+  }, gp.items.length, "\u4EF6"), /*#__PURE__*/React.createElement("span", {
     className: "ml-auto text-xs font-bold tabular-nums",
     style: {
       color: NAVY
     }
-  }, gp.qty.toLocaleString(), "\u672C")), /*#__PURE__*/React.createElement("div", {
+  }, gp.qty.toLocaleString(), "\u672C ", openDays[gp.date] ? "▲" : "▼"), !openDays[gp.date] && /*#__PURE__*/React.createElement("span", {
+    className: "block w-full text-[11px] tabular-nums",
+    style: {
+      color: VIZ.ink2
+    }
+  }, (() => {
+    const by = {};
+    gp.items.forEach(o => {
+      const k = orderSizeLabel_(o.name) || "その他";
+      by[k] = (by[k] || 0) + (Number(o.qty) || 0);
+    });
+    return Object.keys(by).sort((a, b) => parseFloat(a) - parseFloat(b)).map(k => k + " " + by[k].toLocaleString() + "本").join("・");
+  })())), openDays[gp.date] && /*#__PURE__*/React.createElement("div", {
     className: "divide-y divide-slate-100"
   }, gp.items.map((o, i) => /*#__PURE__*/React.createElement("div", {
     key: i,

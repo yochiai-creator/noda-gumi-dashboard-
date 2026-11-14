@@ -48,15 +48,25 @@ chk('空でも落ちない', f.bigOrderGroups_(null, 100, '2026-11-14').length =
   await page.locator('button', { hasText: '受注・指図書' }).first().click();
   await page.waitForTimeout(800);
   console.log('■ 画面');
+  // ★ 11/14「日にち毎にたためる様にして」：最初はたたんで、日・件数・サイズ別の本数だけ
+  const t0 = await page.evaluate(() => (document.querySelector('[data-big-orders]') || {}).innerText || '');
+  chk('★最初は日ごとにたたんである（日・件数・サイズ別の本数）', await page.locator('[data-big-row]').count() === 0 && /11\/14（土）\s*3件\s*500本[\s\S]*20kg 200本・50kg 300本/.test(t0), t0);
+  await page.locator('[data-big-day="26/11/14"]').click(); await page.waitForTimeout(200);
+  chk('★日を押すとその日だけひらく', await page.locator('[data-big-row]').count() === 3);
+  await page.locator('[data-big-day="26/11/14"]').click(); await page.waitForTimeout(200);
+  chk('もう一度押すとたたむ', await page.locator('[data-big-row]').count() === 0);
+  await page.locator('[data-big-all]').click(); await page.waitForTimeout(200);
+  chk('★「全部ひらく」で全部', await page.locator('[data-big-row]').count() === 5);
   const t = await page.evaluate(() => (document.querySelector('[data-big-orders]') || {}).innerText || '');
   chk('★受注タブの一番上に「大口の注文」', /大口の注文/.test(await page.evaluate(() => document.body.innerText)) && !!t, t.slice(0, 200));
   chk('★日ごと（11/10・11/14・11/20）に、サイズ・出荷先・本数', /11\/10（火）[\s\S]*150本[\s\S]*11\/14（土）[\s\S]*500本[\s\S]*50kg[\s\S]*りゅうせき[\s\S]*300[\s\S]*11\/20（金）/.test(t), t);
   chk('★引当があれば出す', /引当 100本/.test(t), t);
   await page.locator('[data-big-min="200"]').click(); await page.waitForTimeout(200);
-  chk('★「200本以上」で絞れる', await page.locator('[data-big-row]').count() === 2);
+  chk('★「200本以上」で絞れる（ひらいたまま）', await page.locator('[data-big-row]').count() === 2);
   const w = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
   chk('390pxからはみ出さない', w.doc <= w.win, w);
   await page.locator('[data-big-min="100"]').click(); await page.waitForTimeout(200);
+  await page.locator('[data-big-all]').click(); await page.locator('[data-big-day="26/11/14"]').click(); await page.waitForTimeout(200);
   await page.evaluate(() => document.querySelector('[data-big-orders]').scrollIntoView());
   await page.screenshot({ path: SP + '/big_orders.png' });
   chk('画面のエラーなし', errs.length === 0, errs);

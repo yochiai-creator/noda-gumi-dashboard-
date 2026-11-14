@@ -1356,6 +1356,8 @@ function bigOrderGroups_(list, min, today) {
 }
 function BigOrders({ list }) {
   const [min, setMin] = useState(100);
+  // ★ 11/14「日にち毎にたためる様にして」：日ごとにたためる。最初はたたんで、日・件数・サイズ別の本数だけ出す
+  const [openDays, setOpenDays] = useState({});
   const today = (() => { const d = new Date(), p = (n) => (n < 10 ? "0" + n : String(n)); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); })();
   const groups = bigOrderGroups_(list, min, today);
   const chip = (on) => ({ background: on ? NAVY : "#f1f5f9", color: on ? "#fff" : VIZ.ink2, border: "none" });
@@ -1368,17 +1370,34 @@ function BigOrders({ list }) {
         ))}
         <span className="text-[11px] text-slate-500 ml-auto tabular-nums">{count}件・{total.toLocaleString()}本</span>
       </div>
+      {groups.length > 0 && (() => {
+        const allOpen = groups.every((gp) => openDays[gp.date]);
+        return (
+          <div className="flex mb-1.5" style={{ justifyContent: "flex-end" }}>
+            <button data-big-all="1" onClick={() => { const o = {}; if (!allOpen) groups.forEach((gp) => { o[gp.date] = true; }); setOpenDays(o); }}
+              className="px-2 py-0.5 rounded text-[11px] font-semibold" style={{ background: "#f1f5f9", color: NAVY, border: "none" }}>{allOpen ? "全部たたむ ▲" : "全部ひらく ▼"}</button>
+          </div>
+        );
+      })()}
       {!list && <p className="text-xs text-slate-400">受注出荷計画表を読み込み中…</p>}
       {list && groups.length === 0 && <p className="text-xs text-slate-400">{min}本以上の注文はありません。</p>}
       <div className="space-y-2">
         {groups.map((gp) => (
           <Card key={gp.date} className="overflow-hidden">
-            <div className="flex items-baseline gap-2 px-3 py-1.5" style={{ background: gp.past ? "#fff7ed" : "#f1f5f9" }}>
+            <button type="button" data-big-day={gp.date} onClick={() => setOpenDays((o) => Object.assign({}, o, { [gp.date]: !o[gp.date] }))}
+              className="w-full text-left flex items-baseline flex-wrap px-3 py-1.5" style={{ columnGap: 8, background: gp.past ? "#fff7ed" : "#f1f5f9", border: "none" }}>
               <span className="text-sm font-bold" style={{ color: gp.past ? "#c2410c" : NAVY }}>{gp.label}</span>
               {gp.past && <span className="text-[10px] font-semibold" style={{ color: "#c2410c" }}>希望日を過ぎてまだ</span>}
-              <span className="ml-auto text-xs font-bold tabular-nums" style={{ color: NAVY }}>{gp.qty.toLocaleString()}本</span>
-            </div>
-            <div className="divide-y divide-slate-100">
+              <span className="text-[11px] text-slate-500 tabular-nums">{gp.items.length}件</span>
+              <span className="ml-auto text-xs font-bold tabular-nums" style={{ color: NAVY }}>{gp.qty.toLocaleString()}本 {openDays[gp.date] ? "▲" : "▼"}</span>
+              {!openDays[gp.date] && (
+                <span className="block w-full text-[11px] tabular-nums" style={{ color: VIZ.ink2 }}>
+                  {(() => { const by = {}; gp.items.forEach((o) => { const k = orderSizeLabel_(o.name) || "その他"; by[k] = (by[k] || 0) + (Number(o.qty) || 0); });
+                    return Object.keys(by).sort((a, b) => parseFloat(a) - parseFloat(b)).map((k) => k + " " + by[k].toLocaleString() + "本").join("・"); })()}
+                </span>
+              )}
+            </button>
+            {openDays[gp.date] && <div className="divide-y divide-slate-100">
               {gp.items.map((o, i) => (
                 <div key={i} data-big-row="1" className="flex items-baseline gap-2 px-3 py-1.5">
                   <span className="text-[12px] font-semibold shrink-0" style={{ color: VIZ.ink, minWidth: 40 }}>{orderSizeLabel_(o.name) || "—"}</span>
@@ -1389,7 +1408,7 @@ function BigOrders({ list }) {
                   <span className="text-sm font-bold tabular-nums shrink-0" style={{ color: VIZ.ink }}>{Number(o.qty).toLocaleString()}</span>
                 </div>
               ))}
-            </div>
+            </div>}
           </Card>
         ))}
       </div>
