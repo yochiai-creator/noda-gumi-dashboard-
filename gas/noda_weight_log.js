@@ -484,12 +484,13 @@ function wlog_addBizDays_(ymd, n) {
   }
   return d.toISOString().slice(0, 10);
 }
-/* 受検済にしてよい自動ロット（純関数）。メールで送って作った未受検で、作った日から2営業日たったもの。→ [{ id, due }] */
+/* 受検済にしてよい自動ロット（純関数）。成績表から作った未受検で、生産日から2営業日たったもの。→ [{ id, due }] */
 function wlog_inspectDue_(lots, today) {
   return (lots || []).filter(function (l) {
     return l.状態 === '未受検' && String(l.登録者 || '') === WLOG_CONFIG.AUTO_WHO && /メールで送った|を入力した/.test(String(l.備考 || ''));
   }).map(function (l) {
-    return { id: l.ロットID, due: wlog_addBizDays_(String(l.登録日時 || l.生産日 || ''), WLOG_CONFIG.INSPECT_AFTER) };
+    // 数え始めは生産日（量り終えた日＝成績表の入力が終わった日）。lot_readAll_ の形には登録日時が無い
+    return { id: l.ロットID, due: wlog_addBizDays_(String(l.生産日 || ''), WLOG_CONFIG.INSPECT_AFTER) };
   }).filter(function (x) { return x.due && x.due <= today; });
 }
 function wlog_applyInspect_(due) {

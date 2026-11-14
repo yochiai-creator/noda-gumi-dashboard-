@@ -521,7 +521,7 @@ function lot_revertAutoStockIn_() {
         var 引いた = 0;
         // 11/14「２営業日後に受検を受けるから受検済になる」：作った日から2営業日たっていなければ生産・未受検に
         var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
-        var due = typeof wlog_addBizDays_ === 'function' ? wlog_addBizDays_(String(found.lot.登録日時 || found.lot.生産日 || ''), 2) : '';
+        var due = typeof wlog_addBizDays_ === 'function' ? wlog_addBizDays_(String(found.lot.生産日 || ''), 2) : '';   // 生産日から2営業日
         var st = due && due > today ? '未受検' : '受検済';
         lot_writeRow_(found.rowNo, function (row, H) {
           row[H['状態']] = st;
