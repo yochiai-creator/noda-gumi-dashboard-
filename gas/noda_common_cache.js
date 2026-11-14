@@ -224,7 +224,7 @@ function nc_peekMany_(names) {
      ここでは作らない（キャッシュを見るだけ）。無かったものは missing で返し、
      画面がそれだけを今までどおり1本ずつ取りに行く。 */
 var NC_BUNDLE_KEYS = {
-  inventory: 'inventory', shipping: 'shipping', orderPlan: 'orderPlan', dispatch: 'dispatch',
+  inventory: 'inventory', shipping: 'shipping', orderPlan: 'orderPlan2', dispatch: 'dispatch',
   invTrend: 'inventoryTrend', monthly: 'monthlyCombined', dispGrid: 'dispatchGrid_0',
   armPlan: 'armPlan2', armMonthly: 'armMonthly', yardMap: 'yardMapBoth2', plan: 'prodPlan3'
 };
@@ -269,7 +269,7 @@ function nc_splitChunks_(s, n) {
  * フロントの更新ボタン（force指定）で取り直せば足りるが、手動で消したい場合用。
  */
 function clearDashboardCache() {
-  var names = ['inventory', 'shipping', 'orderPlan', 'dispatch',
+  var names = ['inventory', 'shipping', 'orderPlan', 'orderPlan2', 'dispatch',
                'shipActuals', 'inventoryTrend', 'monthlyCombined', 'dispatchMonthly'];
   // 今の世代ぶんに加えて、古い世代のキーも消しておく（消し漏れが残らないように）
   var keys = [];

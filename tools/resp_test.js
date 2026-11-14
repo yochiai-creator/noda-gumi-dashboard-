@@ -15,7 +15,7 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); }
   else { fail++; console.log('  FAIL ' + n + (e !== undefined ? '  -> ' + JSON.stringify(e).slice(0, 300) : '')); } };
 
 (async () => {
-  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const data = {}; Object.keys(REPLY).forEach((k) => { data[k] = REPLY[k](); });
   const openAt = async (w, h) => {
     const ctx = await b.newContext({ viewport: { width: w, height: h }, isMobile: w < 600, hasTouch: w < 1000 });

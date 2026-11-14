@@ -28,7 +28,7 @@ const locs = recs.map(s.yardtab_shape_);
     getProdLots: { error: null, lots: [], totals: {} }, getContainerTypes: { error: null, types: [] },
     getProdPlanData: { error: null, daily: { 工場: [] }, monthly: { 行: [] } },
   });
-  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
   page.on('dialog', (d) => d.accept());
   await page.addInitScript(({ d }) => {

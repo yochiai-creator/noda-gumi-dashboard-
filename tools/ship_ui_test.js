@@ -27,7 +27,7 @@ const PROG = {
 
 (async () => {
   const data = {}; Object.keys(REPLY).forEach((k) => { data[k] = REPLY[k](); });
-  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
   page.on('dialog', (d) => d.accept());
   await page.addInitScript(({ d, prog }) => {

@@ -141,7 +141,7 @@ const REPLY = {
     出荷の出所: '配車表', asOf: '2026-09-07', startMonth: '2026-04' }),
 };
 (async () => {
-  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   // 応答をそのまま埋め込む（非同期の橋渡しをすると取りこぼすため）

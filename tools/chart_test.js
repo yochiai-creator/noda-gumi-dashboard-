@@ -24,7 +24,7 @@ const REPLY = (() => {
 })();
 
 (async () => {
-  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
   const html = fs.readFileSync(path.join(__dirname, '../gas/noda_dashboard.html'), 'utf8');
   const data = {};

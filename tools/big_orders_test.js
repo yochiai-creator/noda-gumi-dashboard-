@@ -1,0 +1,66 @@
+// 受注タブの「大口の注文」（11/14 落合さん「受注のとこで大口の注文が何がいつ入っているか見たい」）のテスト
+const fs = require('fs');
+const src = fs.readFileSync(__dirname + '/preview.js', 'utf8');
+const head = src.slice(0, src.indexOf('(async () => {'));
+const { chromium, REPLY, html } = new Function('require', '__dirname', 'process', head + '; return { chromium, REPLY, html };')(require, __dirname, { argv: [] });
+const SP = '/tmp/claude-0/-home-user-GAS-/302da6aa-62eb-5fdd-b3ab-d0a545e5e7fd/scratchpad';
+let pass = 0, fail = 0;
+const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); } else { fail++; console.log('  FAIL ' + n + (e !== undefined ? '  -> ' + JSON.stringify(e).slice(0, 400) : '')); } };
+
+// 画面のコードから純関数を取り出す
+const jsx = fs.readFileSync(__dirname + '/../noda-gumi-dashboard.jsx', 'utf8');
+const grab = (n) => { const a = jsx.indexOf('function ' + n + '('); return jsx.slice(a, jsx.indexOf('\n}\n', a) + 2); };
+const f = new Function(grab('orderSizeLabel_') + grab('bigOrderGroups_') + '; return { orderSizeLabel_, bigOrderGroups_ };')();
+console.log('■ サイズの読み方・まとめ方');
+chk('★全角の「（２０ｋｇ）」を 20kg と読む', f.orderSizeLabel_('新軽量４７Ｌ（２０ｋｇ）ＬＰガス容器') === '20kg' && f.orderSizeLabel_('７１Ｌ（３０ｋｇ）　ＬＰガス容器') === '30kg' && f.orderSizeLabel_('新軽量１１８Ｌ（５０ｋｇ）ＬＰガス容器') === '50kg');
+const O = (date, no, size, qty, dest, asg) => ({ date, orderNo: no, name: '新軽量（' + size + 'ｋｇ）ＬＰガス容器'.replace('（', '（'), qty, assigned: asg || 0, dest });
+const LIST = [
+  O('26/11/02', '26-60864', '３０', 20, '沖縄石油ガス'),
+  O('26/11/14', '26-60939', '２０', 100, '沖縄ガス'), O('26/11/14', '26-60940', '２０', 100, '沖縄ガス'), O('26/11/14', '26-60978', '５０', 70, '㈱白石'),
+  O('26/11/14', '26-60944', '５０', 300, 'りゅうせき', 100),
+  O('26/11/10', '26-30001', '５０', 150, '東部液化石油'),
+  O('26/11/20', '26-10001', '２０', 400, 'イワタニ'),
+];
+let g = f.bigOrderGroups_(LIST, 100, '2026-11-14');
+chk('★100本以上だけ、出荷希望日の順', g.map((x) => x.date).join() === '26/11/10,26/11/14,26/11/20', g.map((x) => x.date));
+chk('★日ごとの合計と、多い順', g[1].qty === 500 && g[1].items[0].qty === 300 && g[1].items.length === 3, g[1]);
+chk('★今日より前の希望日は「過ぎている」', g[0].past === true && g[1].past === false, g.map((x) => x.past));
+chk('曜日も出す', g[1].label === '11/14（土）', g[1].label);
+g = f.bigOrderGroups_(LIST, 50, '2026-11-14');
+chk('50本以上なら70本も入る', g.find((x) => x.date === '26/11/14').items.length === 4);
+chk('空でも落ちない', f.bigOrderGroups_(null, 100, '2026-11-14').length === 0);
+
+(async () => {
+  const data = {}; Object.keys(REPLY).forEach((k) => { data[k] = REPLY[k](); });
+  data.getOrderPlanDashboardData = Object.assign({}, data.getOrderPlanDashboardData, { orders: LIST, recent: LIST.slice(0, 3) });
+  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
+  const page = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
+  const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
+  await page.addInitScript(({ d }) => {
+    function mk() { let ok = null; const px = new Proxy({}, { get(t, fn) {
+      if (fn === 'withSuccessHandler') return (f) => { ok = f; return px; }; if (fn === 'withFailureHandler') return () => px;
+      if (!(fn in d)) return undefined; return () => { setTimeout(() => { if (ok) ok(d[fn]); }, 0); return px; }; } }); return px; }
+    window.google = { script: { get run() { return mk(); }, host: {} } };
+  }, { d: data });
+  fs.writeFileSync(SP + '/big_page.html', html);
+  await page.goto('file://' + SP + '/big_page.html');
+  await page.waitForTimeout(1500);
+  await page.locator('button', { hasText: '受注・指図書' }).first().click();
+  await page.waitForTimeout(800);
+  console.log('■ 画面');
+  const t = await page.evaluate(() => (document.querySelector('[data-big-orders]') || {}).innerText || '');
+  chk('★受注タブの一番上に「大口の注文」', /大口の注文/.test(await page.evaluate(() => document.body.innerText)) && !!t, t.slice(0, 200));
+  chk('★日ごと（11/10・11/14・11/20）に、サイズ・出荷先・本数', /11\/10（火）[\s\S]*150本[\s\S]*11\/14（土）[\s\S]*500本[\s\S]*50kg[\s\S]*りゅうせき[\s\S]*300[\s\S]*11\/20（金）/.test(t), t);
+  chk('★引当があれば出す', /引当 100本/.test(t), t);
+  await page.locator('[data-big-min="200"]').click(); await page.waitForTimeout(200);
+  chk('★「200本以上」で絞れる', await page.locator('[data-big-row]').count() === 2);
+  const w = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
+  chk('390pxからはみ出さない', w.doc <= w.win, w);
+  await page.locator('[data-big-min="100"]').click(); await page.waitForTimeout(200);
+  await page.evaluate(() => document.querySelector('[data-big-orders]').scrollIntoView());
+  await page.screenshot({ path: SP + '/big_orders.png' });
+  chk('画面のエラーなし', errs.length === 0, errs);
+  await b.close();
+  console.log('\n===== ' + pass + ' PASS / ' + fail + ' FAIL =====');
+  process.exit(fail ? 1 : 0);
+})();

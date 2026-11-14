@@ -41,7 +41,8 @@ var ORDER_CONFIG = {
 //   PDF→Googleドキュメント変換が重く、計画表は日次更新なので30分。
 // force に true を渡すとキャッシュを無視して取り直す（画面の更新ボタン用）。
 function getOrderPlanDashboardData(force) {
-  return nc_cached_('orderPlan', force, 3600, getOrderPlanDashboardData_uncached_);
+  // ★ キーの「2」：11/14 LP容器の注文を全部（orders）渡すようにしたときに上げた（古い控えには無いので、すぐ捨てるため）
+  return nc_cached_('orderPlan2', force, 3600, getOrderPlanDashboardData_uncached_);
 }
 
 // ===== 実際の集計（キャッシュ無し。元の getOrderPlanDashboardData の中身そのまま） =====
@@ -52,6 +53,7 @@ function getOrderPlanDashboardData_uncached_() {
     totalOrders: 0,
     bySize: {},        // 商品種別 → 未出荷合計
     recent: [],         // 出荷希望日が近い注文
+    orders: [],         // ★ 11/14 落合さん「大口の注文が何がいつ入っているか見たい」：LP容器の注文を全部（画面で本数で絞って出荷希望日ごとに並べる）
     error: null
   };
 
@@ -70,6 +72,10 @@ function getOrderPlanDashboardData_uncached_() {
     data.totalOrders = orders.length;
     data.recent = lpOrders.slice(0, ORDER_CONFIG.RECENT_COUNT).map(function (o) {
       return { date: o.date, orderNo: o.orderNo, name: o.name, qty: o.qty, dest: o.dest };
+    });
+
+    data.orders = lpOrders.map(function (o) {
+      return { date: o.date, orderNo: o.orderNo, name: o.name, qty: o.qty, assigned: o.assigned, dest: o.dest };
     });
 
     data.bySize = ord_parseSummaryFromParagraphs_(paragraphs);

@@ -239,7 +239,7 @@ console.log('■ 期限は先読みの間隔より長い');
   fast.forEach(([f, re]) => { const t = ttl(f, re); chk('すぐ変わるもの ' + f + ' は10分＋余裕より長い（' + t + '秒）', t >= 20 * 60, t); });
   const slow = [
     ['Noda inventory engine.js', /nc_cached_\('inventory', force, (\d+)/],
-    ['noda_orderplan_engine.js', /nc_cached_\('orderPlan', force, (\d+)/],
+    ['noda_orderplan_engine.js', /nc_cached_\('orderPlan2?', force, (\d+)/],
     ['noda_inventory_history.js', /nc_cached_\('inventoryTrend', force, (\d+)/],
     ['noda_monthly_combined.js', /nc_cached_\('monthlyCombined', force, (\d+)/],
     ['noda_arm_ship.js', /nc_cached_\('armMonthly', force === true, (\d+)/],

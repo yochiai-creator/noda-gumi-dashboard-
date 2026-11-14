@@ -14,7 +14,7 @@ const chk = (name, cond, extra) => { if (cond) { pass++; console.log('  OK  ', n
   else { fail++; console.log('  ★NG ', name, extra === undefined ? '' : JSON.stringify(extra)); } };
 
 (async () => {
-  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
 

@@ -40,7 +40,7 @@ console.log('■ サーバ：渡してよいファイル');
 }
 
 (async () => {
-  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   // テスト用の2ページの PDF（本物の指図書は客先の情報があるので使わない）
   const mkp = await (await b.newContext()).newPage();
   await mkp.setContent('<div style="font:40px sans-serif;height:900px;border:8px solid #000">出荷作業指図書 1ページ目</div><div style="page-break-before:always;font:40px sans-serif">2ページ目</div>');

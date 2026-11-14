@@ -2632,12 +2632,131 @@ function DispatchTab({
     saving: saving
   }))));
 }
+
+/* ★ 11/14 落合さん「受注のとこで大口の注文が何がいつ入っているか見たい」：
+     受注出荷計画表のLP容器の注文から、本数の多いものを出荷希望日ごとに並べる（純関数）。
+     date は「26/11/14」（出荷希望日）。→ [{ date, label, past, qty, items:[…] }] */
+function orderSizeLabel_(name) {
+  const t = String(name || "").replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/ｋｇ|ＫＧ|Ｋｇ/g, "kg");
+  const m = t.match(/(\d+(?:\.\d+)?)\s*kg/i);
+  return m ? m[1] + "kg" : "";
+}
+function bigOrderGroups_(list, min, today) {
+  const W = ["日", "月", "火", "水", "木", "金", "土"];
+  const g = {};
+  (list || []).forEach(o => {
+    if (!o || !(Number(o.qty) >= min)) return;
+    const d = String(o.date || "");
+    (g[d] = g[d] || []).push(o);
+  });
+  return Object.keys(g).sort().map(d => {
+    const m = d.match(/^(\d{2})\/(\d{2})\/(\d{2})$/);
+    const iso = m ? "20" + m[1] + "-" + m[2] + "-" + m[3] : "";
+    const wd = m ? W[new Date(Number("20" + m[1]), Number(m[2]) - 1, Number(m[3])).getDay()] : "";
+    const items = g[d].slice().sort((a, b) => b.qty - a.qty);
+    return {
+      date: d,
+      label: m ? Number(m[2]) + "/" + Number(m[3]) + "（" + wd + "）" : d || "日付なし",
+      past: !!(iso && today && iso < today),
+      qty: items.reduce((t, o) => t + (Number(o.qty) || 0), 0),
+      items
+    };
+  });
+}
+function BigOrders({
+  list
+}) {
+  const [min, setMin] = useState(100);
+  const today = (() => {
+    const d = new Date(),
+      p = n => n < 10 ? "0" + n : String(n);
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+  })();
+  const groups = bigOrderGroups_(list, min, today);
+  const chip = on => ({
+    background: on ? NAVY : "#f1f5f9",
+    color: on ? "#fff" : VIZ.ink2,
+    border: "none"
+  });
+  const total = groups.reduce((t, x) => t + x.qty, 0),
+    count = groups.reduce((t, x) => t + x.items.length, 0);
+  return /*#__PURE__*/React.createElement("div", {
+    className: "mb-4",
+    "data-big-orders": "1"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex items-center gap-1.5 flex-wrap mb-2"
+  }, [[100, "100本以上"], [200, "200本以上"], [50, "50本以上"]].map(([v, lab]) => /*#__PURE__*/React.createElement("button", {
+    key: v,
+    onClick: () => setMin(v),
+    "data-big-min": v,
+    className: "px-2.5 py-1 rounded-md text-xs font-semibold",
+    style: chip(min === v)
+  }, lab)), /*#__PURE__*/React.createElement("span", {
+    className: "text-[11px] text-slate-500 ml-auto tabular-nums"
+  }, count, "\u4EF6\u30FB", total.toLocaleString(), "\u672C")), !list && /*#__PURE__*/React.createElement("p", {
+    className: "text-xs text-slate-400"
+  }, "\u53D7\u6CE8\u51FA\u8377\u8A08\u753B\u8868\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026"), list && groups.length === 0 && /*#__PURE__*/React.createElement("p", {
+    className: "text-xs text-slate-400"
+  }, min, "\u672C\u4EE5\u4E0A\u306E\u6CE8\u6587\u306F\u3042\u308A\u307E\u305B\u3093\u3002"), /*#__PURE__*/React.createElement("div", {
+    className: "space-y-2"
+  }, groups.map(gp => /*#__PURE__*/React.createElement(Card, {
+    key: gp.date,
+    className: "overflow-hidden"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex items-baseline gap-2 px-3 py-1.5",
+    style: {
+      background: gp.past ? "#fff7ed" : "#f1f5f9"
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-sm font-bold",
+    style: {
+      color: gp.past ? "#c2410c" : NAVY
+    }
+  }, gp.label), gp.past && /*#__PURE__*/React.createElement("span", {
+    className: "text-[10px] font-semibold",
+    style: {
+      color: "#c2410c"
+    }
+  }, "\u5E0C\u671B\u65E5\u3092\u904E\u304E\u3066\u307E\u3060"), /*#__PURE__*/React.createElement("span", {
+    className: "ml-auto text-xs font-bold tabular-nums",
+    style: {
+      color: NAVY
+    }
+  }, gp.qty.toLocaleString(), "\u672C")), /*#__PURE__*/React.createElement("div", {
+    className: "divide-y divide-slate-100"
+  }, gp.items.map((o, i) => /*#__PURE__*/React.createElement("div", {
+    key: i,
+    "data-big-row": "1",
+    className: "flex items-baseline gap-2 px-3 py-1.5"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-[12px] font-semibold shrink-0",
+    style: {
+      color: VIZ.ink,
+      minWidth: 40
+    }
+  }, orderSizeLabel_(o.name) || "—"), /*#__PURE__*/React.createElement("span", {
+    className: "min-w-0 flex-1"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "block text-[12px] truncate",
+    style: {
+      color: VIZ.ink
+    }
+  }, o.dest), /*#__PURE__*/React.createElement("span", {
+    className: "block text-[10px] text-slate-500 truncate"
+  }, "\u4F9D\u983CNo. ", o.orderNo, o.assigned > 0 ? "　引当 " + o.assigned + "本" : "")), /*#__PURE__*/React.createElement("span", {
+    className: "text-sm font-bold tabular-nums shrink-0",
+    style: {
+      color: VIZ.ink
+    }
+  }, Number(o.qty).toLocaleString()))))))));
+}
 function OrdersTab({
   orders,
   total,
   today,
   planBySize,
   planRecent,
+  planOrders,
   monthLabel
 }) {
   // サイズ別が読めていなければ「—」（0本と見分ける）
@@ -2645,7 +2764,14 @@ function OrdersTab({
   const fmt = n => n == null ? "—" : n.toLocaleString();
   return /*#__PURE__*/React.createElement("div", {
     className: "nd-tab"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "nd-full"
   }, /*#__PURE__*/React.createElement(Collapsible, {
+    title: "\u5927\u53E3\u306E\u6CE8\u6587",
+    note: "\u53D7\u6CE8\u51FA\u8377\u8A08\u753B\u8868\u306ELP\u5BB9\u5668\u30FB\u51FA\u8377\u5E0C\u671B\u65E5\u306E\u9806"
+  }, /*#__PURE__*/React.createElement(BigOrders, {
+    list: planOrders
+  }))), /*#__PURE__*/React.createElement(Collapsible, {
     title: "\u53D7\u6CE8\u51FA\u8377\u8A08\u753B\u8868 \u6982\u8981",
     note: "\u5171\u6709\u30C9\u30E9\u30A4\u30D6\u30FB\u65E5\u6B21\u81EA\u52D5\u53D6\u5F97",
     closedNote: "受注 " + fmt(planLpTotal) + " 本"
@@ -10770,6 +10896,7 @@ function App() {
     today: shippingToday,
     planBySize: planBySize,
     planRecent: planRecent,
+    planOrders: live.orderPlan ? live.orderPlan.orders || null : null,
     monthLabel: shippingMonthLabel
   }), tab === "yard" && /*#__PURE__*/React.createElement(YardTab, {
     inventory: inventory,
