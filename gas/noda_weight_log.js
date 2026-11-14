@@ -302,7 +302,8 @@ function wlog_planSent_(list, lots, wlots, from) {
   var isAuto = function (l) { return String(l.登録者 || '') === WLOG_CONFIG.AUTO_WHO; };
   var acts = [];
   (wlots || []).forEach(function (w) {
-    if (w.state !== '完了' || !w.sent || w.spec === WLOG_CONFIG.SOKO) return;
+    // ★ 11/14 落合さん「成績表入力 → 生産・未受検」：メールを待たず、成績表の入力が終わったら（重量転記アプリのロットが完了）作る
+    if (w.state !== '完了' || w.spec === WLOG_CONFIG.SOKO) return;
     var size = wlog_size_(w.kind);
     if (!size) return;
     var mine = (list || []).filter(function (r) { return r.pre === w.pre && r.num >= w.a && r.num <= w.b; });
@@ -322,7 +323,8 @@ function wlog_planSent_(list, lots, wlots, from) {
         if (e.状態 === '未受検' || Number(e.本数) < n || Number(e.容器No開始) !== lo || Number(e.容器No終了) !== hi) {
           acts.push({ op: 'update', id: e.ロットID, a: lo, b: hi, n: Math.max(n, Number(e.本数)),
                       add: e.置場番号 ? Math.max(0, n - Number(e.本数)) : 0, 置場番号: e.置場番号 || '',
-                      state: e.状態 === '未受検' ? (e.置場番号 ? '入庫済' : '受検済') : '' });
+                      // ★ 11/14〜 状態はここでは変えない（受検済は作った日から2営業日で wlog_inspectDue_、入庫済は「◯◯ に入庫」）
+                      state: '' });
         }
         return;
       }
@@ -485,7 +487,7 @@ function wlog_addBizDays_(ymd, n) {
 /* 受検済にしてよい自動ロット（純関数）。メールで送って作った未受検で、作った日から2営業日たったもの。→ [{ id, due }] */
 function wlog_inspectDue_(lots, today) {
   return (lots || []).filter(function (l) {
-    return l.状態 === '未受検' && String(l.登録者 || '') === WLOG_CONFIG.AUTO_WHO && /メールで送った/.test(String(l.備考 || ''));
+    return l.状態 === '未受検' && String(l.登録者 || '') === WLOG_CONFIG.AUTO_WHO && /メールで送った|を入力した/.test(String(l.備考 || ''));
   }).map(function (l) {
     return { id: l.ロットID, due: wlog_addBizDays_(String(l.登録日時 || l.生産日 || ''), WLOG_CONFIG.INSPECT_AFTER) };
   }).filter(function (x) { return x.due && x.due <= today; });
@@ -528,7 +530,7 @@ function wlog_applyLots_(acts) {
           put('容器接頭辞', x.pre); put('容器No開始', "'" + wlog_pad_(x.a, x.width)); put('容器No終了', "'" + wlog_pad_(x.b, x.width));
           put('本数', x.n); put('状態', x.state || '未受検'); put('出荷済本数', 0);
           if (x.state === '受検済') put('受検日', String(now).slice(0, 10));
-          put('備考', WLOG_CONFIG.AUTO_NOTE + (x.wlot ? '（成績表 ' + x.wlot + ' をメールで送った）' : '') +
+          put('備考', WLOG_CONFIG.AUTO_NOTE + (x.wlot ? '（成績表 ' + x.wlot + ' を入力した）' : '') +
             (x.part ? '・' + x.part + (x.part === 'バラ' ? '（' + WLOG_CONFIG.PALLET20.BARA_PLACES.join('・') + 'のどれかに置く）' : '（パレット満タン）') : ''));
           put('登録者', WLOG_CONFIG.AUTO_WHO); put('登録日時', now); put('更新日時', now);
           sheet.appendRow(row);
