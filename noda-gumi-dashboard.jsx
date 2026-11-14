@@ -531,8 +531,8 @@ const LOT_AUTO_WHO = "（自動：重量転記）";
 /* 20kg のバラ（パレット28本の側）を置く置場。サーバの WLOG_CONFIG.PALLET20.BARA_PLACES と合わせる */
 const LOT_BARA_PLACES = ["11", "19", "18"];
 const LOT_FULL_PLACES = ["15"];   // 20kgの満タン（パレット72本）を置く所
-/* 状態の見せ方。受検済は「生産・未入庫」（11/14 落合さん「入庫ではなく生産・未入庫だよ」） */
-function lotStateLabel_(s) { return s === "受検済" ? "生産・未入庫" : s; }
+/* 状態の見せ方（11/14 落合さん）：成績表をメールで送ったら「生産・未受検」、2営業日後に受検を受けて「受検済・未入庫」、置場に置いて入庫済 */
+function lotStateLabel_(s) { return s === "未受検" ? "生産・未受検" : s === "受検済" ? "受検済・未入庫" : s; }
 /* 11/4 落合さん「このログ長くて見にくい」：生産の流れのロット一覧で、もう何もしなくてよい入庫済・出荷済は1行にする。
    重量転記から自動でできた20kgの満タン・バラは、同じ成績表（100本の組）のものを1行にまとめる。
    未受検・受検済（ボタンを押すもの）はカードのまま（純関数） */
@@ -643,10 +643,10 @@ function ProdLotCard({ data, types, locations, onAdd, onInspect, onStockIn, onCa
                   pickFor === "place:" + l.ロットID ? (
                     <span className="block mt-1">
                       <span className="block text-[10px] mb-1" style={{ color: VIZ.ink2 }}>どの置場に置きましたか</span>
-                      {/* ★ 20kg のバラ（28本の側）は 11・19・18 のどれかに置く（11/2 落合さん）。先に大きく出す */}
-                      {/バラ/.test(l.備考 || "") && (
+                      {/* ★ 20kg のバラ（28本の側）は 11・19・18 のどれかに置く（11/2 落合さん）。満タンは15（11/14）。先に大きく出す */}
+                      {/(満タン|バラ)/.test(l.備考 || "") && (
                         <span className="flex flex-wrap gap-1 mb-1.5" data-bara-places="1">
-                          {LOT_BARA_PLACES.map((no) => locations.find((loc) => String(loc.no) === no)).filter(Boolean).map((loc) => (
+                          {(/満タン/.test(l.備考) ? LOT_FULL_PLACES : LOT_BARA_PLACES).map((no) => locations.find((loc) => String(loc.no) === no)).filter(Boolean).map((loc) => (
                             <button key={"b" + loc.no} disabled={saving} data-place-lot={loc.no}
                               onClick={() => onPlace(l.ロットID, loc.no, () => setPickFor(null))}
                               className="px-3 py-1.5 rounded-md text-[12px] font-bold text-white" style={{ background: NAVY }}>
@@ -783,7 +783,7 @@ function ProdLotCard({ data, types, locations, onAdd, onInspect, onStockIn, onCa
             style={{ background: filter === k ? LOT_TONE[k].fg : LOT_TONE[k].bg, border: "none" }}>
             <span className="block text-[10px]"
               style={{ color: filter === k ? "#fff" : LOT_TONE[k].fg }}>
-              {k === "出荷済" ? "今月 出荷済" : k === "受検済" ? "生産・未入庫" : k}
+              {k === "出荷済" ? "今月 出荷済" : lotStateLabel_(k)}
             </span>
             <span className="block text-[15px] font-bold tabular-nums"
               style={{ color: filter === k ? "#fff" : LOT_TONE[k].fg }}>
@@ -819,7 +819,7 @@ function ProdLotCard({ data, types, locations, onAdd, onInspect, onStockIn, onCa
       {/* ★ 2026/11/01〜 重量転記アプリで量った容器は、1時間おきに自動でロットになる（未受検・置場なし）。
              現場は「置場に置く」で置場を選ぶだけ。手で登録するのは、重量転記を通らないものだけ。 */}
       <span className="block text-[10px] mb-1.5" style={{ color: VIZ.ink2 }}>
-        重量転記アプリの成績表（100本）を完了してメールで送ると、100本ごとのロット（生産・未入庫）になります。置場に置いたら「入庫する」で置場を選んでください（20kgの満タンは15、バラは11・19・18を先に出します）。
+        重量転記アプリの成績表（100本）を完了してメールで送ると、100本ごとのロット（生産・未受検）になります。置いたら「置場に置く」（20kgの満タンは15、バラは11・19・18を先に出します）。2営業日後に受検済・未入庫になり、「◯◯ に入庫」で入庫済です。
       </span>
       {!adding ? (
         <button onClick={openAdd}

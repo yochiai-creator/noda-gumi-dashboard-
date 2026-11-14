@@ -1381,9 +1381,9 @@ const LOT_AUTO_WHO = "（自動：重量転記）";
 /* 20kg のバラ（パレット28本の側）を置く置場。サーバの WLOG_CONFIG.PALLET20.BARA_PLACES と合わせる */
 const LOT_BARA_PLACES = ["11", "19", "18"];
 const LOT_FULL_PLACES = ["15"]; // 20kgの満タン（パレット72本）を置く所
-/* 状態の見せ方。受検済は「生産・未入庫」（11/14 落合さん「入庫ではなく生産・未入庫だよ」） */
+/* 状態の見せ方（11/14 落合さん）：成績表をメールで送ったら「生産・未受検」、2営業日後に受検を受けて「受検済・未入庫」、置場に置いて入庫済 */
 function lotStateLabel_(s) {
-  return s === "受検済" ? "生産・未入庫" : s;
+  return s === "未受検" ? "生産・未受検" : s === "受検済" ? "受検済・未入庫" : s;
 }
 /* 11/4 落合さん「このログ長くて見にくい」：生産の流れのロット一覧で、もう何もしなくてよい入庫済・出荷済は1行にする。
    重量転記から自動でできた20kgの満タン・バラは、同じ成績表（100本の組）のものを1行にまとめる。
@@ -1556,10 +1556,10 @@ function ProdLotCard({
       style: {
         color: VIZ.ink2
       }
-    }, "\u3069\u306E\u7F6E\u5834\u306B\u7F6E\u304D\u307E\u3057\u305F\u304B"), /バラ/.test(l.備考 || "") && /*#__PURE__*/React.createElement("span", {
+    }, "\u3069\u306E\u7F6E\u5834\u306B\u7F6E\u304D\u307E\u3057\u305F\u304B"), /(満タン|バラ)/.test(l.備考 || "") && /*#__PURE__*/React.createElement("span", {
       className: "flex flex-wrap gap-1 mb-1.5",
       "data-bara-places": "1"
-    }, LOT_BARA_PLACES.map(no => locations.find(loc => String(loc.no) === no)).filter(Boolean).map(loc => /*#__PURE__*/React.createElement("button", {
+    }, (/満タン/.test(l.備考) ? LOT_FULL_PLACES : LOT_BARA_PLACES).map(no => locations.find(loc => String(loc.no) === no)).filter(Boolean).map(loc => /*#__PURE__*/React.createElement("button", {
       key: "b" + loc.no,
       disabled: saving,
       "data-place-lot": loc.no,
@@ -1725,7 +1725,7 @@ function ProdLotCard({
     style: {
       color: filter === k ? "#fff" : LOT_TONE[k].fg
     }
-  }, k === "出荷済" ? "今月 出荷済" : k === "受検済" ? "生産・未入庫" : k), /*#__PURE__*/React.createElement("span", {
+  }, k === "出荷済" ? "今月 出荷済" : lotStateLabel_(k)), /*#__PURE__*/React.createElement("span", {
     className: "block text-[15px] font-bold tabular-nums",
     style: {
       color: filter === k ? "#fff" : LOT_TONE[k].fg
@@ -1771,7 +1771,7 @@ function ProdLotCard({
     style: {
       color: VIZ.ink2
     }
-  }, "\u91CD\u91CF\u8EE2\u8A18\u30A2\u30D7\u30EA\u306E\u6210\u7E3E\u8868\uFF08100\u672C\uFF09\u3092\u5B8C\u4E86\u3057\u3066\u30E1\u30FC\u30EB\u3067\u9001\u308B\u3068\u3001100\u672C\u3054\u3068\u306E\u30ED\u30C3\u30C8\uFF08\u751F\u7523\u30FB\u672A\u5165\u5EAB\uFF09\u306B\u306A\u308A\u307E\u3059\u3002\u7F6E\u5834\u306B\u7F6E\u3044\u305F\u3089\u300C\u5165\u5EAB\u3059\u308B\u300D\u3067\u7F6E\u5834\u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044\uFF0820kg\u306E\u6E80\u30BF\u30F3\u306F15\u3001\u30D0\u30E9\u306F11\u30FB19\u30FB18\u3092\u5148\u306B\u51FA\u3057\u307E\u3059\uFF09\u3002"), !adding ? /*#__PURE__*/React.createElement("button", {
+  }, "\u91CD\u91CF\u8EE2\u8A18\u30A2\u30D7\u30EA\u306E\u6210\u7E3E\u8868\uFF08100\u672C\uFF09\u3092\u5B8C\u4E86\u3057\u3066\u30E1\u30FC\u30EB\u3067\u9001\u308B\u3068\u3001100\u672C\u3054\u3068\u306E\u30ED\u30C3\u30C8\uFF08\u751F\u7523\u30FB\u672A\u53D7\u691C\uFF09\u306B\u306A\u308A\u307E\u3059\u3002\u7F6E\u3044\u305F\u3089\u300C\u7F6E\u5834\u306B\u7F6E\u304F\u300D\uFF0820kg\u306E\u6E80\u30BF\u30F3\u306F15\u3001\u30D0\u30E9\u306F11\u30FB19\u30FB18\u3092\u5148\u306B\u51FA\u3057\u307E\u3059\uFF09\u30022\u55B6\u696D\u65E5\u5F8C\u306B\u53D7\u691C\u6E08\u30FB\u672A\u5165\u5EAB\u306B\u306A\u308A\u3001\u300C\u25EF\u25EF \u306B\u5165\u5EAB\u300D\u3067\u5165\u5EAB\u6E08\u3067\u3059\u3002"), !adding ? /*#__PURE__*/React.createElement("button", {
     onClick: openAdd,
     className: "px-3 py-1.5 rounded-md text-xs font-semibold text-white mb-2",
     style: {

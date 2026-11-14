@@ -45,6 +45,14 @@ var WLOG_CONFIG = {
        ★ 置場の番号を変えたら、ここも直すこと。 */
   PALLET20: { FULL: 72, FULL_PLACE: '15', BARA_PLACES: ['11', '19', '18'] },
   AUTO_WHO: '（自動：重量転記）',
+  /* ★ 11/14 落合さん「２営業日後に受検を受けるから受検済になる」：メールで送ったロットは「生産・未受検」で作り、
+       作った日から INSPECT_AFTER 営業日たったら受検済（未入庫）にする。土日と下の祝日は数えない。
+       ★ 会社の休み（年末年始など）は入れていない。要るなら HOLIDAYS に足すこと。 */
+  INSPECT_AFTER: 2,
+  HOLIDAYS: ['2026-01-01', '2026-01-12', '2026-02-11', '2026-02-23', '2026-03-20', '2026-04-29', '2026-05-04', '2026-05-05', '2026-05-06',
+             '2026-07-20', '2026-08-11', '2026-09-21', '2026-09-22', '2026-09-23', '2026-10-12', '2026-11-03', '2026-11-23',
+             '2027-01-01', '2027-01-11', '2027-02-11', '2027-02-23', '2027-03-22', '2027-04-29', '2027-05-03', '2027-05-04', '2027-05-05',
+             '2027-07-19', '2027-08-11', '2027-09-20', '2027-09-23', '2027-10-11', '2027-11-03', '2027-11-23'],
   AUTO_NOTE: '重量転記アプリで量った容器から自動',
   SKIP_KINDS: ['欠番', '訂正', 'ダブり'],
   SOKO: '底黒'
@@ -321,7 +329,7 @@ function wlog_planSent_(list, lots, wlots, from) {
       // 手で登録したロット（取消以外）や、取り消した自動ロットと重なるなら作らない
       if (same.some(function (l) { return over(l) && (l.状態 !== C || isAuto(l)); })) return;
       acts.push({ op: 'create', 生産日: day, pre: w.pre, kind: w.kind, size: size, a: lo, b: hi, n: n, width: w.width,
-                  part: sg.part || '', state: '受検済',
+                  part: sg.part || '', state: '未受検',   // 11/14〜 生産・未受検。2営業日たったら受検済（wlog_inspectDue_）
                   // ★ 11/14 落合さん「入庫ではなく生産・未入庫だよ」：満タンも自動では入庫しない（置場に置いたら「置場に置く」で入庫）
                   stockIn: '', wlot: w.id });
     });
@@ -423,6 +431,8 @@ function syncWeightLog() {
     var r = wlog_applyLots_(wlog_planSent_(list, lot_readAll_(), wlog_wlots_(ss), WLOG_CONFIG.AUTO_FROM));
     out.作った = r.作った; out.広げた = r.広げた;
     if (r.error) out.error = r.error;
+    // ★ 11/14〜 作った日から2営業日たった生産・未受検は受検済（未入庫）に
+    out.受検済にした = wlog_applyInspect_(wlog_inspectDue_(lot_readAll_(), Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd')));
   } catch (err) {
     out.error = String(err && err.message || err);
     Logger.log('重量転記アプリの取込でエラー: ' + out.error);
@@ -456,6 +466,47 @@ function wlog_saveDaily_(daily, after) {
     sh.getRange(2, 1, rows.length, W).setValues(rows);
   }
   return daily.length;
+}
+
+/* 'yyyy-MM-dd' から n 営業日後（土日・HOLIDAYS を飛ばす）（純関数） */
+function wlog_addBizDays_(ymd, n) {
+  var m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return '';
+  var d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  var left = n;
+  while (left > 0) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    var s = d.toISOString().slice(0, 10), w = d.getUTCDay();
+    if (w === 0 || w === 6 || WLOG_CONFIG.HOLIDAYS.indexOf(s) >= 0) continue;
+    left--;
+  }
+  return d.toISOString().slice(0, 10);
+}
+/* 受検済にしてよい自動ロット（純関数）。メールで送って作った未受検で、作った日から2営業日たったもの。→ [{ id, due }] */
+function wlog_inspectDue_(lots, today) {
+  return (lots || []).filter(function (l) {
+    return l.状態 === '未受検' && String(l.登録者 || '') === WLOG_CONFIG.AUTO_WHO && /メールで送った/.test(String(l.備考 || ''));
+  }).map(function (l) {
+    return { id: l.ロットID, due: wlog_addBizDays_(String(l.登録日時 || l.生産日 || ''), WLOG_CONFIG.INSPECT_AFTER) };
+  }).filter(function (x) { return x.due && x.due <= today; });
+}
+function wlog_applyInspect_(due) {
+  var n = 0;
+  if (!due || !due.length) return n;
+  var now = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm');
+  due.forEach(function (x) {
+    var found = lot_findRow_(x.id);
+    if (!found || found.lot.状態 !== '未受検') return;
+    // ★ 11/14 落合さん「成績表メール → 生産・未受検（置き場に置く）→（2営業日後）受検済・未入庫 → 入庫済」：
+    //   置場に置いてあっても受検済（未入庫）。置場はそのまま。入庫済は「◯◯ に入庫」で
+    lot_writeRow_(found.rowNo, function (row, H) {
+      row[H['状態']] = '受検済';
+      row[H['受検日']] = x.due;
+      row[H['更新日時']] = now;
+    });
+    n++;
+  });
+  return n;
 }
 
 /* 自動ロットを書く */

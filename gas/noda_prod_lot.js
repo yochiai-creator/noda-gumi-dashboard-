@@ -146,8 +146,8 @@ function placeBaraLots(ids, locationNo) {
     var want = (ids || []).map(String);
     var list = lot_baraWaiting_(lot_readAll_()).filter(function (x) { return !want.length || want.indexOf(String(x.id)) >= 0; });
     for (var i = 0; i < list.length; i++) {
-      // メールで送ったもの（受検済）は入庫済にする。まだのもの（未受検）は置場だけ決める
-      var r = list[i].state === '受検済' ? stockInLot(list[i].id, locationNo) : placeProdLot(list[i].id, locationNo);
+      // ★ 11/14〜 置くだけ（未受検・受検済のまま）。入庫済は受検のあと「◯◯ に入庫」で（落合さんの流れ：生産・未受検（置き場に置く）→ 受検済・未入庫 → 入庫済）
+      var r = placeProdLot(list[i].id, locationNo);
       if (r && r.ok === false) { out.ok = false; out.error = r.error; break; }
       out.置いた++; out.本数 += Number(r && r.本数) || 0;
     }
@@ -489,7 +489,8 @@ function cancelProdLot(id, reason) {
  * ★ 何度走らせても同じ結果になる（ロットごとに「もう何本引いたか」を持つ）。
  */
 /* ★ 2026/11/14 落合さん「入庫ではなく生産・未入庫だよ」「出荷していない分を全部」：
-     自動ロット（重量転記から）で、まだ出荷していない入庫済を、生産・未入庫（受検済）に戻す。置場からその本数を引く。
+     自動ロット（重量転記から）で、まだ出荷していない入庫済を、生産・未受検／受検済・未入庫に戻す（作った日から2営業日で分ける）。
+   置場（置き場に置いた所）と置場の本数はそのまま。
      一度だけ（スクリプトプロパティ LOT_REVERT_PROP）。毎時の取込（harvestDailyData）から呼ぶ。
    どれをどれだけ戻すか（純関数）→ [{ id, no, size, sub }] */
 var LOT_REVERT_PROP = 'lot.revert1114.done';
@@ -515,17 +516,18 @@ function lot_revertAutoStockIn_() {
       try {
         var found = lot_findRow_(p.id);
         if (!found || found.lot.状態 !== '入庫済') return;
-        var key = LOT_CONFIG.SIZE_KEY[p.size], loc = (key && p.no) ? lot_findLocation_(p.no) : null, 引いた = 0;
-        if (loc && p.sub > 0) {
-          引いた = Math.min(p.sub, Number(loc[key]) || 0);   // 置場の数字が手で減らされていたら、あるぶんだけ
-          if (引いた > 0) { var r = lot_moveYard_(loc, key, -引いた); if (r.error) { out.error = r.error; return; } }
-        }
+        // ★ 11/14「成績表メール → 生産・未受検（置き場に置く）→（2営業日後）受検済・未入庫 → 入庫済」：
+        //   置場には置いてある（置き場に置くのは受検の前）ので、置場と置場の本数はそのまま。状態だけ戻す
+        var 引いた = 0;
+        // 11/14「２営業日後に受検を受けるから受検済になる」：作った日から2営業日たっていなければ生産・未受検に
+        var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
+        var due = typeof wlog_addBizDays_ === 'function' ? wlog_addBizDays_(String(found.lot.登録日時 || found.lot.生産日 || ''), 2) : '';
+        var st = due && due > today ? '未受検' : '受検済';
         lot_writeRow_(found.rowNo, function (row, H) {
-          row[H['状態']] = '受検済';
+          row[H['状態']] = st;
+          if (st === '未受検') row[H['受検日']] = '';
           row[H['入庫日']] = '';
-          row[H['置場番号']] = '';
-          row[H['置場名']] = '';
-          row[H['備考']] = String(row[H['備考']] || '') + '。11/14 入庫を取り消して生産・未入庫に戻した（' + (p.no ? p.no + 'から' + 引いた + '本引いた' : '置場なし') + '）';
+          row[H['備考']] = String(row[H['備考']] || '') + '。11/14 入庫を取り消して' + (st === '未受検' ? '生産・未受検' : '受検済・未入庫') + 'に戻した（置場 ' + (p.no || 'なし') + ' はそのまま）';
           row[H['更新日時']] = now;
         });
         out.戻した++; out.引いた本数 += 引いた;
