@@ -488,6 +488,58 @@ function cancelProdLot(id, reason) {
  *   自動で引く。押し忘れで数字がずれるのを防ぐため。
  * ★ 何度走らせても同じ結果になる（ロットごとに「もう何本引いたか」を持つ）。
  */
+/* ★ 2026/11/14 落合さん「入庫ではなく生産・未入庫だよ」「出荷していない分を全部」：
+     自動ロット（重量転記から）で、まだ出荷していない入庫済を、生産・未入庫（受検済）に戻す。置場からその本数を引く。
+     一度だけ（スクリプトプロパティ LOT_REVERT_PROP）。毎時の取込（harvestDailyData）から呼ぶ。
+   どれをどれだけ戻すか（純関数）→ [{ id, no, size, sub }] */
+var LOT_REVERT_PROP = 'lot.revert1114.done';
+function lot_planRevert_(lots, autoWho) {
+  return (lots || []).filter(function (l) {
+    return l.状態 === '入庫済' && String(l.登録者 || '') === autoWho;
+  }).map(function (l) {
+    var out = l.置場から引いた本数 == null ? (Number(l.出荷済本数) || 0) : (Number(l.置場から引いた本数) || 0);
+    return { id: l.ロットID, no: String(l.置場番号 || ''), size: l.サイズ, sub: Math.max(0, (Number(l.本数) || 0) - out) };
+  });
+}
+function lot_revertAutoStockIn_() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty(LOT_REVERT_PROP)) return { skipped: 'もう戻した' };
+  var who = (typeof WLOG_CONFIG !== 'undefined' && WLOG_CONFIG.AUTO_WHO) || '（自動：重量転記）';
+  var plan = lot_planRevert_(lot_readAll_(), who);
+  var out = { 戻した: 0, 引いた本数: 0, error: null, 明細: [] };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var now = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm');
+    plan.forEach(function (p) {
+      try {
+        var found = lot_findRow_(p.id);
+        if (!found || found.lot.状態 !== '入庫済') return;
+        var key = LOT_CONFIG.SIZE_KEY[p.size], loc = (key && p.no) ? lot_findLocation_(p.no) : null, 引いた = 0;
+        if (loc && p.sub > 0) {
+          引いた = Math.min(p.sub, Number(loc[key]) || 0);   // 置場の数字が手で減らされていたら、あるぶんだけ
+          if (引いた > 0) { var r = lot_moveYard_(loc, key, -引いた); if (r.error) { out.error = r.error; return; } }
+        }
+        lot_writeRow_(found.rowNo, function (row, H) {
+          row[H['状態']] = '受検済';
+          row[H['入庫日']] = '';
+          row[H['置場番号']] = '';
+          row[H['置場名']] = '';
+          row[H['備考']] = String(row[H['備考']] || '') + '。11/14 入庫を取り消して生産・未入庫に戻した（' + (p.no ? p.no + 'から' + 引いた + '本引いた' : '置場なし') + '）';
+          row[H['更新日時']] = now;
+        });
+        out.戻した++; out.引いた本数 += 引いた;
+        out.明細.push({ id: p.id, 置場: p.no, 引いた: 引いた });
+      } catch (e) { out.error = String(e && e.message || e); }
+    });
+  } finally {
+    lock.releaseLock();
+  }
+  if (!out.error) props.setProperty(LOT_REVERT_PROP, Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm') + ' ' + out.戻した + '件');
+  Logger.log('自動ロットの入庫を戻した: ' + JSON.stringify(out));
+  return out;
+}
+
 function matchProdLotsWithOrders() {
   var out = { 照合: 0, 出荷済: 0, 引いた本数: 0, 持ち出し: 0, error: null, 明細: [] };
   try {
@@ -499,12 +551,14 @@ function matchProdLotsWithOrders() {
 
     /* 指図書と照合するのは入庫済のロットだけ（今までどおり）。
        入込場は、置場に置いてあるロットなら状態を問わず見る（入庫を押し忘れていても実物は動く）。 */
+    /* ★ 11/14〜 生産・未入庫（受検済）のまま出荷されることもあるので、指図書とは受検済も照合する
+         （置場に置いていなければ置場からは引かない。出荷済の本数だけ数える） */
     var lots = lot_readAll_().filter(function (r) {
-      return r.状態 === '入庫済' || ((r.状態 === '未受検' || r.状態 === '受検済') && r.置場番号);
+      return r.状態 === '入庫済' || r.状態 === '受検済' || (r.状態 === '未受検' && r.置場番号);
     });
     for (var i = 0; i < lots.length; i++) {
       var lot = lots[i];
-      var isIn = lot.状態 === '入庫済';
+      var isIn = lot.状態 === '入庫済' || lot.状態 === '受検済';
       if (isIn) out.照合++;
       var hit = isIn ? lot_matchOne_(lot, ships) : { 本数: 0, 累計: lot.出荷済本数, 依頼No: '', 出荷日: '' };
       var yh = String(lot.生産日 || '') >= LOT_CONFIG.YARD_FROM ? lot_yardMatch_(lot, yards) : { spans: [], 累計: 0, pos: [] };

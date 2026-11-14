@@ -328,6 +328,8 @@ function harvestDailyData() {
   /* 生産ロットを指図書と突き合わせて、出た分を置場から引く。
      ★ 置場の日次記録より先にやる。後にすると、引く前の数字を推移に残してしまう。 */
   try {
+    // ★ 11/14 一度だけ：自動で入庫済になったロットを生産・未入庫に戻す（落合さん「入庫ではなく生産・未入庫だよ」）
+    try { if (typeof lot_revertAutoStockIn_ === 'function') out.lotRevert = lot_revertAutoStockIn_(); } catch (e0) { out.lotRevert = { error: String(e0) }; }
     out.lotMatch = matchProdLotsWithOrders();
   } catch (err) {
     out.lotMatch = { error: String(err) };

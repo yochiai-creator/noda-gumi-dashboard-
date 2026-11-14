@@ -256,7 +256,7 @@ const REPLY = {
     flow.t.indexOf('生産の流れ') + 400)));
   chk('★生産の流れが出る', /生産の流れ/.test(flow.t), flow.t.slice(0, 200));
   chk('★状態ごとの本数が出る',
-    /未受検 \| 100/.test(flow.t) && /受検済・未入庫 \| 50/.test(flow.t) &&
+    /未受検 \| 100/.test(flow.t) && /生産・未入庫 \| 50/.test(flow.t) &&
     /入庫済 \| 80/.test(flow.t) && /今月 出荷済 \| 240/.test(flow.t), flow.t.slice(0, 600));
   chk('容器番号の範囲が出る', /HEP54401〜HEP54500/.test(flow.t), flow.t.slice(0, 800));
   chk('★未受検には「受検OK」が出る', flow.btns.includes('受検OK'), flow.btns);

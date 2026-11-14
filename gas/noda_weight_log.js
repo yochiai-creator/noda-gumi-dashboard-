@@ -322,7 +322,8 @@ function wlog_planSent_(list, lots, wlots, from) {
       if (same.some(function (l) { return over(l) && (l.状態 !== C || isAuto(l)); })) return;
       acts.push({ op: 'create', 生産日: day, pre: w.pre, kind: w.kind, size: size, a: lo, b: hi, n: n, width: w.width,
                   part: sg.part || '', state: '受検済',
-                  stockIn: sg.part === '満タン' ? WLOG_CONFIG.PALLET20.FULL_PLACE : '', wlot: w.id });
+                  // ★ 11/14 落合さん「入庫ではなく生産・未入庫だよ」：満タンも自動では入庫しない（置場に置いたら「置場に置く」で入庫）
+                  stockIn: '', wlot: w.id });
     });
   });
   return acts;
