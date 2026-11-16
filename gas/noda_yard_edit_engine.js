@@ -564,11 +564,20 @@ function yard_applyLiveRange_(sizeKey, result, grid, gnoA1) {
   var full = yard_computeRangeFromGNo_(sizeKey, g);
   if (!full) return result;
   var near = yard_liveRangeNear_(grid, gnoA1, full.start, full.end);
-  if (!near || (near.a === full.start && near.b === full.end)) return result;
+  /* ★ 11/16 落合さん「容器番号違うよ」（20k <27> GNo 160 が 57951〜58000 になっていた。マップは 7951～8000）：
+       20k の「50000 ＋」は前の HXP の番号（HXP96351 など）の決まり。今の HXR は 00001 から始まるので、
+       マップに書いてある範囲が「50000 を足さない」範囲（GNo 160 → 7951〜8000）に入っていれば、そちらを使う */
+  var hxr = null;
+  if (!near && sizeKey === '20k') {
+    hxr = yard_liveRangeNear_(grid, gnoA1, (g - 1) * 50 + 1, g * 50);
+    if (hxr) near = hxr;
+  }
+  if (!near || (!hxr && near.a === full.start && near.b === full.end)) return result;
   result.rangeStart = near.a;
   result.rangeEnd = near.b;
   result.qty = near.b - near.a + 1;
   result.rangeFromMap = true;
+  if (hxr) result.series = 'HXR';
   return result;
 }
 

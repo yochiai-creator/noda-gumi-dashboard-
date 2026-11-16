@@ -228,6 +228,18 @@ console.log('■ マップに書いてある残りの範囲を使う（実物 50
   chk('★隣の区画の範囲は拾わない（<2> の群で <3> の並びを見ても使わない）',
     e.yard_liveRangeNear_(grid, 'F4', 62401, 62500).a === 62401);
   chk('空きの「-99～0」は使わない', e.yard_liveRangeNear_(grid, 'M4', 1, 100) === null);
+  {
+    // ★ 11/16「容器番号違うよ」：20k <27> GNo 160。マップは「7951 ～ 8000」（今の HXR は 00001 から）。50000 を足した 57951〜58000 ではない
+    const g20 = [[], ['', '', '', '', '< 27 >'], ['', '', '', '', '160'], ['', '', '', '', '7951', '～', '8000'], ['', '', '', '', '50', '本'],
+                 ['', '', '', '', '< 25 >'], ['', '', '', '', '666'], ['', '', '', '', '83261', '～', '83300']];
+    const run20 = (gno, a1) => { const r = { groupNo: gno, rangeStart: null, rangeEnd: null, qty: 50 };
+      const full = e.yard_computeRangeFromGNo_('20k', gno); r.rangeStart = full.start; r.rangeEnd = full.end;
+      e.yard_applyLiveRange_('20k', r, g20, a1); return r; };
+    const a = run20(160, 'E3');
+    chk('★20k の HXR（GNo 160）はマップの 7951〜8000（57951 ではない）', a.rangeStart === 7951 && a.rangeEnd === 8000 && a.qty === 50 && a.series === 'HXR', a);
+    const b = run20(666, 'E7');
+    chk('20k の前の HXP（GNo 666）は 50000 を足した 83251〜83300 の中のマップの範囲（83261〜83300）', b.rangeStart === 83261 && b.rangeEnd === 83300 && !b.series, b);
+  }
 
   // 直した範囲だと、出荷済みの 26-60448 は重ならない
   const s3 = sb();
