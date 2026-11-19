@@ -566,6 +566,79 @@ function lotListItems_(lots) {
 }
 function lotMd_(d) { const s = String(d || ""); return s.length >= 10 ? Number(s.slice(5, 7)) + "/" + Number(s.slice(8, 10)) : s; }
 
+/* ★ 11/19 落合さん「前もって置場の番号を指定できるようにしたい」（両方）：
+     いつもの置場（サイズ・区分ごと）と、入力中の成績表ごとの置場。成績表ごとが先。
+     ロットができたとき（毎時の取込）、決めてある置場に自動で「置場に置く」（状態は生産・未受検のまま）。 */
+function PlacePlan({ locations }) {
+  const [open, setOpen] = useState(false);
+  const [plan, setPlan] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
+  const run = (fn, arg, done) => {
+    if (typeof google === "undefined" || !google.script || !google.script.run) { setMsg("サーバにつながっていません"); return; }
+    google.script.run.withSuccessHandler((r) => { setBusy(""); done(r); })
+      .withFailureHandler((e) => { setBusy(""); setMsg("できませんでした：" + String((e && e.message) || e)); })[fn](arg);
+  };
+  useEffect(() => { if (open && !plan) run("getPlacePlan", undefined, (r) => setPlan(r)); }, [open]);
+  const save = (key, no) => {
+    setBusy(key); setMsg("");
+    run("setPlacePlan", { key, no }, (r) => { if (r && r.error) setMsg(r.error); else { setPlan(r); setMsg("保存しました"); } });
+  };
+  const locName = (no) => { const l = (locations || []).find((x) => String(x.no) === String(no)); return l ? l.no + " " + l.name : no; };
+  const sel = (key, no, emptyLabel) => (
+    <select value={no || ""} disabled={busy === key} data-plan-key={key} onChange={(e) => save(key, e.target.value)}
+      className="text-[12px] px-1.5 py-1 rounded-md border border-slate-300 bg-white" style={{ maxWidth: 210 }}>
+      <option value="">{emptyLabel}</option>
+      {(locations || []).map((l) => <option key={l.no} value={l.no}>{l.no} {l.name}{l.position ? "（" + l.position + "）" : ""}</option>)}
+    </select>
+  );
+  const pad = (n, w) => { const t = String(n); return t.length >= (w || 0) ? t : "0".repeat(w - t.length) + t; };
+  return (
+    <div className="mb-2 rounded-md border border-slate-200" data-place-plan="1">
+      <button type="button" onClick={() => setOpen(!open)} className="w-full text-left flex items-baseline gap-2 px-2.5 py-1.5" style={{ background: "#f8fafc", border: "none" }}>
+        <span className="text-[12px] font-bold" style={{ color: NAVY }}>置場の予定</span>
+        <span className="text-[10px] text-slate-500">前もって置場を決めておく</span>
+        <span className="ml-auto text-[11px]" style={{ color: NAVY }}>{open ? "たたむ ▲" : "ひらく ▼"}</span>
+      </button>
+      {open && (
+        <div className="px-2.5 py-2 space-y-2">
+          {!plan && <p className="text-[11px] text-slate-500">読み込み中…</p>}
+          {plan && plan.error && <p className="text-[11px] text-amber-700">{plan.error}</p>}
+          {plan && (
+            <div>
+              <div className="text-[11px] font-semibold mb-1" style={{ color: VIZ.ink2 }}>いつもの置場</div>
+              {(plan.defaults || []).map((d) => (
+                <div key={d.key} data-plan-default={d.key} className="flex items-center gap-2 py-0.5">
+                  <span className="text-[12px] font-semibold" style={{ color: VIZ.ink, minWidth: 82 }}>{d.size}{d.part ? " " + d.part : ""}</span>
+                  {sel(d.key, d.no, "決めない（その都度選ぶ）")}
+                </div>
+              ))}
+            </div>
+          )}
+          {plan && (
+            <div>
+              <div className="text-[11px] font-semibold mb-1" style={{ color: VIZ.ink2 }}>成績表ごと（入力中）　決めるといつもの置場より先</div>
+              {(plan.wlots || []).length === 0 && <p className="text-[11px] text-slate-500">入力中の成績表はありません。</p>}
+              {(plan.wlots || []).map((w) => (
+                <div key={w.id} data-plan-wlot={w.id} className="py-1 border-t border-slate-100">
+                  <div className="text-[12px] font-semibold tabular-nums" style={{ color: VIZ.ink }}>{w.pre}{pad(w.a, w.width)}〜{pad(w.b, w.width)}　<span className="text-[11px] font-normal text-slate-500">{w.kind}</span></div>
+                  {w.parts.map((p) => (
+                    <div key={p.key} className="flex items-center gap-2 py-0.5">
+                      {p.part && <span className="text-[11px]" style={{ color: VIZ.ink2, minWidth: 40 }}>{p.part}</span>}
+                      {sel(p.key, p.no, p.def ? "いつもの置場（" + locName(p.def) + "）" : "決めない（その都度選ぶ）")}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+          {msg && <p className="text-[11px] font-semibold" style={{ color: /できません|ません|おかしい/.test(msg) ? "#b45309" : "#15803d" }}>{msg}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ProdLotCard({ data, types, locations, onAdd, onInspect, onStockIn, onCancel, onPlace, onPlaceBara, saving }) {
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(null);
@@ -820,7 +893,9 @@ function ProdLotCard({ data, types, locations, onAdd, onInspect, onStockIn, onCa
              現場は「置場に置く」で置場を選ぶだけ。手で登録するのは、重量転記を通らないものだけ。 */}
       <span className="block text-[10px] mb-1.5" style={{ color: VIZ.ink2 }}>
         重量転記アプリで成績表（100本）の入力を終えると、100本ごとのロット（生産・未受検）になります。置いたら「置場に置く」（20kgの満タンは15、バラは11・19・18を先に出します）。2営業日後に受検済・未入庫になり、「◯◯ に入庫」で入庫済です。
+        下の「置場の予定」で前もって置場を決めておくと、ロットができたときにその置場に置きます。
       </span>
+      <PlacePlan locations={locations} />
       {!adding ? (
         <button onClick={openAdd}
           className="px-3 py-1.5 rounded-md text-xs font-semibold text-white mb-2"

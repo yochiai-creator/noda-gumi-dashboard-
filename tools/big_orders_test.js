@@ -51,6 +51,7 @@ chk('空でも落ちない', f.bigOrderGroups_(null, 100, '2026-11-14').length =
     window.google = { script: { get run() { return mk(); }, host: {} } };
   }, { d: data });
   fs.writeFileSync(SP + '/big_page.html', html);
+  await page.clock.setFixedTime(new Date('2026-11-14T09:00:00+09:00'));   // テストの日を 11/14 に止める（日が過ぎても同じ結果）
   await page.goto('file://' + SP + '/big_page.html');
   await page.waitForTimeout(1500);
   await page.locator('button', { hasText: '受注・指図書' }).first().click();

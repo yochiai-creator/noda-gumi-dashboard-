@@ -1432,6 +1432,147 @@ function lotMd_(d) {
   const s = String(d || "");
   return s.length >= 10 ? Number(s.slice(5, 7)) + "/" + Number(s.slice(8, 10)) : s;
 }
+
+/* ★ 11/19 落合さん「前もって置場の番号を指定できるようにしたい」（両方）：
+     いつもの置場（サイズ・区分ごと）と、入力中の成績表ごとの置場。成績表ごとが先。
+     ロットができたとき（毎時の取込）、決めてある置場に自動で「置場に置く」（状態は生産・未受検のまま）。 */
+function PlacePlan({
+  locations
+}) {
+  const [open, setOpen] = useState(false);
+  const [plan, setPlan] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
+  const run = (fn, arg, done) => {
+    if (typeof google === "undefined" || !google.script || !google.script.run) {
+      setMsg("サーバにつながっていません");
+      return;
+    }
+    google.script.run.withSuccessHandler(r => {
+      setBusy("");
+      done(r);
+    }).withFailureHandler(e => {
+      setBusy("");
+      setMsg("できませんでした：" + String(e && e.message || e));
+    })[fn](arg);
+  };
+  useEffect(() => {
+    if (open && !plan) run("getPlacePlan", undefined, r => setPlan(r));
+  }, [open]);
+  const save = (key, no) => {
+    setBusy(key);
+    setMsg("");
+    run("setPlacePlan", {
+      key,
+      no
+    }, r => {
+      if (r && r.error) setMsg(r.error);else {
+        setPlan(r);
+        setMsg("保存しました");
+      }
+    });
+  };
+  const locName = no => {
+    const l = (locations || []).find(x => String(x.no) === String(no));
+    return l ? l.no + " " + l.name : no;
+  };
+  const sel = (key, no, emptyLabel) => /*#__PURE__*/React.createElement("select", {
+    value: no || "",
+    disabled: busy === key,
+    "data-plan-key": key,
+    onChange: e => save(key, e.target.value),
+    className: "text-[12px] px-1.5 py-1 rounded-md border border-slate-300 bg-white",
+    style: {
+      maxWidth: 210
+    }
+  }, /*#__PURE__*/React.createElement("option", {
+    value: ""
+  }, emptyLabel), (locations || []).map(l => /*#__PURE__*/React.createElement("option", {
+    key: l.no,
+    value: l.no
+  }, l.no, " ", l.name, l.position ? "（" + l.position + "）" : "")));
+  const pad = (n, w) => {
+    const t = String(n);
+    return t.length >= (w || 0) ? t : "0".repeat(w - t.length) + t;
+  };
+  return /*#__PURE__*/React.createElement("div", {
+    className: "mb-2 rounded-md border border-slate-200",
+    "data-place-plan": "1"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => setOpen(!open),
+    className: "w-full text-left flex items-baseline gap-2 px-2.5 py-1.5",
+    style: {
+      background: "#f8fafc",
+      border: "none"
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-[12px] font-bold",
+    style: {
+      color: NAVY
+    }
+  }, "\u7F6E\u5834\u306E\u4E88\u5B9A"), /*#__PURE__*/React.createElement("span", {
+    className: "text-[10px] text-slate-500"
+  }, "\u524D\u3082\u3063\u3066\u7F6E\u5834\u3092\u6C7A\u3081\u3066\u304A\u304F"), /*#__PURE__*/React.createElement("span", {
+    className: "ml-auto text-[11px]",
+    style: {
+      color: NAVY
+    }
+  }, open ? "たたむ ▲" : "ひらく ▼")), open && /*#__PURE__*/React.createElement("div", {
+    className: "px-2.5 py-2 space-y-2"
+  }, !plan && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-slate-500"
+  }, "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026"), plan && plan.error && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-amber-700"
+  }, plan.error), plan && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    className: "text-[11px] font-semibold mb-1",
+    style: {
+      color: VIZ.ink2
+    }
+  }, "\u3044\u3064\u3082\u306E\u7F6E\u5834"), (plan.defaults || []).map(d => /*#__PURE__*/React.createElement("div", {
+    key: d.key,
+    "data-plan-default": d.key,
+    className: "flex items-center gap-2 py-0.5"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-[12px] font-semibold",
+    style: {
+      color: VIZ.ink,
+      minWidth: 82
+    }
+  }, d.size, d.part ? " " + d.part : ""), sel(d.key, d.no, "決めない（その都度選ぶ）")))), plan && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    className: "text-[11px] font-semibold mb-1",
+    style: {
+      color: VIZ.ink2
+    }
+  }, "\u6210\u7E3E\u8868\u3054\u3068\uFF08\u5165\u529B\u4E2D\uFF09\u3000\u6C7A\u3081\u308B\u3068\u3044\u3064\u3082\u306E\u7F6E\u5834\u3088\u308A\u5148"), (plan.wlots || []).length === 0 && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-slate-500"
+  }, "\u5165\u529B\u4E2D\u306E\u6210\u7E3E\u8868\u306F\u3042\u308A\u307E\u305B\u3093\u3002"), (plan.wlots || []).map(w => /*#__PURE__*/React.createElement("div", {
+    key: w.id,
+    "data-plan-wlot": w.id,
+    className: "py-1 border-t border-slate-100"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "text-[12px] font-semibold tabular-nums",
+    style: {
+      color: VIZ.ink
+    }
+  }, w.pre, pad(w.a, w.width), "\u301C", pad(w.b, w.width), "\u3000", /*#__PURE__*/React.createElement("span", {
+    className: "text-[11px] font-normal text-slate-500"
+  }, w.kind)), w.parts.map(p => /*#__PURE__*/React.createElement("div", {
+    key: p.key,
+    className: "flex items-center gap-2 py-0.5"
+  }, p.part && /*#__PURE__*/React.createElement("span", {
+    className: "text-[11px]",
+    style: {
+      color: VIZ.ink2,
+      minWidth: 40
+    }
+  }, p.part), sel(p.key, p.no, p.def ? "いつもの置場（" + locName(p.def) + "）" : "決めない（その都度選ぶ）")))))), msg && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] font-semibold",
+    style: {
+      color: /できません|ません|おかしい/.test(msg) ? "#b45309" : "#15803d"
+    }
+  }, msg)));
+}
 function ProdLotCard({
   data,
   types,
@@ -1771,7 +1912,9 @@ function ProdLotCard({
     style: {
       color: VIZ.ink2
     }
-  }, "\u91CD\u91CF\u8EE2\u8A18\u30A2\u30D7\u30EA\u3067\u6210\u7E3E\u8868\uFF08100\u672C\uFF09\u306E\u5165\u529B\u3092\u7D42\u3048\u308B\u3068\u3001100\u672C\u3054\u3068\u306E\u30ED\u30C3\u30C8\uFF08\u751F\u7523\u30FB\u672A\u53D7\u691C\uFF09\u306B\u306A\u308A\u307E\u3059\u3002\u7F6E\u3044\u305F\u3089\u300C\u7F6E\u5834\u306B\u7F6E\u304F\u300D\uFF0820kg\u306E\u6E80\u30BF\u30F3\u306F15\u3001\u30D0\u30E9\u306F11\u30FB19\u30FB18\u3092\u5148\u306B\u51FA\u3057\u307E\u3059\uFF09\u30022\u55B6\u696D\u65E5\u5F8C\u306B\u53D7\u691C\u6E08\u30FB\u672A\u5165\u5EAB\u306B\u306A\u308A\u3001\u300C\u25EF\u25EF \u306B\u5165\u5EAB\u300D\u3067\u5165\u5EAB\u6E08\u3067\u3059\u3002"), !adding ? /*#__PURE__*/React.createElement("button", {
+  }, "\u91CD\u91CF\u8EE2\u8A18\u30A2\u30D7\u30EA\u3067\u6210\u7E3E\u8868\uFF08100\u672C\uFF09\u306E\u5165\u529B\u3092\u7D42\u3048\u308B\u3068\u3001100\u672C\u3054\u3068\u306E\u30ED\u30C3\u30C8\uFF08\u751F\u7523\u30FB\u672A\u53D7\u691C\uFF09\u306B\u306A\u308A\u307E\u3059\u3002\u7F6E\u3044\u305F\u3089\u300C\u7F6E\u5834\u306B\u7F6E\u304F\u300D\uFF0820kg\u306E\u6E80\u30BF\u30F3\u306F15\u3001\u30D0\u30E9\u306F11\u30FB19\u30FB18\u3092\u5148\u306B\u51FA\u3057\u307E\u3059\uFF09\u30022\u55B6\u696D\u65E5\u5F8C\u306B\u53D7\u691C\u6E08\u30FB\u672A\u5165\u5EAB\u306B\u306A\u308A\u3001\u300C\u25EF\u25EF \u306B\u5165\u5EAB\u300D\u3067\u5165\u5EAB\u6E08\u3067\u3059\u3002 \u4E0B\u306E\u300C\u7F6E\u5834\u306E\u4E88\u5B9A\u300D\u3067\u524D\u3082\u3063\u3066\u7F6E\u5834\u3092\u6C7A\u3081\u3066\u304A\u304F\u3068\u3001\u30ED\u30C3\u30C8\u304C\u3067\u304D\u305F\u3068\u304D\u306B\u305D\u306E\u7F6E\u5834\u306B\u7F6E\u304D\u307E\u3059\u3002"), /*#__PURE__*/React.createElement(PlacePlan, {
+    locations: locations
+  }), !adding ? /*#__PURE__*/React.createElement("button", {
     onClick: openAdd,
     className: "px-3 py-1.5 rounded-md text-xs font-semibold text-white mb-2",
     style: {

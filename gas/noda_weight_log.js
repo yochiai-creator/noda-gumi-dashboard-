@@ -430,7 +430,15 @@ function syncWeightLog() {
     out.まとめた = mg.まとめた;
     if (mg.error) out.error = mg.error;
     // ★ 11/3〜 ロットは「重量転記アプリのロットが完了してメールで送られたら」まとめて作る（wlog_planSent_）
-    var r = wlog_applyLots_(wlog_planSent_(list, lot_readAll_(), wlog_wlots_(ss), WLOG_CONFIG.AUTO_FROM));
+    var acts = wlog_planSent_(list, lot_readAll_(), wlog_wlots_(ss), WLOG_CONFIG.AUTO_FROM);
+    // ★ 11/19「前もって置場の番号を指定できるようにしたい」：置場の予定（成績表ごと → いつもの置場）があれば、できたロットをそこに置く
+    try {
+      if (typeof plplan_read_ === 'function') {
+        var plan = plplan_read_();
+        acts.forEach(function (a) { if (a.op === 'create' && !a.stockIn && !a.place) a.place = plplan_pick_(plan, a.wlot, a.size, a.part) || ''; });
+      }
+    } catch (ePlan) { Logger.log('置場の予定が読めない（置かずに作る）: ' + ePlan); }
+    var r = wlog_applyLots_(acts);
     out.作った = r.作った; out.広げた = r.広げた;
     if (r.error) out.error = r.error;
     // ★ 11/14〜 作った日から2営業日たった生産・未受検は受検済（未入庫）に
