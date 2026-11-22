@@ -574,6 +574,7 @@ function PlacePlan({ locations }) {
   const [plan, setPlan] = useState(null);
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
+  const [rg, setRg] = useState({ size: "50kg", lo: "", hi: "", part: "", no: "" });
   const run = (fn, arg, done) => {
     if (typeof google === "undefined" || !google.script || !google.script.run) { setMsg("サーバにつながっていません"); return; }
     google.script.run.withSuccessHandler((r) => { setBusy(""); done(r); })
@@ -583,6 +584,16 @@ function PlacePlan({ locations }) {
   const save = (key, no) => {
     setBusy(key); setMsg("");
     run("setPlacePlan", { key, no }, (r) => { if (r && r.error) setMsg(r.error); else { setPlan(r); setMsg("保存しました"); } });
+  };
+  // ★ 11/22 ボードと同じ書き方：番号（上3桁）の範囲で決める
+  const addRange = () => {
+    const lo = String(rg.lo).trim(), hi = String(rg.hi).trim() || lo;
+    if (!/^\d{1,3}$/.test(lo) || !/^\d{1,3}$/.test(hi)) { setMsg("番号は3けたまでの数字で入れてください（例 822）"); return; }
+    if (Number(lo) > Number(hi)) { setMsg("はじめ ≦ おわり にしてください"); return; }
+    if (!rg.no) { setMsg("置場を選んでください"); return; }
+    const key = "番号|" + rg.size + "|" + Number(lo) + "-" + Number(hi) + "|" + (rg.size === "20kg" ? rg.part : "");
+    save(key, rg.no);
+    setRg(Object.assign({}, rg, { lo: "", hi: "" }));
   };
   const locName = (no) => { const l = (locations || []).find((x) => String(x.no) === String(no)); return l ? l.no + " " + l.name : no; };
   const sel = (key, no, emptyLabel) => (
@@ -616,6 +627,39 @@ function PlacePlan({ locations }) {
             </div>
           )}
           {plan && (
+            <div data-plan-ranges="1">
+              <div className="text-[11px] font-semibold mb-1" style={{ color: VIZ.ink2 }}>番号で決める（ボードと同じ。822 → 82201〜82300）　いつもの置場より先</div>
+              {(plan.ranges || []).length === 0 && <p className="text-[11px] text-slate-500">まだありません。先の番号も決められます。</p>}
+              {(plan.ranges || []).map((r) => (
+                <div key={r.key} data-plan-range={r.key} className="flex items-center gap-2 py-0.5">
+                  <span className="text-[12px] font-semibold tabular-nums" style={{ color: VIZ.ink, minWidth: 130 }}>{r.size}{r.part ? " " + r.part : ""}　{r.lo === r.hi ? pad(r.lo, 3) : pad(r.lo, 3) + "〜" + pad(r.hi, 3)}</span>
+                  <span className="text-[12px]" style={{ color: VIZ.ink2 }}>→ {locName(r.no)}</span>
+                  <button type="button" disabled={busy === r.key} onClick={() => save(r.key, "")} data-plan-range-del={r.key}
+                    className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white" style={{ marginLeft: "auto", color: "#b45309" }}>消す</button>
+                </div>
+              ))}
+              <div className="flex flex-wrap items-center gap-1.5 mt-1 border-t border-slate-100" style={{ paddingTop: 6 }} data-plan-range-form="1">
+                <select value={rg.size} onChange={(e) => setRg(Object.assign({}, rg, { size: e.target.value }))} data-plan-range-size="1" className="text-[12px] px-1.5 py-1 rounded-md border border-slate-300 bg-white tabular-nums">
+                  <option value="50kg">50kg</option><option value="20kg">20kg</option><option value="30kg">30kg</option>
+                </select>
+                <input type="text" inputMode="numeric" placeholder="822" value={rg.lo} onChange={(e) => setRg(Object.assign({}, rg, { lo: e.target.value }))} data-plan-range-lo="1" className="text-[12px] px-1.5 py-1 rounded-md border border-slate-300 bg-white tabular-nums" style={{ width: 56 }} />
+                <span className="text-[12px] text-slate-500">〜</span>
+                <input type="text" inputMode="numeric" placeholder="825" value={rg.hi} onChange={(e) => setRg(Object.assign({}, rg, { hi: e.target.value }))} data-plan-range-hi="1" className="text-[12px] px-1.5 py-1 rounded-md border border-slate-300 bg-white tabular-nums" style={{ width: 56 }} />
+                {rg.size === "20kg" && (
+                  <select value={rg.part} onChange={(e) => setRg(Object.assign({}, rg, { part: e.target.value }))} data-plan-range-part="1" className="text-[12px] px-1.5 py-1 rounded-md border border-slate-300 bg-white tabular-nums">
+                    <option value="">満タン・バラ</option><option value="満タン">満タン</option><option value="バラ">バラ</option>
+                  </select>
+                )}
+                <select value={rg.no} onChange={(e) => setRg(Object.assign({}, rg, { no: e.target.value }))} data-plan-range-no="1" className="text-[12px] px-1.5 py-1 rounded-md border border-slate-300 bg-white tabular-nums" style={{ maxWidth: 170 }}>
+                  <option value="">置場を選ぶ</option>
+                  {(locations || []).map((l) => <option key={l.no} value={l.no}>{l.no} {l.name}{l.position ? "（" + l.position + "）" : ""}</option>)}
+                </select>
+                <button type="button" onClick={addRange} data-plan-range-add="1" className="text-[12px] font-semibold px-3 py-1 rounded-md text-white" style={{ background: NAVY, border: "none" }}>決める</button>
+              </div>
+              <p className="text-[10px] text-slate-500 mt-0.5">おわりを空けると1つだけ（例 822）。</p>
+            </div>
+          )}
+          {plan && (
             <div>
               <div className="text-[11px] font-semibold mb-1" style={{ color: VIZ.ink2 }}>成績表ごと（入力中）　決めるといつもの置場より先</div>
               {(plan.wlots || []).length === 0 && <p className="text-[11px] text-slate-500">入力中の成績表はありません。</p>}
@@ -625,7 +669,7 @@ function PlacePlan({ locations }) {
                   {w.parts.map((p) => (
                     <div key={p.key} className="flex items-center gap-2 py-0.5">
                       {p.part && <span className="text-[11px]" style={{ color: VIZ.ink2, minWidth: 40 }}>{p.part}</span>}
-                      {sel(p.key, p.no, p.def ? "いつもの置場（" + locName(p.def) + "）" : "決めない（その都度選ぶ）")}
+                      {sel(p.key, p.no, p.def ? (p.defFrom === "番号" ? "番号で決めた置場（" : "いつもの置場（") + locName(p.def) + "）" : "決めない（その都度選ぶ）")}
                     </div>
                   ))}
                 </div>
@@ -893,7 +937,7 @@ function ProdLotCard({ data, types, locations, onAdd, onInspect, onStockIn, onCa
              現場は「置場に置く」で置場を選ぶだけ。手で登録するのは、重量転記を通らないものだけ。 */}
       <span className="block text-[10px] mb-1.5" style={{ color: VIZ.ink2 }}>
         重量転記アプリで成績表（100本）の入力を終えると、100本ごとのロット（生産・未受検）になります。置いたら「置場に置く」（20kgの満タンは15、バラは11・19・18を先に出します）。2営業日後に受検済・未入庫になり、「◯◯ に入庫」で入庫済です。
-        下の「置場の予定」で前もって置場を決めておくと、ロットができたときにその置場に置きます。
+        下の「置場の予定」で前もって置場を決めておくと（いつもの置場・番号・成績表ごと）、ロットができたときにその置場に置きます。
       </span>
       <PlacePlan locations={locations} />
       {!adding ? (

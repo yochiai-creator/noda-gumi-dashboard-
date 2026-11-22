@@ -20,6 +20,19 @@ chk('★成績表ごとが無ければいつもの置場（HXR10001 の満タン
 chk('50kg はいつもの置場 12', sb.plplan_pick_(map, 'HEP86001', '50kg', '') === '12');
 chk('決めていなければ空（30kg）', sb.plplan_pick_(map, 'HBB80001', '30kg', '') === '');
 
+console.log('■ 番号で決める（ボードの書き方）');
+chk('組の番号：82201〜82300 → 822、07701 → 77、14401 → 144', sb.plplan_group_(82201) === 822 && sb.plplan_group_(82300) === 822 && sb.plplan_group_(82301) === 823 && sb.plplan_group_(7701) === 77 && sb.plplan_group_(14401) === 144);
+const m2 = sb.plplan_mapFrom_([['いつも|50kg|', '12'], ['番号|50kg|822-825|', '7'], ['番号|50kg|826-836|', '12'], ['番号|50kg|830-830|', '9'],
+  ['番号|20kg|144-146|', '13'], ['番号|20kg|144-146|バラ', '18'], ['HEP82301|', '1'], ['番号|50kg|9-3|', '5']]);
+chk('★822〜825 は 7（大型製缶 北）', sb.plplan_pick_(m2, 'HEP82201', '50kg', '', 82201) === '7' && sb.plplan_pick_(m2, 'HEP82501', '50kg', '', 82501) === '7');
+chk('★826〜836 は 12（事務所 東）、範囲の外はいつもの置場', sb.plplan_pick_(m2, 'HEP83601', '50kg', '', 83601) === '12' && sb.plplan_pick_(m2, 'HEP83701', '50kg', '', 83701) === '12' && sb.plplan_pick_(m2, '', '50kg', '', 82101) === '12');
+chk('★せまい範囲が先（830 は 9）', sb.plplan_pick_(m2, 'HEP83001', '50kg', '', 83001) === '9');
+chk('★成績表ごとが番号より先（HEP82301 は 1）', sb.plplan_pick_(m2, 'HEP82301', '50kg', '', 82301) === '1');
+chk('★20kg：区分の合う範囲が先（バラ 18、満タン 13）', sb.plplan_pick_(m2, 'HXR14401', '20kg', 'バラ', 14473) === '18' && sb.plplan_pick_(m2, 'HXR14401', '20kg', '満タン', 14401) === '13');
+chk('サイズがちがえば使わない（30kg 822）', sb.plplan_pick_(m2, '', '30kg', '', 82201) === '');
+const rl = sb.plplan_ranges_(m2);
+chk('一覧：おかしい範囲（9-3）は出さない・サイズと番号の順', rl.map((r) => r.size + ':' + r.lo + '-' + r.hi + r.part).join() === '20kg:144-146,20kg:144-146バラ,50kg:822-825,50kg:826-836,50kg:830-830', rl);
+
 console.log('■ 入力中の成績表');
 const W = (id, pre, a, b, kind, state, spec) => ({ id, pre, a, b, width: 5, kind, state, sent: '', spec: spec || '' });
 const rows = sb.plplan_pendingWlots_([W('HXR10001', 'HXR', 10001, 10100, '20kg', '入力中'), W('HXR09901', 'HXR', 9901, 10000, '20kg', '完了'),
@@ -38,6 +51,7 @@ chk('★20kg は満タン・バラの2つ、決めた置場といつもの置場
   await page.addInitScript(({ d, locs }) => {
     const st = { map: { 'いつも|20kg|満タン': '15' }, calls: [] }; window.__st = st;
     const plan = () => ({ error: null, map: st.map,
+      ranges: Object.keys(st.map).filter((k) => /^番号/.test(k)).map((k) => { const p = k.split('|'); const [lo, hi] = p[2].split('-').map(Number); return { key: k, size: p[1], lo, hi, part: p[3], no: st.map[k] }; }),
       defaults: [['20kg', '満タン'], ['20kg', 'バラ'], ['50kg', ''], ['30kg', '']].map(([s, p]) => ({ size: s, part: p, key: 'いつも|' + s + '|' + p, no: st.map['いつも|' + s + '|' + p] || '' })),
       wlots: [{ id: 'HXR10001', pre: 'HXR', a: 10001, b: 10100, width: 5, kind: '20kg', size: '20kg',
         parts: ['満タン', 'バラ'].map((p) => ({ part: p, key: 'HXR10001|' + p, no: st.map['HXR10001|' + p] || '', def: st.map['いつも|20kg|' + p] || '' })) }] });
@@ -67,9 +81,25 @@ chk('★20kg は満タン・バラの2つ、決めた置場といつもの置場
   chk('保存しましたと出る', /保存しました/.test(await page.evaluate(() => document.querySelector('[data-place-plan]').innerText)));
   await page.selectOption('[data-plan-key="HXR10001|満タン"]', ''); await page.waitForTimeout(300);
   chk('「いつもの置場」に戻すと消す', (await page.evaluate(() => window.__st.calls)).slice(-1)[0].no === '' && !(await page.evaluate(() => window.__st.map['HXR10001|満タン'])));
+  // ★ 番号で決める（ボード「822.823.824.825 → 大型工北ス」）
+  await page.fill('[data-plan-range-lo]', '822'); await page.fill('[data-plan-range-hi]', '825');
+  await page.selectOption('[data-plan-range-no]', '12'); await page.click('[data-plan-range-add]'); await page.waitForTimeout(300);
+  await page.fill('[data-plan-range-lo]', '830');
+  await page.click('[data-plan-range-add]'); await page.waitForTimeout(300);
+  await page.selectOption('[data-plan-range-size]', '20kg'); await page.waitForTimeout(100);
+  await page.selectOption('[data-plan-range-part]', 'バラ'); await page.fill('[data-plan-range-lo]', '144'); await page.fill('[data-plan-range-hi]', '146');
+  await page.selectOption('[data-plan-range-no]', '18'); await page.click('[data-plan-range-add]'); await page.waitForTimeout(300);
+  const c2 = (await page.evaluate(() => window.__st.calls)).slice(-3);
+  chk('★番号の範囲で決める（50kg 822〜825、1つだけの 830、20kg バラ 144〜146）', JSON.stringify(c2) === JSON.stringify([{ key: '番号|50kg|822-825|', no: '12' }, { key: '番号|50kg|830-830|', no: '12' }, { key: '番号|20kg|144-146|バラ', no: '18' }]), c2);
+  const t2 = await page.evaluate(() => document.querySelector('[data-plan-ranges]').innerText);
+  chk('★決めた範囲が並ぶ（822〜825 → 12 事務所）', /50kg\s+822〜825\s*→ 12 事務所/.test(t2) && /20kg バラ\s+144〜146\s*→ 18 集会場/.test(t2), t2);
+  await page.fill('[data-plan-range-lo]', '9'); await page.fill('[data-plan-range-hi]', '3'); await page.click('[data-plan-range-add]'); await page.waitForTimeout(200);
+  chk("はじめ＞おわりは決めない", /はじめ ≦ おわり/.test(await page.evaluate(() => document.querySelector('[data-place-plan]').innerText)));
+  await page.click('[data-plan-range-del="番号|50kg|830-830|"]'); await page.waitForTimeout(300);
+  chk('★消す', !(await page.evaluate(() => window.__st.map['番号|50kg|830-830|'])) && await page.locator('[data-plan-range]').count() === 2);
   const w = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
   chk('390pxからはみ出さない', w.doc <= w.win, w);
-  await page.evaluate(() => document.querySelector('[data-place-plan]').scrollIntoView());
+  await page.evaluate(() => document.querySelector('[data-plan-ranges]').scrollIntoView());
   await page.screenshot({ path: SP + '/place_plan.png' });
   chk('画面のエラーなし', errs.length === 0, errs);
   await b.close();

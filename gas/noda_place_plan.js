@@ -4,6 +4,8 @@
  * ★ 2026/11/19 落合さん「前もって置場の番号を指定できるようにしたい」（両方）：
  *   ・いつもの置場：サイズ・区分ごと（20kg満タン・20kgバラ・50kg・30kg）
  *   ・成績表ごと：重量転記アプリの成績表（100本。例 HXR10001）ごと。20kgは満タン・バラ別。いつもの置場より優先
+ *   ・番号で決める（11/22 落合さんのボードの書き方「822.823.824.825 → 大型工北ス」）：容器番号の上3桁（100本の組）の範囲。
+ *     まだ入力していない先の番号も決められる。成績表ごと → 番号 → いつもの置場 の順
  *   成績表の入力が終わってロットができたとき（syncWeightLog）、決めてある置場に自動で「置場に置く」（placeProdLot）。
  *   状態は生産・未受検のまま（受検済は2営業日、入庫済は「◯◯ に入庫」）。
  *   置場容量のスプレッドシートのシート「置場の予定」：キー・置場番号・更新日時・更新者。
@@ -26,13 +28,54 @@ function plplan_key_(owner, size, part) {
   return owner === 'いつも' ? 'いつも|' + size + '|' + (part || '') : String(owner).toUpperCase() + '|' + (part || '');
 }
 
-/* 置場を選ぶ（純関数）。成績表ごとが先、無ければいつもの置場。決めていなければ '' */
-function plplan_pick_(map, wlotId, size, part) {
+/* 置場を選ぶ（純関数）。成績表ごと → 番号で決めた置場 → いつもの置場 の順。決めていなければ ''
+ * startNo：ロットの最初の容器番号（番号で決めた置場を見るのに使う） */
+function plplan_pick_(map, wlotId, size, part, startNo) {
   map = map || {};
   var w = wlotId ? map[plplan_key_(wlotId, size, part)] : '';
   if (w) return String(w);
+  var r = plplan_pickRange_(map, size, part, startNo);
+  if (r) return r.no;
   var d = map[plplan_key_('いつも', size, part)];
   return d ? String(d) : '';
+}
+
+/* ★ 11/22 落合さんのボード（「822.823.824.825 → 大型工北ス」）と同じ書き方：番号（容器番号の上3桁＝100本の組）の範囲で置場を決める。
+ * キー「番号|50kg|822-830|」（20kg は「番号|20kg|81-85|満タン」。区分が空なら満タン・バラ両方）。
+ * 組の番号 = floor((容器番号-1)/100) を 1000 で割った余り（82201〜82300 → 822、07701〜07800 → 77） */
+function plplan_group_(no) {
+  var n = Number(no);
+  if (!isFinite(n) || n < 1) return -1;
+  return Math.floor((n - 1) / 100) % 1000;
+}
+function plplan_rangeKey_(size, lo, hi, part) {
+  return '番号|' + size + '|' + Number(lo) + '-' + Number(hi) + '|' + (part || '');
+}
+/* キー → { size, lo, hi, part }（番号のキーでなければ null） */
+function plplan_parseRange_(key) {
+  var m = /^番号\|(\d+kg)\|(\d{1,3})-(\d{1,3})\|(満タン|バラ)?$/.exec(String(key || ''));
+  if (!m) return null;
+  var lo = Number(m[2]), hi = Number(m[3]);
+  if (lo > hi) return null;
+  return { size: m[1], lo: lo, hi: hi, part: m[4] || '' };
+}
+/* 番号で決めた置場の一覧（純関数）。サイズ・番号の順 */
+function plplan_ranges_(map) {
+  var out = [];
+  Object.keys(map || {}).forEach(function (k) {
+    var r = plplan_parseRange_(k);
+    if (r) out.push({ key: k, size: r.size, lo: r.lo, hi: r.hi, part: r.part, no: String(map[k]) });
+  });
+  return out.sort(function (a, b) { return a.size < b.size ? -1 : a.size > b.size ? 1 : a.lo - b.lo || a.hi - b.hi; });
+}
+/* 番号の範囲に入るもの（純関数）。区分が合うもの → 範囲のせまいもの が先 */
+function plplan_pickRange_(map, size, part, startNo) {
+  var g = plplan_group_(startNo);
+  if (g < 0) return null;
+  var hit = plplan_ranges_(map).filter(function (r) {
+    return r.size === size && r.lo <= g && g <= r.hi && (!r.part || r.part === (part || ''));
+  }).sort(function (a, b) { return (a.part ? 0 : 1) - (b.part ? 0 : 1) || (a.hi - a.lo) - (b.hi - b.lo); });
+  return hit[0] || null;
 }
 
 /* シートの行 → { キー: 置場番号 }（純関数） */
@@ -67,10 +110,11 @@ function plplan_read_() {
 
 /* 画面用：いつもの置場・入力中の成績表とその予定 */
 function getPlacePlan() {
-  var out = { error: null, defaults: [], wlots: [], map: {} };
+  var out = { error: null, defaults: [], ranges: [], wlots: [], map: {} };
   try {
     var map = plplan_read_();
     out.map = map;
+    out.ranges = plplan_ranges_(map);
     out.defaults = PLPLAN_CONFIG.DEFAULTS.map(function (d) { return { size: d[0], part: d[1], key: plplan_key_('いつも', d[0], d[1]), no: map[plplan_key_('いつも', d[0], d[1])] || '' }; });
     // 入力中の成績表（まだロットになっていないもの）。底黒・置場容量に列の無いサイズは出さない
     var wl = [];
@@ -90,14 +134,16 @@ function plplan_pendingWlots_(wlots, map) {
     var size = wlog_size_(w.kind), parts = size === '20kg' ? ['満タン', 'バラ'] : [''];
     return { id: w.id, pre: w.pre, a: w.a, b: w.b, width: w.width, kind: w.kind, size: size,
              parts: parts.map(function (p) { return { part: p, key: plplan_key_(w.id, size, p), no: (map || {})[plplan_key_(w.id, size, p)] || '',
-                                                       def: (map || {})[plplan_key_('いつも', size, p)] || '' }; }) };
+                                                       def: plplan_pick_(map, '', size, p, w.a),
+                                                       defFrom: plplan_pickRange_(map, size, p, w.a) ? '番号' : 'いつも' }; }) };
   }).sort(function (x, y) { return x.pre < y.pre ? -1 : x.pre > y.pre ? 1 : y.a - x.a; });
 }
 
 /* 画面から：予定を決める・消す。req = { key, no }（no が空なら消す） */
 function setPlacePlan(req) {
   var key = String((req && req.key) || '').trim(), no = String((req && req.no) == null ? '' : req.no).trim();
-  if (!key || !/^(いつも\|\d+kg\|(満タン|バラ)?|[A-Z]{2,5}\d{3,6}(-底黒)?\|(満タン|バラ)?)$/.test(key)) return { error: '予定のキーがおかしいです', plan: null };
+  if (!key || !/^(いつも\|\d+kg\|(満タン|バラ)?|番号\|\d+kg\|\d{1,3}-\d{1,3}\|(満タン|バラ)?|[A-Z]{2,5}\d{3,6}(-底黒)?\|(満タン|バラ)?)$/.test(key)) return { error: '予定のキーがおかしいです', plan: null };
+  if (/^番号/.test(key) && !plplan_parseRange_(key)) return { error: '番号の範囲がおかしいです（はじめ ≦ おわり、3けたまで）', plan: null };
   if (no && !lot_findLocation_(no)) return { error: '置場「' + no + '」が見つかりません', plan: null };
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);

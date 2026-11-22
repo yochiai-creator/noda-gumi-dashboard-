@@ -1443,6 +1443,13 @@ function PlacePlan({
   const [plan, setPlan] = useState(null);
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
+  const [rg, setRg] = useState({
+    size: "50kg",
+    lo: "",
+    hi: "",
+    part: "",
+    no: ""
+  });
   const run = (fn, arg, done) => {
     if (typeof google === "undefined" || !google.script || !google.script.run) {
       setMsg("サーバにつながっていません");
@@ -1471,6 +1478,29 @@ function PlacePlan({
         setMsg("保存しました");
       }
     });
+  };
+  // ★ 11/22 ボードと同じ書き方：番号（上3桁）の範囲で決める
+  const addRange = () => {
+    const lo = String(rg.lo).trim(),
+      hi = String(rg.hi).trim() || lo;
+    if (!/^\d{1,3}$/.test(lo) || !/^\d{1,3}$/.test(hi)) {
+      setMsg("番号は3けたまでの数字で入れてください（例 822）");
+      return;
+    }
+    if (Number(lo) > Number(hi)) {
+      setMsg("はじめ ≦ おわり にしてください");
+      return;
+    }
+    if (!rg.no) {
+      setMsg("置場を選んでください");
+      return;
+    }
+    const key = "番号|" + rg.size + "|" + Number(lo) + "-" + Number(hi) + "|" + (rg.size === "20kg" ? rg.part : "");
+    save(key, rg.no);
+    setRg(Object.assign({}, rg, {
+      lo: "",
+      hi: ""
+    }));
   };
   const locName = no => {
     const l = (locations || []).find(x => String(x.no) === String(no));
@@ -1539,7 +1569,127 @@ function PlacePlan({
       color: VIZ.ink,
       minWidth: 82
     }
-  }, d.size, d.part ? " " + d.part : ""), sel(d.key, d.no, "決めない（その都度選ぶ）")))), plan && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  }, d.size, d.part ? " " + d.part : ""), sel(d.key, d.no, "決めない（その都度選ぶ）")))), plan && /*#__PURE__*/React.createElement("div", {
+    "data-plan-ranges": "1"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "text-[11px] font-semibold mb-1",
+    style: {
+      color: VIZ.ink2
+    }
+  }, "\u756A\u53F7\u3067\u6C7A\u3081\u308B\uFF08\u30DC\u30FC\u30C9\u3068\u540C\u3058\u3002822 \u2192 82201\u301C82300\uFF09\u3000\u3044\u3064\u3082\u306E\u7F6E\u5834\u3088\u308A\u5148"), (plan.ranges || []).length === 0 && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-slate-500"
+  }, "\u307E\u3060\u3042\u308A\u307E\u305B\u3093\u3002\u5148\u306E\u756A\u53F7\u3082\u6C7A\u3081\u3089\u308C\u307E\u3059\u3002"), (plan.ranges || []).map(r => /*#__PURE__*/React.createElement("div", {
+    key: r.key,
+    "data-plan-range": r.key,
+    className: "flex items-center gap-2 py-0.5"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-[12px] font-semibold tabular-nums",
+    style: {
+      color: VIZ.ink,
+      minWidth: 130
+    }
+  }, r.size, r.part ? " " + r.part : "", "\u3000", r.lo === r.hi ? pad(r.lo, 3) : pad(r.lo, 3) + "〜" + pad(r.hi, 3)), /*#__PURE__*/React.createElement("span", {
+    className: "text-[12px]",
+    style: {
+      color: VIZ.ink2
+    }
+  }, "\u2192 ", locName(r.no)), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    disabled: busy === r.key,
+    onClick: () => save(r.key, ""),
+    "data-plan-range-del": r.key,
+    className: "text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white",
+    style: {
+      marginLeft: "auto",
+      color: "#b45309"
+    }
+  }, "\u6D88\u3059"))), /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-wrap items-center gap-1.5 mt-1 border-t border-slate-100",
+    style: {
+      paddingTop: 6
+    },
+    "data-plan-range-form": "1"
+  }, /*#__PURE__*/React.createElement("select", {
+    value: rg.size,
+    onChange: e => setRg(Object.assign({}, rg, {
+      size: e.target.value
+    })),
+    "data-plan-range-size": "1",
+    className: "text-[12px] px-1.5 py-1 rounded-md border border-slate-300 bg-white tabular-nums"
+  }, /*#__PURE__*/React.createElement("option", {
+    value: "50kg"
+  }, "50kg"), /*#__PURE__*/React.createElement("option", {
+    value: "20kg"
+  }, "20kg"), /*#__PURE__*/React.createElement("option", {
+    value: "30kg"
+  }, "30kg")), /*#__PURE__*/React.createElement("input", {
+    type: "text",
+    inputMode: "numeric",
+    placeholder: "822",
+    value: rg.lo,
+    onChange: e => setRg(Object.assign({}, rg, {
+      lo: e.target.value
+    })),
+    "data-plan-range-lo": "1",
+    className: "text-[12px] px-1.5 py-1 rounded-md border border-slate-300 bg-white tabular-nums",
+    style: {
+      width: 56
+    }
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "text-[12px] text-slate-500"
+  }, "\u301C"), /*#__PURE__*/React.createElement("input", {
+    type: "text",
+    inputMode: "numeric",
+    placeholder: "825",
+    value: rg.hi,
+    onChange: e => setRg(Object.assign({}, rg, {
+      hi: e.target.value
+    })),
+    "data-plan-range-hi": "1",
+    className: "text-[12px] px-1.5 py-1 rounded-md border border-slate-300 bg-white tabular-nums",
+    style: {
+      width: 56
+    }
+  }), rg.size === "20kg" && /*#__PURE__*/React.createElement("select", {
+    value: rg.part,
+    onChange: e => setRg(Object.assign({}, rg, {
+      part: e.target.value
+    })),
+    "data-plan-range-part": "1",
+    className: "text-[12px] px-1.5 py-1 rounded-md border border-slate-300 bg-white tabular-nums"
+  }, /*#__PURE__*/React.createElement("option", {
+    value: ""
+  }, "\u6E80\u30BF\u30F3\u30FB\u30D0\u30E9"), /*#__PURE__*/React.createElement("option", {
+    value: "\u6E80\u30BF\u30F3"
+  }, "\u6E80\u30BF\u30F3"), /*#__PURE__*/React.createElement("option", {
+    value: "\u30D0\u30E9"
+  }, "\u30D0\u30E9")), /*#__PURE__*/React.createElement("select", {
+    value: rg.no,
+    onChange: e => setRg(Object.assign({}, rg, {
+      no: e.target.value
+    })),
+    "data-plan-range-no": "1",
+    className: "text-[12px] px-1.5 py-1 rounded-md border border-slate-300 bg-white tabular-nums",
+    style: {
+      maxWidth: 170
+    }
+  }, /*#__PURE__*/React.createElement("option", {
+    value: ""
+  }, "\u7F6E\u5834\u3092\u9078\u3076"), (locations || []).map(l => /*#__PURE__*/React.createElement("option", {
+    key: l.no,
+    value: l.no
+  }, l.no, " ", l.name, l.position ? "（" + l.position + "）" : ""))), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: addRange,
+    "data-plan-range-add": "1",
+    className: "text-[12px] font-semibold px-3 py-1 rounded-md text-white",
+    style: {
+      background: NAVY,
+      border: "none"
+    }
+  }, "\u6C7A\u3081\u308B")), /*#__PURE__*/React.createElement("p", {
+    className: "text-[10px] text-slate-500 mt-0.5"
+  }, "\u304A\u308F\u308A\u3092\u7A7A\u3051\u308B\u30681\u3064\u3060\u3051\uFF08\u4F8B 822\uFF09\u3002")), plan && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     className: "text-[11px] font-semibold mb-1",
     style: {
       color: VIZ.ink2
@@ -1566,7 +1716,7 @@ function PlacePlan({
       color: VIZ.ink2,
       minWidth: 40
     }
-  }, p.part), sel(p.key, p.no, p.def ? "いつもの置場（" + locName(p.def) + "）" : "決めない（その都度選ぶ）")))))), msg && /*#__PURE__*/React.createElement("p", {
+  }, p.part), sel(p.key, p.no, p.def ? (p.defFrom === "番号" ? "番号で決めた置場（" : "いつもの置場（") + locName(p.def) + "）" : "決めない（その都度選ぶ）")))))), msg && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] font-semibold",
     style: {
       color: /できません|ません|おかしい/.test(msg) ? "#b45309" : "#15803d"
@@ -1912,7 +2062,7 @@ function ProdLotCard({
     style: {
       color: VIZ.ink2
     }
-  }, "\u91CD\u91CF\u8EE2\u8A18\u30A2\u30D7\u30EA\u3067\u6210\u7E3E\u8868\uFF08100\u672C\uFF09\u306E\u5165\u529B\u3092\u7D42\u3048\u308B\u3068\u3001100\u672C\u3054\u3068\u306E\u30ED\u30C3\u30C8\uFF08\u751F\u7523\u30FB\u672A\u53D7\u691C\uFF09\u306B\u306A\u308A\u307E\u3059\u3002\u7F6E\u3044\u305F\u3089\u300C\u7F6E\u5834\u306B\u7F6E\u304F\u300D\uFF0820kg\u306E\u6E80\u30BF\u30F3\u306F15\u3001\u30D0\u30E9\u306F11\u30FB19\u30FB18\u3092\u5148\u306B\u51FA\u3057\u307E\u3059\uFF09\u30022\u55B6\u696D\u65E5\u5F8C\u306B\u53D7\u691C\u6E08\u30FB\u672A\u5165\u5EAB\u306B\u306A\u308A\u3001\u300C\u25EF\u25EF \u306B\u5165\u5EAB\u300D\u3067\u5165\u5EAB\u6E08\u3067\u3059\u3002 \u4E0B\u306E\u300C\u7F6E\u5834\u306E\u4E88\u5B9A\u300D\u3067\u524D\u3082\u3063\u3066\u7F6E\u5834\u3092\u6C7A\u3081\u3066\u304A\u304F\u3068\u3001\u30ED\u30C3\u30C8\u304C\u3067\u304D\u305F\u3068\u304D\u306B\u305D\u306E\u7F6E\u5834\u306B\u7F6E\u304D\u307E\u3059\u3002"), /*#__PURE__*/React.createElement(PlacePlan, {
+  }, "\u91CD\u91CF\u8EE2\u8A18\u30A2\u30D7\u30EA\u3067\u6210\u7E3E\u8868\uFF08100\u672C\uFF09\u306E\u5165\u529B\u3092\u7D42\u3048\u308B\u3068\u3001100\u672C\u3054\u3068\u306E\u30ED\u30C3\u30C8\uFF08\u751F\u7523\u30FB\u672A\u53D7\u691C\uFF09\u306B\u306A\u308A\u307E\u3059\u3002\u7F6E\u3044\u305F\u3089\u300C\u7F6E\u5834\u306B\u7F6E\u304F\u300D\uFF0820kg\u306E\u6E80\u30BF\u30F3\u306F15\u3001\u30D0\u30E9\u306F11\u30FB19\u30FB18\u3092\u5148\u306B\u51FA\u3057\u307E\u3059\uFF09\u30022\u55B6\u696D\u65E5\u5F8C\u306B\u53D7\u691C\u6E08\u30FB\u672A\u5165\u5EAB\u306B\u306A\u308A\u3001\u300C\u25EF\u25EF \u306B\u5165\u5EAB\u300D\u3067\u5165\u5EAB\u6E08\u3067\u3059\u3002 \u4E0B\u306E\u300C\u7F6E\u5834\u306E\u4E88\u5B9A\u300D\u3067\u524D\u3082\u3063\u3066\u7F6E\u5834\u3092\u6C7A\u3081\u3066\u304A\u304F\u3068\uFF08\u3044\u3064\u3082\u306E\u7F6E\u5834\u30FB\u756A\u53F7\u30FB\u6210\u7E3E\u8868\u3054\u3068\uFF09\u3001\u30ED\u30C3\u30C8\u304C\u3067\u304D\u305F\u3068\u304D\u306B\u305D\u306E\u7F6E\u5834\u306B\u7F6E\u304D\u307E\u3059\u3002"), /*#__PURE__*/React.createElement(PlacePlan, {
     locations: locations
   }), !adding ? /*#__PURE__*/React.createElement("button", {
     onClick: openAdd,

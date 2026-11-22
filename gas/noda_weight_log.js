@@ -435,7 +435,7 @@ function syncWeightLog() {
     try {
       if (typeof plplan_read_ === 'function') {
         var plan = plplan_read_();
-        acts.forEach(function (a) { if (a.op === 'create' && !a.stockIn && !a.place) a.place = plplan_pick_(plan, a.wlot, a.size, a.part) || ''; });
+        acts.forEach(function (a) { if (a.op === 'create' && !a.stockIn && !a.place) a.place = plplan_pick_(plan, a.wlot, a.size, a.part, a.a) || ''; });
       }
     } catch (ePlan) { Logger.log('置場の予定が読めない（置かずに作る）: ' + ePlan); }
     var r = wlog_applyLots_(acts);
