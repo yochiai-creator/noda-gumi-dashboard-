@@ -1,0 +1,172 @@
+/**
+ * 野田組 業務ダッシュボード — 基幹との突き合わせ（容器番号ごと）
+ * ------------------------------------------------------------------
+ * ★ 2026/12/02 落合さん「ダッシュボードアプリを神鋼機器のLPG容器事業の受注・在庫・出荷システムにしたい」
+ *   → 在庫から。まず基幹の在庫（毎朝の容器在庫照会CSV。容器番号の範囲ごと）と、アプリの在庫（生産ロットの
+ *     残りの番号）を番号で突き合わせて、食い違いを一覧にする。
+ *
+ *   区分（1本ずつ判定して、続いている番号はまとめる）：
+ *     一致          … 両方にある
+ *     基幹だけ      … 基幹は在庫。アプリは ロット無し／出荷済／取消
+ *     アプリだけ    … アプリは在庫（未受検・受検済・入庫済）。基幹に無い（基幹では出荷済などのはず）
+ *     底黒          … 両方にあるが、基幹では底黒（アプリは底黒をロットにしないので、アプリのロットがちがうかも）
+ *   ※ 基幹は生産した時点で在庫に入る（12/1 のCSVで、アプリで未受検の HXR14501〜 が基幹にあった）。
+ *   比べるのは 20kg・30kg・50kg（アプリにロットがあるサイズ）。
+ *   基幹のCSVは読むだけ（書き換えない）。
+ *
+ * 名前の衝突に注意：内部関数はすべて recon_ 接頭辞。
+ */
+
+var RECON_CONFIG = {
+  SIZES: ['20kg', '50kg', '30kg'],
+  LIST_MAX: 80,          // 区分ごとに画面へ出す範囲の数
+  IN_STOCK: { '未受検': 1, '受検済': 1, '入庫済': 1 }
+};
+
+/* CSVの分類 → アプリのサイズ（純関数）。20kg・30kg・50kg 以外は '' */
+function recon_sizeOf_(label) {
+  var t = String(label || '').replace(/\s|　/g, '');
+  if (/^２０Ｋ|^20K/.test(t)) return '20kg';
+  if (/^５０Ｋ|^50K/.test(t)) return '50kg';
+  if (/^３０Ｋ|^30K/.test(t)) return '30kg';
+  return '';
+}
+
+/* 容器番号 "HXR14501" → { pre:'HXR', n:14501, w:5 }（純関数） */
+function recon_splitNo_(s) {
+  var m = /^([A-Za-z]+)(\d+)$/.exec(String(s || '').trim());
+  return m ? { pre: m[1].toUpperCase(), n: Number(m[2]), w: m[2].length } : null;
+}
+
+/* CSVの行 → 基幹の在庫の範囲（純関数）。1行目は見出し */
+function recon_kikanRows_(values) {
+  var out = [];
+  (values || []).forEach(function (r, i) {
+    if (i === 0) return;
+    var size = recon_sizeOf_(r[5]);
+    if (!size) return;
+    var a = recon_splitNo_(r[7]), b = recon_splitNo_(r[8] || r[7]);
+    if (!a || !b || a.pre !== b.pre || b.n < a.n) return;
+    var qty = Number(String(r[12] == null ? '' : r[12]).replace(/[^\d.-]/g, '')) || 0;
+    if (qty <= 0) return;
+    out.push({ size: size, pre: a.pre, a: a.n, b: b.n, w: a.w, 本数: qty,
+               仕様: String(r[13] || '').replace(/^"|"$/g, '').replace(/^[−-]+$/, '').trim(),
+               刻印月: String(r[6] || '').replace(/^'/, '') });
+  });
+  return out;
+}
+
+/* ロットのいま置場にある番号の範囲（純関数）。残りの番号が '' なら全部、'-' なら無し */
+function recon_lotSpans_(lot) {
+  var a = Number(lot.容器No開始), b = Number(lot.容器No終了);
+  if (!isFinite(a) || !isFinite(b) || b < a) return [];
+  var rest = String(lot.残りの番号 || '');
+  if (rest === '-') return [];
+  if (!rest) return [[a, b]];
+  return rest.split(',').map(function (p) {
+    var q = p.split('-'); return [Number(q[0]), Number(q[1] == null ? q[0] : q[1])];
+  }).filter(function (sp) { return isFinite(sp[0]) && isFinite(sp[1]) && sp[1] >= sp[0]; });
+}
+
+/* 突き合わせ（純関数）。kikan = recon_kikanRows_ の結果、lots = lot_readAll_ の結果 */
+function recon_compare_(kikan, lots) {
+  var K = {}, A = {}, ALL = {}, W = {};
+  (kikan || []).forEach(function (k) {
+    W[k.pre] = Math.max(W[k.pre] || 0, k.w);
+    for (var n = k.a; n <= k.b; n++) K[k.pre + ':' + n] = k;
+  });
+  (lots || []).forEach(function (lot) {
+    if (RECON_CONFIG.SIZES.indexOf(lot.サイズ) < 0) return;
+    var pre = String(lot.容器接頭辞 || '').toUpperCase();
+    if (!pre) return;
+    var a = Number(lot.容器No開始), b = Number(lot.容器No終了);
+    if (!isFinite(a) || !isFinite(b) || b < a || b - a > 5000) return;
+    W[pre] = Math.max(W[pre] || 0, String(lot.容器No開始).length);
+    // どのロットにも入っている番号（出荷済・取消も）。基幹だけの理由を出すのに使う
+    for (var n = a; n <= b; n++) {
+      var prev = ALL[pre + ':' + n];
+      if (!prev || lot.状態 !== '取消') ALL[pre + ':' + n] = lot;
+    }
+    if (!RECON_CONFIG.IN_STOCK[lot.状態]) return;
+    recon_lotSpans_(lot).forEach(function (sp) {
+      for (var m = sp[0]; m <= sp[1]; m++) A[pre + ':' + m] = lot;
+    });
+  });
+
+  var bySize = {};
+  RECON_CONFIG.SIZES.forEach(function (s) {
+    bySize[s] = { size: s, 基幹: 0, アプリ: 0, 一致: 0, 基幹だけ: 0, アプリだけ: 0, 底黒: 0, lists: { 基幹だけ: [], アプリだけ: [], 底黒: [] } };
+  });
+  var keys = {};
+  Object.keys(K).forEach(function (k) { keys[k] = 1; });
+  Object.keys(A).forEach(function (k) { keys[k] = 1; });
+  var sorted = Object.keys(keys).map(function (k) { var p = k.split(':'); return { pre: p[0], n: Number(p[1]), k: k }; })
+    .sort(function (x, y) { return x.pre < y.pre ? -1 : x.pre > y.pre ? 1 : x.n - y.n; });
+
+  var runs = [];   // 続いている同じ区分・同じ中身の番号をまとめる
+  sorted.forEach(function (e) {
+    var k = K[e.k], a = A[e.k];
+    var size = k ? k.size : a.サイズ;
+    var S = bySize[size];
+    if (!S) return;
+    if (k) S.基幹++;
+    if (a) S.アプリ++;
+    var cat, info;
+    if (k && a) {
+      S.一致++;
+      if (k.仕様 !== '底黒') return;
+      cat = '底黒';
+      info = { ロットID: a.ロットID, 状態: a.状態, 置場: a.置場番号 ? a.置場番号 + ' ' + a.置場名 : '置場なし', 刻印月: k.刻印月 };
+    } else if (k) {
+      var any = ALL[e.k];
+      cat = '基幹だけ';
+      info = { 仕様: k.仕様, 刻印月: k.刻印月,
+               アプリ: !any ? 'ロット無し' : any.状態 === '出荷済' ? '出荷済（' + any.ロットID + '）' : any.状態 === '取消' ? '取消（' + any.ロットID + '）'
+                            : '番号は出た扱い（' + any.ロットID + '）' };
+    } else {
+      cat = 'アプリだけ';
+      info = { ロットID: a.ロットID, 状態: a.状態, 置場: a.置場番号 ? a.置場番号 + ' ' + a.置場名 : '置場なし', 生産日: a.生産日 };
+    }
+    S[cat]++;
+    var sig = cat + '|' + JSON.stringify(info);
+    var last = runs.length ? runs[runs.length - 1] : null;
+    if (last && last.sig === sig && last.pre === e.pre && last.b === e.n - 1 && last.size === size) { last.b = e.n; last.本数++; return; }
+    runs.push({ sig: sig, cat: cat, size: size, pre: e.pre, a: e.n, b: e.n, 本数: 1, info: info });
+  });
+  runs.forEach(function (r) {
+    var L = bySize[r.size].lists[r.cat];
+    var w = W[r.pre] || 0;
+    L.push(Object.assign({ pre: r.pre, a: recon_pad_(r.a, w), b: recon_pad_(r.b, w), 本数: r.本数 }, r.info));
+  });
+  RECON_CONFIG.SIZES.forEach(function (s) {
+    var S = bySize[s];
+    Object.keys(S.lists).forEach(function (c) {
+      var L = S.lists[c];
+      S.lists[c] = L.slice(0, RECON_CONFIG.LIST_MAX);
+      S.lists[c + '_more'] = Math.max(0, L.length - RECON_CONFIG.LIST_MAX);
+    });
+  });
+  return RECON_CONFIG.SIZES.map(function (s) { return bySize[s]; });
+}
+
+function recon_pad_(n, w) {
+  var t = String(n);
+  while (t.length < (w || 0)) t = '0' + t;
+  return t;
+}
+
+/* 画面から：基幹との突き合わせ */
+function getStockRecon(force) {
+  return nc_cached_('stockRecon', force, 600, function () {
+    var out = { error: null, file: '', sizes: [], at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm') };
+    try {
+      var f = inv_getLatestCsv_(INV_CONFIG.FOLDER_ID);
+      out.file = f.getName();
+      var kikan = recon_kikanRows_(inv_readCsv_(f));
+      out.sizes = recon_compare_(kikan, lot_readAll_());
+    } catch (e) {
+      out.error = String(e && e.message || e);
+    }
+    return out;
+  });
+}

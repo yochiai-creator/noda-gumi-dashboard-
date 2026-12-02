@@ -5652,6 +5652,181 @@ function YardMap({
     className: "text-slate-400"
   }, "\u30D6\u30ED\u30C3\u30AF\u3092\u30BF\u30C3\u30D7\u3067\u660E\u7D30")));
 }
+
+/* ★ 12/2 基幹との突き合わせ（容器番号ごと）。毎朝の在庫照会CSV と アプリのロット（残りの番号）を比べる */
+const RECON_CATS = [{
+  key: "基幹だけ",
+  label: "基幹だけ",
+  note: "基幹は在庫。アプリはロット無し・出荷済など",
+  color: "#b45309"
+}, {
+  key: "アプリだけ",
+  label: "アプリだけ",
+  note: "アプリは在庫。基幹では在庫に無い",
+  color: "#1d4ed8"
+}, {
+  key: "底黒",
+  label: "底黒",
+  note: "両方にあるが基幹では底黒（アプリのロットがちがうかも）",
+  color: "#334155"
+}];
+function StockRecon() {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [show, setShow] = useState({});
+  const load = force => {
+    if (typeof google === "undefined" || !google.script || !google.script.run) {
+      setErr("サーバにつながっていません");
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    google.script.run.withSuccessHandler(r => {
+      setBusy(false);
+      setData(r);
+    }).withFailureHandler(e => {
+      setBusy(false);
+      setErr("読めませんでした：" + String(e && e.message || e));
+    }).getStockRecon(!!force);
+  };
+  useEffect(() => {
+    if (open && !data && !busy) load(false);
+  }, [open]);
+  const range = x => x.pre + x.a + (x.a === x.b ? "" : "〜" + x.b);
+  const fmt = n => (n || 0).toLocaleString();
+  return /*#__PURE__*/React.createElement("div", {
+    "data-stock-recon": "1"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => setOpen(!open),
+    className: "w-full text-left flex items-baseline gap-2 mb-3",
+    style: {
+      background: "none",
+      border: "none",
+      padding: 0
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-sm font-bold shrink-0 tracking-wide",
+    style: {
+      color: "#1e293b"
+    }
+  }, "\u57FA\u5E79\u3068\u306E\u7A81\u304D\u5408\u308F\u305B"), /*#__PURE__*/React.createElement("span", {
+    className: "text-xs text-slate-400 truncate"
+  }, "\u5BB9\u5668\u756A\u53F7\u3054\u3068\uFF08\u5728\u5EAB\u7167\u4F1ACSV \u3068 \u30A2\u30D7\u30EA\u306E\u30ED\u30C3\u30C8\uFF09"), /*#__PURE__*/React.createElement("span", {
+    className: "text-[11px] ml-auto shrink-0",
+    style: {
+      color: NAVY
+    }
+  }, open ? "たたむ ▲" : "ひらく ▼")), open && /*#__PURE__*/React.createElement(Card, {
+    className: "p-3 space-y-3"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex items-baseline gap-2"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-[11px] text-slate-500 truncate"
+  }, data ? (data.file || "") + "　" + (data.at || "") : busy ? "読み込み中…" : ""), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    disabled: busy,
+    onClick: () => load(true),
+    "data-recon-reload": "1",
+    className: "text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0",
+    style: {
+      marginLeft: "auto",
+      color: NAVY
+    }
+  }, busy ? "読み込み中…" : "読み直す")), err && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-amber-700"
+  }, err), data && data.error && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-amber-700"
+  }, data.error), data && (data.sizes || []).map(S => /*#__PURE__*/React.createElement("div", {
+    key: S.size,
+    "data-recon-size": S.size,
+    className: "rounded-md border border-slate-200 p-2"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex items-baseline gap-2 flex-wrap"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-[13px] font-bold",
+    style: {
+      color: NAVY
+    }
+  }, S.size), /*#__PURE__*/React.createElement("span", {
+    className: "text-[11px] text-slate-500 tabular-nums"
+  }, "\u57FA\u5E79 ", fmt(S.基幹), "\u672C\u30FB\u30A2\u30D7\u30EA ", fmt(S.アプリ), "\u672C"), /*#__PURE__*/React.createElement("span", {
+    className: "text-[11px] font-semibold tabular-nums",
+    style: {
+      color: "#15803d",
+      marginLeft: "auto"
+    }
+  }, "\u4E00\u81F4 ", fmt(S.一致), "\u672C")), RECON_CATS.map(c => {
+    const n = S[c.key] || 0,
+      list = S.lists && S.lists[c.key] || [],
+      more = S.lists && S.lists[c.key + "_more"] || 0;
+    const k = S.size + "|" + c.key,
+      on = !!show[k];
+    if (!n) return null;
+    return /*#__PURE__*/React.createElement("div", {
+      key: c.key,
+      className: "border-t border-slate-100 mt-1.5",
+      style: {
+        paddingTop: 4
+      }
+    }, /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      onClick: () => setShow(Object.assign({}, show, {
+        [k]: !on
+      })),
+      "data-recon-cat": k,
+      className: "w-full text-left flex items-baseline gap-2",
+      style: {
+        background: "none",
+        border: "none",
+        padding: 0
+      }
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "text-[12px] font-bold tabular-nums shrink-0",
+      style: {
+        color: c.color
+      }
+    }, c.label, " ", fmt(n), "\u672C"), /*#__PURE__*/React.createElement("span", {
+      className: "text-[10px] text-slate-500 truncate"
+    }, c.note), /*#__PURE__*/React.createElement("span", {
+      className: "text-[11px] shrink-0",
+      style: {
+        color: NAVY,
+        marginLeft: "auto"
+      }
+    }, on ? "▲" : "▼")), on && /*#__PURE__*/React.createElement("div", {
+      className: "mt-1",
+      "data-recon-list": k
+    }, list.map((x, i) => /*#__PURE__*/React.createElement("div", {
+      key: i,
+      className: "text-[11px] tabular-nums flex gap-2",
+      style: {
+        color: VIZ.ink
+      }
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "font-semibold",
+      style: {
+        minWidth: 128
+      }
+    }, range(x)), /*#__PURE__*/React.createElement("span", {
+      className: "shrink-0",
+      style: {
+        minWidth: 34
+      }
+    }, x.本数, "\u672C"), /*#__PURE__*/React.createElement("span", {
+      className: "text-slate-500",
+      style: {
+        overflowWrap: "anywhere"
+      }
+    }, c.key === "基幹だけ" ? [x.仕様, x.刻印月 && "刻印" + x.刻印月, "アプリ：" + x.アプリ].filter(Boolean).join("・") : [x.状態, x.置場, x.ロットID].filter(Boolean).join("・")))), more > 0 && /*#__PURE__*/React.createElement("p", {
+      className: "text-[10px] text-slate-400"
+    }, "\u307B\u304B ", more, " \u304B\u6240")));
+  }))), /*#__PURE__*/React.createElement("p", {
+    className: "text-[10px] text-slate-400"
+  }, "\u57FA\u5E79\u306F\u8AAD\u3080\u3060\u3051\u3067\u3059\u3002\u30A2\u30D7\u30EA\u306F\u751F\u7523\u30ED\u30C3\u30C8\u306E\u300C\u6B8B\u308A\u306E\u756A\u53F7\u300D\uFF08\u51FA\u8377\u30FB\u6301\u3061\u51FA\u3057\u3057\u305F\u756A\u53F7\u3092\u9664\u3044\u305F\u3082\u306E\uFF09\u3067\u6BD4\u3079\u307E\u3059\u3002")));
+}
 function YardTab({
   inventory,
   invTotal,
@@ -5706,7 +5881,7 @@ function YardTab({
     className: "text-lg font-bold tabular-nums text-white"
   }, invTotal == null ? "—" : invTotal.toLocaleString()), /*#__PURE__*/React.createElement("span", {
     className: "text-[10px] text-slate-400"
-  }, "\u672C"))))), /*#__PURE__*/React.createElement("div", {
+  }, "\u672C"))))), /*#__PURE__*/React.createElement(StockRecon, null), /*#__PURE__*/React.createElement("div", {
     className: "grid grid-cols-1 sm:grid-cols-2 gap-6"
   }, /*#__PURE__*/React.createElement(Collapsible, {
     title: "\u88FD\u9020\u5E74\u306E\u5185\u8A33",

@@ -2499,6 +2499,89 @@ function YardMap({ yardLive, onRefresh }) {
   );
 }
 
+/* ★ 12/2 基幹との突き合わせ（容器番号ごと）。毎朝の在庫照会CSV と アプリのロット（残りの番号）を比べる */
+const RECON_CATS = [
+  { key: "基幹だけ", label: "基幹だけ", note: "基幹は在庫。アプリはロット無し・出荷済など", color: "#b45309" },
+  { key: "アプリだけ", label: "アプリだけ", note: "アプリは在庫。基幹では在庫に無い", color: "#1d4ed8" },
+  { key: "底黒", label: "底黒", note: "両方にあるが基幹では底黒（アプリのロットがちがうかも）", color: "#334155" },
+];
+function StockRecon() {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [show, setShow] = useState({});
+  const load = (force) => {
+    if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
+    setBusy(true); setErr("");
+    google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); })
+      .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + String((e && e.message) || e)); }).getStockRecon(!!force);
+  };
+  useEffect(() => { if (open && !data && !busy) load(false); }, [open]);
+  const range = (x) => x.pre + x.a + (x.a === x.b ? "" : "〜" + x.b);
+  const fmt = (n) => (n || 0).toLocaleString();
+  return (
+    <div data-stock-recon="1">
+      <button type="button" onClick={() => setOpen(!open)} className="w-full text-left flex items-baseline gap-2 mb-3" style={{ background: "none", border: "none", padding: 0 }}>
+        <span className="text-sm font-bold shrink-0 tracking-wide" style={{ color: "#1e293b" }}>基幹との突き合わせ</span>
+        <span className="text-xs text-slate-400 truncate">容器番号ごと（在庫照会CSV と アプリのロット）</span>
+        <span className="text-[11px] ml-auto shrink-0" style={{ color: NAVY }}>{open ? "たたむ ▲" : "ひらく ▼"}</span>
+      </button>
+      {open && (
+        <Card className="p-3 space-y-3">
+          <div className="flex items-baseline gap-2">
+            <span className="text-[11px] text-slate-500 truncate">{data ? (data.file || "") + "　" + (data.at || "") : busy ? "読み込み中…" : ""}</span>
+            <button type="button" disabled={busy} onClick={() => load(true)} data-recon-reload="1"
+              className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0" style={{ marginLeft: "auto", color: NAVY }}>{busy ? "読み込み中…" : "読み直す"}</button>
+          </div>
+          {err && <p className="text-[11px] text-amber-700">{err}</p>}
+          {data && data.error && <p className="text-[11px] text-amber-700">{data.error}</p>}
+          {data && (data.sizes || []).map((S) => (
+            <div key={S.size} data-recon-size={S.size} className="rounded-md border border-slate-200 p-2">
+              <div className="flex items-baseline gap-2 flex-wrap">
+                <span className="text-[13px] font-bold" style={{ color: NAVY }}>{S.size}</span>
+                <span className="text-[11px] text-slate-500 tabular-nums">基幹 {fmt(S.基幹)}本・アプリ {fmt(S.アプリ)}本</span>
+                <span className="text-[11px] font-semibold tabular-nums" style={{ color: "#15803d", marginLeft: "auto" }}>一致 {fmt(S.一致)}本</span>
+              </div>
+              {RECON_CATS.map((c) => {
+                const n = S[c.key] || 0, list = (S.lists && S.lists[c.key]) || [], more = (S.lists && S.lists[c.key + "_more"]) || 0;
+                const k = S.size + "|" + c.key, on = !!show[k];
+                if (!n) return null;
+                return (
+                  <div key={c.key} className="border-t border-slate-100 mt-1.5" style={{ paddingTop: 4 }}>
+                    <button type="button" onClick={() => setShow(Object.assign({}, show, { [k]: !on }))} data-recon-cat={k}
+                      className="w-full text-left flex items-baseline gap-2" style={{ background: "none", border: "none", padding: 0 }}>
+                      <span className="text-[12px] font-bold tabular-nums shrink-0" style={{ color: c.color }}>{c.label} {fmt(n)}本</span>
+                      <span className="text-[10px] text-slate-500 truncate">{c.note}</span>
+                      <span className="text-[11px] shrink-0" style={{ color: NAVY, marginLeft: "auto" }}>{on ? "▲" : "▼"}</span>
+                    </button>
+                    {on && (
+                      <div className="mt-1" data-recon-list={k}>
+                        {list.map((x, i) => (
+                          <div key={i} className="text-[11px] tabular-nums flex gap-2" style={{ color: VIZ.ink }}>
+                            <span className="font-semibold" style={{ minWidth: 128 }}>{range(x)}</span>
+                            <span className="shrink-0" style={{ minWidth: 34 }}>{x.本数}本</span>
+                            <span className="text-slate-500" style={{ overflowWrap: "anywhere" }}>
+                              {c.key === "基幹だけ" ? [x.仕様, x.刻印月 && "刻印" + x.刻印月, "アプリ：" + x.アプリ].filter(Boolean).join("・")
+                                : [x.状態, x.置場, x.ロットID].filter(Boolean).join("・")}
+                            </span>
+                          </div>
+                        ))}
+                        {more > 0 && <p className="text-[10px] text-slate-400">ほか {more} か所</p>}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+          <p className="text-[10px] text-slate-400">基幹は読むだけです。アプリは生産ロットの「残りの番号」（出荷・持ち出しした番号を除いたもの）で比べます。</p>
+        </Card>
+      )}
+    </div>
+  );
+}
+
 function YardTab({ inventory, invTotal, byYear, oldest, yardLive, onRefresh, bySize }) {
   /* ★ byYearが空配列だったり count が未定義だったりすると Math.max が
        -Infinity / NaN になり、下の棒グラフの width が NaN% になる。 */
@@ -2535,6 +2618,8 @@ function YardTab({ inventory, invTotal, byYear, oldest, yardLive, onRefresh, byS
           </Card>
         </div>
       </Collapsible>
+
+      <StockRecon />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <Collapsible title="製造年の内訳" note="全在庫 実データ"
