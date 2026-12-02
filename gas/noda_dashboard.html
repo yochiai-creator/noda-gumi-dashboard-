@@ -1840,7 +1840,13 @@ function ProdLotCard({
       style: {
         color: VIZ.muted
       }
-    }, l.置場名 ? "置場 " + l.置場名 + "（" + l.置場番号 + "）" : "", l.依頼No ? "　指図書 " + l.依頼No : "", l.出荷日 ? "　" + l.出荷日 + " 出荷" : ""), l.状態 === "未受検" && !l.置場番号 && onPlace && (pickFor === "place:" + l.ロットID ? /*#__PURE__*/React.createElement("span", {
+    }, l.置場名 ? "置場 " + l.置場名 + "（" + l.置場番号 + "）" : "", l.依頼No ? "　指図書 " + l.依頼No : "", l.出荷日 ? "　" + l.出荷日 + " 出荷" : ""), l.引当本数 > 0 && /*#__PURE__*/React.createElement("span", {
+      className: "block text-[10px] font-semibold",
+      "data-lot-reserve": l.ロットID,
+      style: {
+        color: "#1d4ed8"
+      }
+    }, "\u5F15\u5F53 ", l.引当本数, "\u672C\u3000", l.引当の依頼), l.状態 === "未受検" && !l.置場番号 && onPlace && (pickFor === "place:" + l.ロットID ? /*#__PURE__*/React.createElement("span", {
       className: "block mt-1"
     }, /*#__PURE__*/React.createElement("span", {
       className: "block text-[10px] mb-1",
@@ -5752,7 +5758,7 @@ function StockRecon() {
     }
   }, S.size), /*#__PURE__*/React.createElement("span", {
     className: "text-[11px] text-slate-500 tabular-nums"
-  }, "\u57FA\u5E79 ", fmt(S.基幹), "\u672C\u30FB\u30A2\u30D7\u30EA ", fmt(S.アプリ), "\u672C"), /*#__PURE__*/React.createElement("span", {
+  }, "\u57FA\u5E79 ", fmt(S.基幹), "\u672C\u30FB\u30A2\u30D7\u30EA ", fmt(S.アプリ), "\u672C", S.引当 ? "（ほか引当 " + fmt(S.引当) + "本）" : ""), /*#__PURE__*/React.createElement("span", {
     className: "text-[11px] font-semibold tabular-nums",
     style: {
       color: "#15803d",
@@ -5825,7 +5831,7 @@ function StockRecon() {
     }, "\u307B\u304B ", more, " \u304B\u6240")));
   }))), /*#__PURE__*/React.createElement("p", {
     className: "text-[10px] text-slate-400"
-  }, "\u57FA\u5E79\u306F\u8AAD\u3080\u3060\u3051\u3067\u3059\u3002\u30A2\u30D7\u30EA\u306F\u751F\u7523\u30ED\u30C3\u30C8\u306E\u300C\u6B8B\u308A\u306E\u756A\u53F7\u300D\uFF08\u51FA\u8377\u30FB\u6301\u3061\u51FA\u3057\u3057\u305F\u756A\u53F7\u3092\u9664\u3044\u305F\u3082\u306E\uFF09\u3067\u6BD4\u3079\u307E\u3059\u3002")));
+  }, "\u57FA\u5E79\u306F\u8AAD\u3080\u3060\u3051\u3067\u3059\u3002\u57FA\u5E79\u306E\u5728\u5EAB\u306F\u5F15\u5F53\u53EF\u80FD\u6570\uFF08\u6307\u56F3\u66F8\u304C\u51FA\u305F\u5206\u306F\u5165\u3089\u306A\u3044\uFF09\u306A\u306E\u3067\u3001\u30A2\u30D7\u30EA\u3082\u751F\u7523\u30ED\u30C3\u30C8\u306E\u300C\u6B8B\u308A\u306E\u756A\u53F7\u300D\u304B\u3089\u5F15\u5F53\uFF08\u6307\u56F3\u66F8\u304C\u51FA\u3066\u51FA\u8377\u65E5\u524D\uFF09\u3092\u9664\u3044\u3066\u6BD4\u3079\u307E\u3059\u3002")));
 }
 function YardTab({
   inventory,

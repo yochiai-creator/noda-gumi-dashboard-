@@ -11,6 +11,7 @@
  *     アプリだけ    … アプリは在庫（未受検・受検済・入庫済）。基幹に無い（基幹では出荷済などのはず）
  *     底黒          … 両方にあるが、基幹では底黒（アプリは底黒をロットにしないので、アプリのロットがちがうかも）
  *   ※ 基幹は生産した時点で在庫に入る（12/1 のCSVで、アプリで未受検の HXR14501〜 が基幹にあった）。
+ *   ★ 12/2 アプリの引当（指図書が出て出荷日前。生産ロットの「引当の番号」）は、基幹の引当可能数と同じく比べる在庫から外す。
  *   比べるのは 20kg・30kg・50kg（アプリにロットがあるサイズ）。
  *   基幹のCSVは読むだけ（書き換えない）。
  *
@@ -70,7 +71,7 @@ function recon_lotSpans_(lot) {
 
 /* 突き合わせ（純関数）。kikan = recon_kikanRows_ の結果、lots = lot_readAll_ の結果 */
 function recon_compare_(kikan, lots) {
-  var K = {}, A = {}, ALL = {}, W = {};
+  var K = {}, A = {}, ALL = {}, W = {}, RES = {};
   (kikan || []).forEach(function (k) {
     W[k.pre] = Math.max(W[k.pre] || 0, k.w);
     for (var n = k.a; n <= k.b; n++) K[k.pre + ':' + n] = k;
@@ -88,15 +89,20 @@ function recon_compare_(kikan, lots) {
       if (!prev || lot.状態 !== '取消') ALL[pre + ':' + n] = lot;
     }
     if (!RECON_CONFIG.IN_STOCK[lot.状態]) return;
+    // ★ 12/2 引当（指図書が出て出荷日前）の番号は基幹の引当可能数から外れるので、アプリ側も外す
+    recon_spansOf_(lot.引当の番号).forEach(function (sp) {
+      for (var m = sp[0]; m <= sp[1]; m++) RES[pre + ':' + m] = lot;
+    });
     recon_lotSpans_(lot).forEach(function (sp) {
-      for (var m = sp[0]; m <= sp[1]; m++) A[pre + ':' + m] = lot;
+      for (var m = sp[0]; m <= sp[1]; m++) if (!RES[pre + ':' + m]) A[pre + ':' + m] = lot;
     });
   });
 
   var bySize = {};
   RECON_CONFIG.SIZES.forEach(function (s) {
-    bySize[s] = { size: s, 基幹: 0, アプリ: 0, 一致: 0, 基幹だけ: 0, アプリだけ: 0, 底黒: 0, lists: { 基幹だけ: [], アプリだけ: [], 底黒: [] } };
+    bySize[s] = { size: s, 基幹: 0, アプリ: 0, 引当: 0, 一致: 0, 基幹だけ: 0, アプリだけ: 0, 底黒: 0, lists: { 基幹だけ: [], アプリだけ: [], 底黒: [] } };
   });
+  Object.keys(RES).forEach(function (k) { var S0 = bySize[RES[k].サイズ]; if (S0) S0.引当++; });
   var keys = {};
   Object.keys(K).forEach(function (k) { keys[k] = 1; });
   Object.keys(A).forEach(function (k) { keys[k] = 1; });
@@ -118,10 +124,10 @@ function recon_compare_(kikan, lots) {
       cat = '底黒';
       info = { ロットID: a.ロットID, 状態: a.状態, 置場: a.置場番号 ? a.置場番号 + ' ' + a.置場名 : '置場なし', 刻印月: k.刻印月 };
     } else if (k) {
-      var any = ALL[e.k];
+      var any = ALL[e.k], rs = RES[e.k];
       cat = '基幹だけ';
       info = { 仕様: k.仕様, 刻印月: k.刻印月,
-               アプリ: !any ? 'ロット無し' : any.状態 === '出荷済' ? '出荷済（' + any.ロットID + '）' : any.状態 === '取消' ? '取消（' + any.ロットID + '）'
+               アプリ: rs ? '引当（' + rs.引当の依頼 + '）' : !any ? 'ロット無し' : any.状態 === '出荷済' ? '出荷済（' + any.ロットID + '）' : any.状態 === '取消' ? '取消（' + any.ロットID + '）'
                             : '番号は出た扱い（' + any.ロットID + '）' };
     } else {
       cat = 'アプリだけ';
@@ -147,6 +153,13 @@ function recon_compare_(kikan, lots) {
     });
   });
   return RECON_CONFIG.SIZES.map(function (s) { return bySize[s]; });
+}
+
+/* '87301-87400,87450-87460' → [[87301,87400],[87450,87460]]（純関数） */
+function recon_spansOf_(text) {
+  return String(text || '').split(',').map(function (p) {
+    var q = p.trim().split('-'); return [Number(q[0]), Number(q[1] == null ? q[0] : q[1])];
+  }).filter(function (sp) { return sp[0] > 0 && isFinite(sp[1]) && sp[1] >= sp[0] && sp[1] - sp[0] <= 5000; });
 }
 
 function recon_pad_(n, w) {

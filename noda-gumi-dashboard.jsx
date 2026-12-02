@@ -754,6 +754,12 @@ function ProdLotCard({ data, types, locations, onAdd, onInspect, onStockIn, onCa
                   {l.依頼No ? "　指図書 " + l.依頼No : ""}
                   {l.出荷日 ? "　" + l.出荷日 + " 出荷" : ""}
                 </span>
+                {/* ★ 12/2 引当（指図書が出て出荷日前。実物はまだ置場にある） */}
+                {l.引当本数 > 0 && (
+                  <span className="block text-[10px] font-semibold" data-lot-reserve={l.ロットID} style={{ color: "#1d4ed8" }}>
+                    引当 {l.引当本数}本　{l.引当の依頼}
+                  </span>
+                )}
 
                 {/* ★ 置場の無い未受検のロット（重量転記から自動でできたもの）。置場を選ぶと、すぐ置場の本数に足す */}
                 {l.状態 === "未受検" && !l.置場番号 && onPlace && (
@@ -2540,7 +2546,7 @@ function StockRecon() {
             <div key={S.size} data-recon-size={S.size} className="rounded-md border border-slate-200 p-2">
               <div className="flex items-baseline gap-2 flex-wrap">
                 <span className="text-[13px] font-bold" style={{ color: NAVY }}>{S.size}</span>
-                <span className="text-[11px] text-slate-500 tabular-nums">基幹 {fmt(S.基幹)}本・アプリ {fmt(S.アプリ)}本</span>
+                <span className="text-[11px] text-slate-500 tabular-nums">基幹 {fmt(S.基幹)}本・アプリ {fmt(S.アプリ)}本{S.引当 ? "（ほか引当 " + fmt(S.引当) + "本）" : ""}</span>
                 <span className="text-[11px] font-semibold tabular-nums" style={{ color: "#15803d", marginLeft: "auto" }}>一致 {fmt(S.一致)}本</span>
               </div>
               {RECON_CATS.map((c) => {
@@ -2575,7 +2581,7 @@ function StockRecon() {
               })}
             </div>
           ))}
-          <p className="text-[10px] text-slate-400">基幹は読むだけです。アプリは生産ロットの「残りの番号」（出荷・持ち出しした番号を除いたもの）で比べます。</p>
+          <p className="text-[10px] text-slate-400">基幹は読むだけです。基幹の在庫は引当可能数（指図書が出た分は入らない）なので、アプリも生産ロットの「残りの番号」から引当（指図書が出て出荷日前）を除いて比べます。</p>
         </Card>
       )}
     </div>

@@ -56,7 +56,10 @@ var LOT_CONFIG = {
             '入込場持ち出し本数', '置場から引いた本数',
             // ★ 11/2 落合さん「出荷された番号は在庫から消して」：指図書・入込場に出た番号を除いた、まだ置場にある番号
             //   （例 82101-82230,82300-82500）。空なら全部残っている。照合のたびに書き直す
-            '残りの番号'],
+            '残りの番号',
+            // ★ 12/2 引当（指図書は出たが、出荷希望日がまだ先。実物はまだ置場にある）。照合のたびに書き直す
+            //   引当本数・引当の番号（例 87301-87400）・引当の依頼（例 26-30797（12/04））
+            '引当本数', '引当の番号', '引当の依頼'],
   // 流れは4つだけ。増やすと現場が迷う。
   STATES: ['未受検', '受検済', '入庫済', '出荷済'],
   /* 「取消」は流れの続きではなく、打ち間違えた行の打ち消し。
@@ -542,47 +545,189 @@ function lot_revertAutoStockIn_() {
   return out;
 }
 
+/* ★ 12/2 引当と出荷を分ける（落合さん了承「指図書が出たら、実物は出荷希望日にトラックで出ていく」）：
+     指図書は出荷希望日の1週間ほど前に出る。今までは指図書が出た時点で出荷済にして置場から引いていたので、
+     置場の本数が実物より先に減っていた。基幹の在庫照会（引当可能数）も指図書が出た分は外れる。
+     → 出荷希望日が今日より先の指図書は「引当」：置場からは引かず、引当本数・引当の番号・引当の依頼に書く。
+       出荷希望日が今日以前（日付の無いものも）になったら出荷：今までどおり置場から引いて出荷済にする。
+     ★ 未受検のロットも指図書と照合する（基幹は受検前から引き当てる。50kg の HEP89201〜 など）。
+     ★ 一度だけ、先の日付の指図書で引いてしまっていたぶんを置場に戻す（lot_reserveRepair_。プロパティ LOT_RESERVE_PROP）。 */
+var LOT_RESERVE_PROP = 'lot.reserve1202.done';
+
 function matchProdLotsWithOrders() {
-  var out = { 照合: 0, 出荷済: 0, 引いた本数: 0, 持ち出し: 0, error: null, 明細: [] };
+  var out = { 照合: 0, 出荷済: 0, 引いた本数: 0, 持ち出し: 0, 引当: 0, 戻した: 0, error: null, 明細: [] };
   try {
+    var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var idx = shipact_index_();
-    var ships = lot_shipRanges_(idx);
+    var split = lot_splitShips_(lot_shipRanges_(idx), today);
+    var ships = split.past, future = split.future;
     var yards = [];
     try { yards = lot_yardRanges_(); } catch (e) { Logger.log('入込場マップが読めないので持ち出しは見ない: ' + e); }
-    if (ships.length === 0 && yards.length === 0) return out;
+    if (ships.length === 0 && future.length === 0 && yards.length === 0) return out;
+    var props = PropertiesService.getScriptProperties();
+    var repair = !props.getProperty(LOT_RESERVE_PROP);
 
-    /* 指図書と照合するのは入庫済のロットだけ（今までどおり）。
-       入込場は、置場に置いてあるロットなら状態を問わず見る（入庫を押し忘れていても実物は動く）。 */
-    /* ★ 11/14〜 生産・未入庫（受検済）のまま出荷されることもあるので、指図書とは受検済も照合する
-         （置場に置いていなければ置場からは引かない。出荷済の本数だけ数える） */
+    /* 照合するのは 未受検・受検済・入庫済。出荷済でも出荷日が今日より先のもの（前のやり方で先に出荷済にしたもの）は見直す */
     var lots = lot_readAll_().filter(function (r) {
-      return r.状態 === '入庫済' || r.状態 === '受検済' || (r.状態 === '未受検' && r.置場番号);
+      return r.状態 === '入庫済' || r.状態 === '受検済' || r.状態 === '未受検' ||
+             (r.状態 === '出荷済' && String(r.出荷日 || '') > today);
     });
     for (var i = 0; i < lots.length; i++) {
       var lot = lots[i];
-      var isIn = lot.状態 === '入庫済' || lot.状態 === '受検済';
-      if (isIn) out.照合++;
-      var hit = isIn ? lot_matchOne_(lot, ships) : { 本数: 0, 累計: lot.出荷済本数, 依頼No: '', 出荷日: '' };
+      out.照合++;
       var yh = String(lot.生産日 || '') >= LOT_CONFIG.YARD_FROM ? lot_yardMatch_(lot, yards) : { spans: [], 累計: 0, pos: [] };
-      var outSpans = (isIn ? lot_shipSpans_(lot, ships) : []).concat(yh.spans);
+      var outSpans = lot_shipSpans_(lot, ships).concat(yh.spans);
+      var res = lot_reserveOf_(lot, future, outSpans);
+      var prevOut = lot.置場から引いた本数 == null ? lot.出荷済本数 : lot.置場から引いた本数;
+      // ★ 前のやり方で、先の日付の指図書のぶんまで置場から引いていたら戻す（一度だけ・出荷済の見直しは毎回）
+      if ((repair && res.本数 > 0) || lot.状態 === '出荷済') {
+        var rr = lot_reserveRepair_(lot, ships, outSpans, res, prevOut);
+        if (rr.error) { out.error = rr.error; continue; }
+        if (rr.戻した) { out.戻した += rr.戻した; out.明細.push({ id: lot.ロットID, 戻した: rr.戻した, 置場: lot.置場名 }); }
+        lot = rr.lot;
+        prevOut = lot.置場から引いた本数 == null ? lot.出荷済本数 : lot.置場から引いた本数;
+      }
+      if (res.本数 !== lot.引当本数 || res.番号 !== lot.引当の番号 || res.依頼 !== lot.引当の依頼) lot_writeReserve_(lot.ロットID, res);
+      if (res.本数 > 0) out.引当++;
+      var hit = lot_matchOne_(lot, ships);
       var outCov = lot_union_(lot, outSpans);
-      // まだ置場にある番号（出た番号を除く）。変わったときだけ書く
+      // まだ置場にある番号（出た番号を除く。引当はまだ置場にある）。変わったときだけ書く
       var rest = lot_restText_(lot, outSpans);
       if (rest !== lot.残りの番号) lot_writeRest_(lot.ロットID, rest);
-      var prevOut = lot.置場から引いた本数 == null ? lot.出荷済本数 : lot.置場から引いた本数;
       if (hit.本数 <= 0 && outCov <= prevOut && yh.累計 <= lot.入込場持ち出し本数) continue;
-      var r = lot_applyOut_(lot, isIn ? hit : null, yh, outCov);
+      var r = lot_applyOut_(lot, hit, yh, outCov);
       if (r.error) { out.error = r.error; continue; }
       out.引いた本数 += r.引いた;
       if (r.持ち出し) out.持ち出し += r.持ち出し;
       if (r.出荷済) out.出荷済++;
       out.明細.push({ id: lot.ロットID, 本数: r.引いた, 依頼No: hit.依頼No, 入込場: yh.pos.join(','), 置場: lot.置場名 });
     }
+    if (repair && !out.error) props.setProperty(LOT_RESERVE_PROP, Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm') + ' 戻した' + out.戻した + '本');
   } catch (err) {
     out.error = String(err);
     Logger.log('指図書・入込場との照合でエラー: ' + String(err));
   }
   return out;
+}
+
+/* 指図書を、出荷希望日が今日以前（出荷）と今日より先（引当）に分ける（純関数）。日付の無いものは出荷 */
+function lot_splitShips_(ships, today) {
+  var past = [], future = [];
+  (ships || []).forEach(function (s) { (s.date && String(s.date) > today ? future : past).push(s); });
+  return { past: past, future: future };
+}
+
+/* ロットの番号に切って、重なりをまとめた範囲（純関数） */
+function lot_spanList_(lot, spans) {
+  var a = Number(lot.容器No開始), b = Number(lot.容器No終了);
+  var list = (spans || []).map(function (sp) { return [Math.max(a, sp[0]), Math.min(b, sp[1])]; })
+    .filter(function (sp) { return sp[1] >= sp[0]; }).sort(function (x, y) { return x[0] - y[0]; });
+  var out = [];
+  list.forEach(function (sp) {
+    var last = out[out.length - 1];
+    if (last && sp[0] <= last[1] + 1) { if (sp[1] > last[1]) last[1] = sp[1]; } else out.push([sp[0], sp[1]]);
+  });
+  return out;
+}
+/* A から B を除いた範囲（純関数。どちらもまとめた範囲） */
+function lot_spanMinus_(A, B) {
+  var out = [];
+  (A || []).forEach(function (sp) {
+    var cur = [[sp[0], sp[1]]];
+    (B || []).forEach(function (x) {
+      var next = [];
+      cur.forEach(function (c) {
+        if (x[1] < c[0] || x[0] > c[1]) { next.push(c); return; }
+        if (x[0] > c[0]) next.push([c[0], x[0] - 1]);
+        if (x[1] < c[1]) next.push([x[1] + 1, c[1]]);
+      });
+      cur = next;
+    });
+    out = out.concat(cur);
+  });
+  return out;
+}
+function lot_spanCount_(list) { return (list || []).reduce(function (n, sp) { return n + sp[1] - sp[0] + 1; }, 0); }
+
+/* ロットの引当（純関数）：先の日付の指図書に載っていて、まだ出ていない番号。
+   → { 本数, 番号: '87301-87400', 依頼: '26-30797（12/04）,…', spans } */
+function lot_reserveOf_(lot, future, outSpans) {
+  var pre = String(lot.容器接頭辞).toUpperCase();
+  var a = Number(lot.容器No開始), b = Number(lot.容器No終了);
+  var mine = (future || []).filter(function (s) { return s.prefix === pre && Math.min(b, s.b) >= Math.max(a, s.a); });
+  var spans = lot_spanMinus_(lot_spanList_(lot, mine.map(function (s) { return [s.a, s.b]; })), lot_spanList_(lot, outSpans));
+  var n = Math.min(lot_spanCount_(spans), Number(lot.本数) || 0);
+  var seen = {}, nos = [];
+  mine.slice().sort(function (x, y) { return String(x.date) < String(y.date) ? -1 : 1; }).forEach(function (s) {
+    if (seen[s.no]) return;
+    // 出ていない番号に重なる指図書だけ
+    if (!spans.some(function (sp) { return Math.min(sp[1], s.b) >= Math.max(sp[0], s.a); })) return;
+    seen[s.no] = 1;
+    var m = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(s.date || ''));
+    nos.push(s.no + (m ? '（' + m[1] + '/' + m[2] + '）' : ''));
+  });
+  return { 本数: n, 番号: n ? spans.map(function (sp) { return sp[0] + '-' + sp[1]; }).join(',') : '', 依頼: n ? nos.join(',') : '', spans: spans };
+}
+
+function lot_writeReserve_(id, res) {
+  try {
+    var found = lot_findRow_(id);
+    if (!found) return;
+    lot_writeRow_(found.rowNo, function (row, H) { row[H['引当本数']] = res.本数 || ''; row[H['引当の番号']] = res.番号 || ''; row[H['引当の依頼']] = res.依頼 || ''; });
+  } catch (e) { Logger.log('引当を書けませんでした（' + id + '）: ' + e); }
+}
+
+/* 前のやり方で、先の日付の指図書のぶんまで出荷済にして置場から引いていたロットを直す。
+   置場から引いた本数のうち、引当（まだ出ていない）のぶんを置場に戻す。出荷済本数は出荷した指図書だけで数え直す。
+   出荷済にしていたが、まだ全部は出ていなければ、状態を戻す（受検日があれば受検済、入庫日もあれば入庫済、無ければ未受検）。 */
+function lot_reserveRepair_(lot, ships, outSpans, res, prevOut) {
+  var plan = lot_reservePlan_(lot, lot_matchOne_(Object.assign({}, lot, { 出荷済本数: 0 }), ships).累計, lot_union_(lot, outSpans), res, prevOut);
+  if (!plan.change) return { error: null, 戻した: 0, lot: lot };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var found = lot_findRow_(lot.ロットID);
+    if (!found) return { error: 'ロット「' + lot.ロットID + '」が見つかりません' };
+    var cur = found.lot;
+    var 戻した = 0;
+    var key = LOT_CONFIG.SIZE_KEY[cur.サイズ];
+    if (plan.戻す > 0 && key && cur.置場番号) {
+      var loc = lot_findLocation_(cur.置場番号);
+      if (loc) {
+        var r = lot_moveYard_(loc, key, plan.戻す);
+        if (r.error) return { error: r.error };
+        戻した = plan.戻す;
+        if (typeof wstock_logFromLot_ === 'function') {
+          try { wstock_logFromLot_('戻し', cur, null, loc, 戻した, 'ロット ' + cur.ロットID + ' は指図書（' + res.依頼 + '）の出荷日がまだ先なので置場に戻した（12/2 引当と出荷を分けた）', '（自動：引当の見直し）'); } catch (eLog) {}
+        }
+      }
+    }
+    var now = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm');
+    lot_writeRow_(found.rowNo, function (row, H) {
+      row[H['置場から引いた本数']] = plan.引いた本数;
+      row[H['出荷済本数']] = plan.出荷済本数;
+      if (plan.状態) { row[H['状態']] = plan.状態; row[H['出荷日']] = ''; row[H['依頼No']] = ''; }
+      row[H['更新日時']] = now;
+    });
+    var next = Object.assign({}, cur, { 置場から引いた本数: plan.引いた本数, 出荷済本数: plan.出荷済本数 });
+    if (plan.状態) { next.状態 = plan.状態; next.出荷日 = ''; next.依頼No = ''; }
+    return { error: null, 戻した: 戻した, lot: next };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* 直し方を決める（純関数）。shipCov = 出荷した指図書の重なり、outCov = 出荷＋入込場の重なり */
+function lot_reservePlan_(lot, shipCov, outCov, res, prevOut) {
+  var 戻す = Math.max(0, Math.min(res.本数, prevOut - outCov));
+  var 引いた本数 = prevOut - 戻す;
+  var 出荷済本数 = Math.min(lot.出荷済本数, shipCov);
+  var 状態 = '';
+  if (lot.状態 === '出荷済' && Math.max(出荷済本数, outCov) < lot.本数) {
+    状態 = lot.受検日 ? (lot.入庫日 ? '入庫済' : '受検済') : '未受検';
+  }
+  var change = 戻す > 0 || 出荷済本数 !== lot.出荷済本数 || !!状態;
+  return { change: change, 戻す: 戻す, 引いた本数: 引いた本数, 出荷済本数: 出荷済本数, 状態: 状態 };
 }
 
 /* 入込場マップの区画の容器番号の範囲（純関数）。raw は getYardMapUpdatesBothWithOrderText の結果。
@@ -946,7 +1091,10 @@ function lot_shapeRows_(values) {
       入込場持ち出し本数: Number(r[H['入込場持ち出し本数']]) || 0,
       // 空なら null（古い行。出荷済本数ぶんを引いてあるとみなす）
       置場から引いた本数: r[H['置場から引いた本数']] === '' || r[H['置場から引いた本数']] == null ? null : Number(r[H['置場から引いた本数']]) || 0,
-      残りの番号: String(r[H['残りの番号']] == null ? '' : r[H['残りの番号']]).trim().replace(/^'/, '')
+      残りの番号: String(r[H['残りの番号']] == null ? '' : r[H['残りの番号']]).trim().replace(/^'/, ''),
+      引当本数: Number(r[H['引当本数']]) || 0,
+      引当の番号: String(r[H['引当の番号']] == null ? '' : r[H['引当の番号']]).trim().replace(/^'/, ''),
+      引当の依頼: String(r[H['引当の依頼']] == null ? '' : r[H['引当の依頼']]).trim()
     });
   });
   return out;
@@ -979,9 +1127,9 @@ function lot_writeRow_(rowNo, fill) {
   var H = lot_headerIndex_();
   fill(row, H);
   /* ★ 番号の頭の0（HXR04401）が数字に変わって消えないよう、文字のまま書く。残りの番号も日付などに化けないよう文字で */
-  ['容器No開始', '容器No終了', '残りの番号'].forEach(function (h) {
+  ['容器No開始', '容器No終了', '残りの番号', '引当の番号'].forEach(function (h) {
     var v = row[H[h]];
-    if (typeof v === 'string' && v !== '' && v.charAt(0) !== "'" && (/^0/.test(v) || h === '残りの番号')) row[H[h]] = "'" + v;
+    if (typeof v === 'string' && v !== '' && v.charAt(0) !== "'" && (/^0/.test(v) || h === '残りの番号' || h === '引当の番号')) row[H[h]] = "'" + v;
   });
   sheet.getRange(rowNo, 1, 1, LOT_CONFIG.HEADERS.length).setValues([row]);
 }
