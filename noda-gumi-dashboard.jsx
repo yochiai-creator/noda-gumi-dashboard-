@@ -2527,6 +2527,7 @@ const RECON_CATS = [
   { key: "アプリだけ", label: "アプリだけ", note: "アプリは在庫。基幹では在庫に無い", color: "#1d4ed8" },
   { key: "底黒", label: "底黒", note: "両方にあるが基幹では底黒（アプリのロットがちがうかも）", color: "#334155" },
   { key: "新しい", label: "新しい", note: "CSVの日以降に生産。まだ基幹に無くて当たり前", color: "#64748b" },
+  { key: "入込場", label: "入込場", note: "入込場で出荷の準備中。基幹では引当済", color: "#0f766e" },
   { key: "保留", label: "保留", note: "品質不良などで保留。基幹の在庫からも外れている", color: "#7c3aed" },
 ];
 function StockRecon() {
