@@ -683,7 +683,7 @@ function PlacePlan({ locations }) {
   );
 }
 
-function ProdLotCard({ data, types, locations, onAdd, onInspect, onStockIn, onCancel, onPlace, onPlaceBara, saving }) {
+function ProdLotCard({ data, types, locations, onAdd, onInspect, onStockIn, onCancel, onPlace, onPlaceBara, onHold, saving }) {
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(null);
   const [pickFor, setPickFor] = useState(null);   // 入庫先を選んでいるロット
@@ -754,6 +754,22 @@ function ProdLotCard({ data, types, locations, onAdd, onInspect, onStockIn, onCa
                   {l.依頼No ? "　指図書 " + l.依頼No : ""}
                   {l.出荷日 ? "　" + l.出荷日 + " 出荷" : ""}
                 </span>
+                {/* ★ 12/3 保留（品質不良など）。置場の本数はそのまま。押すと解く */}
+                {l.保留 ? (
+                  <span className="flex flex-wrap items-center gap-2 mt-0.5" data-lot-hold={l.ロットID}>
+                    <span className="text-[10px] font-bold px-1.5 rounded" style={{ color: "#fff", background: "#7c3aed" }}>保留</span>
+                    <span className="text-[10px] font-semibold" style={{ color: "#7c3aed" }}>{l.保留}{l.保留日 ? "（" + l.保留日.slice(5).replace("-", "/") + "〜）" : ""}</span>
+                    {onHold && (
+                      <button type="button" disabled={saving} data-lot-unhold={l.ロットID}
+                        onClick={() => { if (window.confirm(l.容器接頭辞 + l.容器No開始 + "〜 の保留を解きますか？")) onHold(l.ロットID, ""); }}
+                        className="px-2 py-0.5 rounded-md text-[10px] bg-slate-100" style={{ color: VIZ.ink2 }}>保留を解く</button>
+                    )}
+                  </span>
+                ) : (onHold && l.状態 !== "出荷済" && l.状態 !== "取消" && (
+                  <button type="button" disabled={saving} data-lot-holdbtn={l.ロットID}
+                    onClick={() => { const why = window.prompt(l.容器接頭辞 + l.容器No開始 + "〜 を保留にします。理由は？", "品質不良"); if (why && why.trim()) onHold(l.ロットID, why.trim()); }}
+                    className="mt-0.5 px-2 py-0.5 rounded-md text-[10px] bg-slate-100" style={{ color: "#7c3aed" }}>保留にする</button>
+                ))}
                 {/* ★ 12/2 引当（指図書が出て出荷日前。実物はまだ置場にある） */}
                 {l.引当本数 > 0 && (
                   <span className="block text-[10px] font-semibold" data-lot-reserve={l.ロットID} style={{ color: "#1d4ed8" }}>
@@ -2511,6 +2527,7 @@ const RECON_CATS = [
   { key: "アプリだけ", label: "アプリだけ", note: "アプリは在庫。基幹では在庫に無い", color: "#1d4ed8" },
   { key: "底黒", label: "底黒", note: "両方にあるが基幹では底黒（アプリのロットがちがうかも）", color: "#334155" },
   { key: "新しい", label: "新しい", note: "CSVの日以降に生産。まだ基幹に無くて当たり前", color: "#64748b" },
+  { key: "保留", label: "保留", note: "品質不良などで保留。基幹の在庫からも外れている", color: "#7c3aed" },
 ];
 function StockRecon() {
   const [open, setOpen] = useState(false);
@@ -2570,7 +2587,7 @@ function StockRecon() {
                             <span className="shrink-0" style={{ minWidth: 34 }}>{x.本数}本</span>
                             <span className="text-slate-500" style={{ overflowWrap: "anywhere" }}>
                               {c.key === "基幹だけ" ? [x.仕様, x.刻印月 && "刻印" + x.刻印月, "アプリ：" + x.アプリ].filter(Boolean).join("・")
-                                : [x.状態, x.置場, x.ロットID].filter(Boolean).join("・")}
+                                : [x.保留, x.状態, x.置場, x.ロットID].filter(Boolean).join("・")}
                             </span>
                           </div>
                         ))}
@@ -4705,7 +4722,7 @@ function StockMoveCard({ locations, staff, worker, onWorker, moves, onMove, onCa
 }
 
 function YardCapacityTab({ summary, data, daily, log, lotData, types, url, onSave, onRefresh,
-                          onAddLot, onInspectLot, onStockInLot, onCancelLot, onPlaceLot, onPlaceBaraLots, plan, prodActual, saving,
+                          onAddLot, onInspectLot, onStockInLot, onCancelLot, onPlaceLot, onPlaceBaraLots, onHoldLot, plan, prodActual, saving,
                           staff, worker, onWorker, moves, onMove, onCancelMove, moveSaving, moveMsg }) {
   const [keyword, setKeyword] = useState("");
   const [onlyNearFull, setOnlyNearFull] = useState(false);
@@ -4822,7 +4839,7 @@ function YardCapacityTab({ summary, data, daily, log, lotData, types, url, onSav
             ? "未受検 " + vizComma(lotData.totals.未受検) + " / 入庫済 " + vizComma(lotData.totals.入庫済)
             : ""}>
           <ProdLotCard data={lotData} types={types} locations={list} onAdd={onAddLot}
-            onInspect={onInspectLot} onStockIn={onStockInLot} onCancel={onCancelLot} onPlace={onPlaceLot} onPlaceBara={onPlaceBaraLots}
+            onInspect={onInspectLot} onStockIn={onStockInLot} onCancel={onCancelLot} onPlace={onPlaceLot} onPlaceBara={onPlaceBaraLots} onHold={onHoldLot}
             saving={saving} />
         </Collapsible>
       </Card>
@@ -5821,6 +5838,7 @@ export default function App() {
   const placeLot = (id, no, done) => runLotAction((run) => run.placeProdLot(id, no), done);
   const placeBaraLots = (ids, no, done) => runLotAction((run) => run.placeBaraLots(ids, no), done);
   const cancelLot = (id, done) => runLotAction((run) => run.cancelProdLot(id, "画面から取消"), done);
+  const holdLot = (id, reason, done) => runLotAction((run) => run.setLotHold(id, reason), done);
 
   /* 本数を直して保存する。
      ★ 保存できたらサーバから取り直す。画面だけ書き換えると、本当は保存
@@ -6283,7 +6301,7 @@ export default function App() {
             url={live.yardCapUrl}
             onSave={saveYardCount} onRefresh={fetchYardTab}
             onAddLot={addLot} onInspectLot={inspectLot} onStockInLot={stockInLot}
-            onCancelLot={cancelLot} onPlaceLot={placeLot} onPlaceBaraLots={placeBaraLots} plan={live.plan} prodActual={live.prodActual}
+            onCancelLot={cancelLot} onHoldLot={holdLot} onPlaceLot={placeLot} onPlaceBaraLots={placeBaraLots} plan={live.plan} prodActual={live.prodActual}
             saving={yardSaving}
             staff={live.workStaff} worker={worker} onWorker={chooseWorker}
             moves={live.stockMoves} onMove={moveUi} onCancelMove={cancelMoveUi} moveSaving={moveSaving} moveMsg={moveMsg} />}

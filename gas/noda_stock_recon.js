@@ -9,6 +9,7 @@
  *     一致          … 両方にある
  *     基幹だけ      … 基幹は在庫。アプリは ロット無し／出荷済／取消
  *     アプリだけ    … アプリは在庫（未受検・受検済・入庫済）。基幹に無い（基幹では出荷済などのはず）
+ *     保留          … アプリで保留（品質不良など）にしたロット。基幹の引当可能から外れるので食い違いに数えない
  *     底黒          … 両方にあるが、基幹では底黒（アプリは底黒をロットにしないので、アプリのロットがちがうかも）
  *   ※ 基幹は生産した時点で在庫に入る（12/1 のCSVで、アプリで未受検の HXR14501〜 が基幹にあった）。
  *   ★ 12/2 アプリの引当（指図書が出て出荷日前。生産ロットの「引当の番号」）は、基幹の引当可能数と同じく比べる在庫から外す。
@@ -75,7 +76,7 @@ function recon_lotSpans_(lot) {
  * opt.csvDay … CSVの日（yyyy-MM-dd）。この日以降に生産したロットは「新しい（まだ基幹に無い）」に分ける */
 function recon_compare_(kikan, lots, opt) {
   opt = opt || {};
-  var K = {}, A = {}, ALL = {}, W = {}, RES = {}, OUT = {};
+  var K = {}, A = {}, ALL = {}, W = {}, RES = {}, OUT = {}, HOLD = {};
   (opt.shipped || []).forEach(function (s) {
     var pre = String(s.prefix || '').toUpperCase();
     if (!pre || !(s.b >= s.a) || s.b - s.a > 5000) return;
@@ -98,6 +99,11 @@ function recon_compare_(kikan, lots, opt) {
       if (!prev || lot.状態 !== '取消') ALL[pre + ':' + n] = lot;
     }
     if (!RECON_CONFIG.IN_STOCK[lot.状態]) return;
+    // ★ 12/3 保留（品質不良など）は基幹の引当可能から外れるので、比べる在庫から外して「保留」に出す
+    if (lot.保留) {
+      for (var hm = a; hm <= b; hm++) HOLD[pre + ':' + hm] = lot;
+      return;
+    }
     // ★ 12/2 引当（指図書が出て出荷日前）の番号は基幹の引当可能数から外れるので、アプリ側も外す
     recon_spansOf_(lot.引当の番号).forEach(function (sp) {
       for (var m = sp[0]; m <= sp[1]; m++) RES[pre + ':' + m] = lot;
@@ -115,10 +121,11 @@ function recon_compare_(kikan, lots, opt) {
 
   var bySize = {};
   RECON_CONFIG.SIZES.forEach(function (s) {
-    bySize[s] = { size: s, 基幹: 0, アプリ: 0, 引当: 0, 一致: 0, 基幹だけ: 0, アプリだけ: 0, 底黒: 0, 新しい: 0, lists: { 基幹だけ: [], アプリだけ: [], 底黒: [], 新しい: [] } };
+    bySize[s] = { size: s, 基幹: 0, アプリ: 0, 引当: 0, 一致: 0, 基幹だけ: 0, アプリだけ: 0, 底黒: 0, 新しい: 0, 保留: 0, lists: { 基幹だけ: [], アプリだけ: [], 底黒: [], 新しい: [], 保留: [] } };
   });
   Object.keys(RES).forEach(function (k) { var S0 = bySize[RES[k].サイズ]; if (S0) S0.引当++; });
   var keys = {};
+  Object.keys(HOLD).forEach(function (k) { if (!K[k]) keys[k] = 1; });
   Object.keys(K).forEach(function (k) { keys[k] = 1; });
   Object.keys(A).forEach(function (k) { keys[k] = 1; });
   var sorted = Object.keys(keys).map(function (k) { var p = k.split(':'); return { pre: p[0], n: Number(p[1]), k: k }; })
@@ -126,14 +133,17 @@ function recon_compare_(kikan, lots, opt) {
 
   var runs = [];   // 続いている同じ区分・同じ中身の番号をまとめる
   sorted.forEach(function (e) {
-    var k = K[e.k], aw = A[e.k], a = aw ? aw.lot : null;
-    var size = k ? k.size : a.サイズ;
+    var k = K[e.k], aw = A[e.k], a = aw ? aw.lot : null, hd = HOLD[e.k];
+    var size = k ? k.size : a ? a.サイズ : hd.サイズ;
     var S = bySize[size];
     if (!S) return;
     if (k) S.基幹++;
     if (a) S.アプリ++;
     var cat, info;
-    if (k && a) {
+    if (!k && !a && hd) {
+      cat = '保留';
+      info = { ロットID: hd.ロットID, 状態: hd.状態, 置場: hd.置場番号 ? hd.置場番号 + ' ' + hd.置場名 : '置場なし', 保留: hd.保留 };
+    } else if (k && a) {
       S.一致++;
       if (k.仕様 !== '底黒') return;
       cat = '底黒';
@@ -142,7 +152,7 @@ function recon_compare_(kikan, lots, opt) {
       var any = ALL[e.k], rs = RES[e.k];
       cat = '基幹だけ';
       info = { 仕様: k.仕様, 刻印月: k.刻印月,
-               アプリ: rs ? '引当（' + rs.引当の依頼 + '）' : !any ? 'ロット無し' : any.状態 === '出荷済' ? '出荷済（' + any.ロットID + '）' : any.状態 === '取消' ? '取消（' + any.ロットID + '）'
+               アプリ: hd ? '保留（' + hd.保留 + '）' : rs ? '引当（' + rs.引当の依頼 + '）' : !any ? 'ロット無し' : any.状態 === '出荷済' ? '出荷済（' + any.ロットID + '）' : any.状態 === '取消' ? '取消（' + any.ロットID + '）'
                             : OUT[e.k] ? '指図書で出荷（' + any.ロットID + '）' : '番号は出た扱い（' + any.ロットID + '）' };
     } else {
       cat = opt.csvDay && String(a.生産日 || '') >= opt.csvDay ? '新しい' : 'アプリだけ';

@@ -59,7 +59,10 @@ var LOT_CONFIG = {
             '残りの番号',
             // ★ 12/2 引当（指図書は出たが、出荷希望日がまだ先。実物はまだ置場にある）。照合のたびに書き直す
             //   引当本数・引当の番号（例 87301-87400）・引当の依頼（例 26-30797（12/04））
-            '引当本数', '引当の番号', '引当の依頼'],
+            '引当本数', '引当の番号', '引当の依頼',
+            // ★ 12/3 保留（落合さん「品質不良で保留」HEP84701〜87100）。理由と日。空なら保留でない。
+            //   実物は置場にあるので置場の本数はそのまま。基幹では在庫（引当可能）から外れる
+            '保留', '保留日'],
   // 流れは4つだけ。増やすと現場が迷う。
   STATES: ['未受検', '受検済', '入庫済', '出荷済'],
   /* 「取消」は流れの続きではなく、打ち間違えた行の打ち消し。
@@ -442,6 +445,34 @@ function placeProdLot(id, locationNo) {
  * ★ 指図書に当たったロットは取り消さない
  *   既に出荷された容器を「無かったこと」にはできない。理由を返して断る。
  */
+/* 画面から：ロットを保留にする／保留を解く。reason が空なら解く。
+   ★ 12/3 落合さん「品質不良で保留」。置場の本数は変えない（実物は置場にある） */
+function setLotHold(id, reason) {
+  try {
+    var why = String(reason == null ? '' : reason).trim().slice(0, 40);
+    var lock = LockService.getScriptLock();
+    lock.waitLock(30000);
+    try {
+      var found = lot_findRow_(id);
+      if (!found) return { ok: false, error: 'ロット「' + id + '」が見つかりません' };
+      if (found.lot.状態 === LOT_CONFIG.CANCELLED) return { ok: false, error: '取り消したロットです' };
+      var now = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm');
+      var who = (typeof lot_user_ === 'function' ? lot_user_() : '') || '';
+      lot_writeRow_(found.rowNo, function (row, H) {
+        row[H['保留']] = why;
+        row[H['保留日']] = why ? now.slice(0, 10) : '';
+        row[H['備考']] = (String(row[H['備考']] || '') + ' ').trim() + (why ? '【保留 ' + now + ' ' + why + (who ? ' ' + who : '') + '】' : '【保留を解く ' + now + (who ? ' ' + who : '') + '】');
+        row[H['更新日時']] = now;
+      });
+      return { ok: true, error: null, 保留: why };
+    } finally {
+      lock.releaseLock();
+    }
+  } catch (e) {
+    return { ok: false, error: String(e && e.message || e) };
+  }
+}
+
 function cancelProdLot(id, reason) {
   try {
     var lock = LockService.getScriptLock();
@@ -1094,7 +1125,9 @@ function lot_shapeRows_(values) {
       残りの番号: String(r[H['残りの番号']] == null ? '' : r[H['残りの番号']]).trim().replace(/^'/, ''),
       引当本数: Number(r[H['引当本数']]) || 0,
       引当の番号: String(r[H['引当の番号']] == null ? '' : r[H['引当の番号']]).trim().replace(/^'/, ''),
-      引当の依頼: String(r[H['引当の依頼']] == null ? '' : r[H['引当の依頼']]).trim()
+      引当の依頼: String(r[H['引当の依頼']] == null ? '' : r[H['引当の依頼']]).trim(),
+      保留: String(r[H['保留']] == null ? '' : r[H['保留']]).trim(),
+      保留日: lot_dateText_(r[H['保留日']])
     });
   });
   return out;

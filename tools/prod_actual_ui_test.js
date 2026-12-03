@@ -40,7 +40,8 @@ const locs = recs.map(s.yardtab_shape_);
     getProdLots: { error: null, totals: { 未受検: 600, 受検済: 0, 入庫済: 0, 出荷済今月: 0 }, lots: [
       { ロットID: 'L20261102-001', 生産日: '2026-11-02', 機種名: '50kg', サイズ: '50kg', 容器接頭辞: 'HEP', 容器No開始: '84001', 容器No終了: '84600', 本数: 600, 状態: '未受検', 置場番号: '', 置場名: '', 出荷済本数: 0, 登録者: '（自動：重量転記）' },
       { ロットID: 'L20261102-009', 生産日: '2026-11-02', 機種名: '20kg', サイズ: '20kg', 容器接頭辞: 'HXR', 容器No開始: '04073', 容器No終了: '04100', 本数: 28, 状態: '未受検', 置場番号: '', 置場名: '', 出荷済本数: 0, 登録者: '（自動：重量転記）', 備考: '重量転記アプリで量った容器から自動・バラ（11・19・18のどれかに置く）' },
-      { ロットID: 'L20261101-001', 生産日: '2026-11-01', 機種名: '50kg容器', サイズ: '50kg', 容器接頭辞: 'HEP', 容器No開始: '83001', 容器No終了: '83010', 本数: 10, 状態: '未受検', 置場番号: '7', 置場名: '大型製缶', 出荷済本数: 0, 登録者: '野田' }],
+      { ロットID: 'L20261101-001', 生産日: '2026-11-01', 機種名: '50kg容器', サイズ: '50kg', 容器接頭辞: 'HEP', 容器No開始: '83001', 容器No終了: '83010', 本数: 10, 状態: '未受検', 置場番号: '7', 置場名: '大型製缶', 出荷済本数: 0, 登録者: '野田' },
+      { ロットID: 'L20261112-085', 生産日: '2026-11-10', 機種名: '50kg', サイズ: '50kg', 容器接頭辞: 'HEP', 容器No開始: '84701', 容器No終了: '84800', 本数: 100, 状態: '受検済', 置場番号: '19', 置場名: '臨時', 出荷済本数: 0, 登録者: '（自動：重量転記）', 保留: '品質不良', 保留日: '2026-12-03' }],
       baraWaiting: [{ id: 'L20261102-009', day: '2026-11-02', pre: 'HXR', from: '04073', to: '04100', n: 28 }, { id: 'L20261102-010', day: '2026-11-02', pre: 'HXR', from: '04173', to: '04200', n: 27 }],
       inYard: [
       { id: 'L20261028-001', no: '7', size: '50kg', name: '50kg容器', day: '2026-10-28', state: '受検済', pre: 'HXP', from: '10001', to: '10200', n: 200, left: 200, counted: true },
@@ -49,7 +50,7 @@ const locs = recs.map(s.yardtab_shape_);
   });
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
-  page.on('dialog', (d) => d.accept());
+  page.on('dialog', (d) => (d.type() === 'prompt' ? d.accept(d.defaultValue()) : d.accept()));
   page.on('pageerror', (e) => console.log('PAGEERR', String(e).slice(0, 300)));
   await page.addInitScript(({ d }) => {
     const st = { calls: [], moves: [{ id: 'L1', at: '2026-10-27 07:30', name: 'genba@nodagumi40.com', kind: '入庫', target: '50kg', size: '50kg', qty: 80, from: '', to: '7 大型製缶', memo: 'ロット L001 を置いた（生産の流れ）', canceled: false }], n: 0 };
@@ -62,6 +63,7 @@ const locs = recs.map(s.yardtab_shape_);
         st.moves.unshift({ id: 'M' + (++st.n), at: '2026-10-27 09:00', name: req.name, kind: req.kind, size: req.size, qty: req.qty, from: req.from + ' 大型製缶', to: req.kind === '移動' ? req.to + ' 事務所' : req.kind === '持ち出し' ? '50k入込場' : '', memo: req.memo, canceled: false });
         return H.getStockMoves(); },
       placeBaraLots: (ids, no) => { st.calls.push(['bara', ids, no]); return { ok: true, 置いた: 2, 本数: 55, error: null }; },
+      setLotHold: (id, why) => { st.calls.push(['hold', id, why]); return { ok: true, error: null, 保留: why }; },
       placeProdLot: (id, no) => { st.calls.push(['place', id, no]); return { ok: true, error: null }; },
       saveYardLocation: (no, up) => { st.calls.push(['save', no, up]); return { ok: true, error: null }; },
       cancelStockMove: (req) => { st.calls.push(['cancel', req]); st.moves.forEach((m) => { if (m.id === req.id) { m.canceled = true; m.canceledBy = req.name; } }); return H.getStockMoves(); },
@@ -89,7 +91,7 @@ const locs = recs.map(s.yardtab_shape_);
   chk('置場の無いサイズ（8kg等）は別に添える', /ほかに置場の無いサイズ 100本/.test(t));
 
   console.log('■ 自動でできたロット');
-  chk('★「重量転記から」の印', await page.locator('[data-lot-auto]').count() === 2);
+  chk('★「重量転記から」の印', await page.locator('[data-lot-auto]').count() === 3);
   chk('★手で登録は「重量転記を通らないもの」だけと書く', /手で登録（重量転記を通らないもの）/.test(t) && /入力を終えると、100本ごとのロット（生産・未受検）になります/.test(t));
   chk('★置場の無い未受検に「置場に置く」（置場のあるロットには出さない）', await page.locator('[data-lot-place]').count() === 2);
   await page.locator('[data-lot-place="L20261102-001"]').click();
@@ -114,6 +116,13 @@ const locs = recs.map(s.yardtab_shape_);
   await page.waitForTimeout(400);
   const cb = await page.evaluate(() => window.__st.calls.find((c) => c[0] === 'bara'));
   chk('★置場を押すと、1回で全部まとめて置く', cb && cb[2] === '19' && cb[1].length === 0, cb);
+
+  console.log('■ 12/3 保留');
+  chk('★保留のロットに印と理由（品質不良・12/03〜）', /保留\s*品質不良（12\/03〜）/.test(await page.locator('[data-lot-hold="L20261112-085"]').innerText()));
+  await page.locator('[data-lot-holdbtn="L20261102-001"]').click(); await page.waitForTimeout(300);
+  await page.locator('[data-lot-unhold="L20261112-085"]').click(); await page.waitForTimeout(300);
+  const ch = await page.evaluate(() => window.__st.calls.filter((c) => c[0] === 'hold'));
+  chk('★保留にする（理由を聞く。既定は品質不良）・保留を解く（空で送る）', JSON.stringify(ch) === JSON.stringify([['hold', 'L20261102-001', '品質不良'], ['hold', 'L20261112-085', '']]), ch);
 
   console.log('■ 実績・推移タブに生産の推移');
   await page.locator('button', { hasText: '実績・推移' }).first().click();

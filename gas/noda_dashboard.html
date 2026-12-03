@@ -1733,6 +1733,7 @@ function ProdLotCard({
   onCancel,
   onPlace,
   onPlaceBara,
+  onHold,
   saving
 }) {
   const [adding, setAdding] = useState(false);
@@ -1840,7 +1841,44 @@ function ProdLotCard({
       style: {
         color: VIZ.muted
       }
-    }, l.置場名 ? "置場 " + l.置場名 + "（" + l.置場番号 + "）" : "", l.依頼No ? "　指図書 " + l.依頼No : "", l.出荷日 ? "　" + l.出荷日 + " 出荷" : ""), l.引当本数 > 0 && /*#__PURE__*/React.createElement("span", {
+    }, l.置場名 ? "置場 " + l.置場名 + "（" + l.置場番号 + "）" : "", l.依頼No ? "　指図書 " + l.依頼No : "", l.出荷日 ? "　" + l.出荷日 + " 出荷" : ""), l.保留 ? /*#__PURE__*/React.createElement("span", {
+      className: "flex flex-wrap items-center gap-2 mt-0.5",
+      "data-lot-hold": l.ロットID
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "text-[10px] font-bold px-1.5 rounded",
+      style: {
+        color: "#fff",
+        background: "#7c3aed"
+      }
+    }, "\u4FDD\u7559"), /*#__PURE__*/React.createElement("span", {
+      className: "text-[10px] font-semibold",
+      style: {
+        color: "#7c3aed"
+      }
+    }, l.保留, l.保留日 ? "（" + l.保留日.slice(5).replace("-", "/") + "〜）" : ""), onHold && /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      disabled: saving,
+      "data-lot-unhold": l.ロットID,
+      onClick: () => {
+        if (window.confirm(l.容器接頭辞 + l.容器No開始 + "〜 の保留を解きますか？")) onHold(l.ロットID, "");
+      },
+      className: "px-2 py-0.5 rounded-md text-[10px] bg-slate-100",
+      style: {
+        color: VIZ.ink2
+      }
+    }, "\u4FDD\u7559\u3092\u89E3\u304F")) : onHold && l.状態 !== "出荷済" && l.状態 !== "取消" && /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      disabled: saving,
+      "data-lot-holdbtn": l.ロットID,
+      onClick: () => {
+        const why = window.prompt(l.容器接頭辞 + l.容器No開始 + "〜 を保留にします。理由は？", "品質不良");
+        if (why && why.trim()) onHold(l.ロットID, why.trim());
+      },
+      className: "mt-0.5 px-2 py-0.5 rounded-md text-[10px] bg-slate-100",
+      style: {
+        color: "#7c3aed"
+      }
+    }, "\u4FDD\u7559\u306B\u3059\u308B"), l.引当本数 > 0 && /*#__PURE__*/React.createElement("span", {
       className: "block text-[10px] font-semibold",
       "data-lot-reserve": l.ロットID,
       style: {
@@ -5680,6 +5718,11 @@ const RECON_CATS = [{
   label: "新しい",
   note: "CSVの日以降に生産。まだ基幹に無くて当たり前",
   color: "#64748b"
+}, {
+  key: "保留",
+  label: "保留",
+  note: "品質不良などで保留。基幹の在庫からも外れている",
+  color: "#7c3aed"
 }];
 function StockRecon() {
   const [open, setOpen] = useState(false);
@@ -5831,7 +5874,7 @@ function StockRecon() {
       style: {
         overflowWrap: "anywhere"
       }
-    }, c.key === "基幹だけ" ? [x.仕様, x.刻印月 && "刻印" + x.刻印月, "アプリ：" + x.アプリ].filter(Boolean).join("・") : [x.状態, x.置場, x.ロットID].filter(Boolean).join("・")))), more > 0 && /*#__PURE__*/React.createElement("p", {
+    }, c.key === "基幹だけ" ? [x.仕様, x.刻印月 && "刻印" + x.刻印月, "アプリ：" + x.アプリ].filter(Boolean).join("・") : [x.保留, x.状態, x.置場, x.ロットID].filter(Boolean).join("・")))), more > 0 && /*#__PURE__*/React.createElement("p", {
       className: "text-[10px] text-slate-400"
     }, "\u307B\u304B ", more, " \u304B\u6240")));
   }))), /*#__PURE__*/React.createElement("p", {
@@ -9143,6 +9186,7 @@ function YardCapacityTab({
   onCancelLot,
   onPlaceLot,
   onPlaceBaraLots,
+  onHoldLot,
   plan,
   prodActual,
   saving,
@@ -9333,6 +9377,7 @@ function YardCapacityTab({
     onCancel: onCancelLot,
     onPlace: onPlaceLot,
     onPlaceBara: onPlaceBaraLots,
+    onHold: onHoldLot,
     saving: saving
   }))), /*#__PURE__*/React.createElement(Card, {
     className: "p-3",
@@ -10880,6 +10925,7 @@ function App() {
   const placeLot = (id, no, done) => runLotAction(run => run.placeProdLot(id, no), done);
   const placeBaraLots = (ids, no, done) => runLotAction(run => run.placeBaraLots(ids, no), done);
   const cancelLot = (id, done) => runLotAction(run => run.cancelProdLot(id, "画面から取消"), done);
+  const holdLot = (id, reason, done) => runLotAction(run => run.setLotHold(id, reason), done);
 
   /* 本数を直して保存する。
      ★ 保存できたらサーバから取り直す。画面だけ書き換えると、本当は保存
@@ -11576,6 +11622,7 @@ function App() {
     onInspectLot: inspectLot,
     onStockInLot: stockInLot,
     onCancelLot: cancelLot,
+    onHoldLot: holdLot,
     onPlaceLot: placeLot,
     onPlaceBaraLots: placeBaraLots,
     plan: live.plan,
