@@ -2510,6 +2510,7 @@ const RECON_CATS = [
   { key: "基幹だけ", label: "基幹だけ", note: "基幹は在庫。アプリはロット無し・出荷済など", color: "#b45309" },
   { key: "アプリだけ", label: "アプリだけ", note: "アプリは在庫。基幹では在庫に無い", color: "#1d4ed8" },
   { key: "底黒", label: "底黒", note: "両方にあるが基幹では底黒（アプリのロットがちがうかも）", color: "#334155" },
+  { key: "新しい", label: "新しい", note: "CSVの日以降に生産。まだ基幹に無くて当たり前", color: "#64748b" },
 ];
 function StockRecon() {
   const [open, setOpen] = useState(false);

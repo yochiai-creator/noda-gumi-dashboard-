@@ -69,9 +69,18 @@ function recon_lotSpans_(lot) {
   }).filter(function (sp) { return isFinite(sp[0]) && isFinite(sp[1]) && sp[1] >= sp[0]; });
 }
 
-/* 突き合わせ（純関数）。kikan = recon_kikanRows_ の結果、lots = lot_readAll_ の結果 */
-function recon_compare_(kikan, lots) {
-  var K = {}, A = {}, ALL = {}, W = {}, RES = {};
+/* 突き合わせ（純関数）。kikan = recon_kikanRows_ の結果、lots = lot_readAll_ の結果
+ * opt.shipped … 出荷した指図書の範囲 [{prefix,a,b}]（出荷希望日が今日以前）。渡すと、入込場に入っただけの番号も在庫として比べる
+ *   ★ 12/3 底黒・小口用の 20kg（HXR14501〜 など）は入込場にあって、基幹では在庫。アプリは入込場に入った番号を「出た」にしていた
+ * opt.csvDay … CSVの日（yyyy-MM-dd）。この日以降に生産したロットは「新しい（まだ基幹に無い）」に分ける */
+function recon_compare_(kikan, lots, opt) {
+  opt = opt || {};
+  var K = {}, A = {}, ALL = {}, W = {}, RES = {}, OUT = {};
+  (opt.shipped || []).forEach(function (s) {
+    var pre = String(s.prefix || '').toUpperCase();
+    if (!pre || !(s.b >= s.a) || s.b - s.a > 5000) return;
+    for (var n = Number(s.a); n <= Number(s.b); n++) OUT[pre + ':' + n] = 1;
+  });
   (kikan || []).forEach(function (k) {
     W[k.pre] = Math.max(W[k.pre] || 0, k.w);
     for (var n = k.a; n <= k.b; n++) K[k.pre + ':' + n] = k;
@@ -93,14 +102,20 @@ function recon_compare_(kikan, lots) {
     recon_spansOf_(lot.引当の番号).forEach(function (sp) {
       for (var m = sp[0]; m <= sp[1]; m++) RES[pre + ':' + m] = lot;
     });
-    recon_lotSpans_(lot).forEach(function (sp) {
-      for (var m = sp[0]; m <= sp[1]; m++) if (!RES[pre + ':' + m]) A[pre + ':' + m] = lot;
-    });
+    var here = {};
+    recon_lotSpans_(lot).forEach(function (sp) { for (var m = sp[0]; m <= sp[1]; m++) here[m] = 1; });
+    var place = lot.置場番号 ? lot.置場番号 + ' ' + lot.置場名 : '置場なし';
+    for (var m = a; m <= b; m++) {
+      var key = pre + ':' + m;
+      if (RES[key]) continue;
+      if (here[m]) A[key] = { lot: lot, where: place };
+      else if (opt.shipped && !OUT[key]) A[key] = { lot: lot, where: '入込場' };   // 出荷はしていない（入込場に入っただけ）
+    }
   });
 
   var bySize = {};
   RECON_CONFIG.SIZES.forEach(function (s) {
-    bySize[s] = { size: s, 基幹: 0, アプリ: 0, 引当: 0, 一致: 0, 基幹だけ: 0, アプリだけ: 0, 底黒: 0, lists: { 基幹だけ: [], アプリだけ: [], 底黒: [] } };
+    bySize[s] = { size: s, 基幹: 0, アプリ: 0, 引当: 0, 一致: 0, 基幹だけ: 0, アプリだけ: 0, 底黒: 0, 新しい: 0, lists: { 基幹だけ: [], アプリだけ: [], 底黒: [], 新しい: [] } };
   });
   Object.keys(RES).forEach(function (k) { var S0 = bySize[RES[k].サイズ]; if (S0) S0.引当++; });
   var keys = {};
@@ -111,7 +126,7 @@ function recon_compare_(kikan, lots) {
 
   var runs = [];   // 続いている同じ区分・同じ中身の番号をまとめる
   sorted.forEach(function (e) {
-    var k = K[e.k], a = A[e.k];
+    var k = K[e.k], aw = A[e.k], a = aw ? aw.lot : null;
     var size = k ? k.size : a.サイズ;
     var S = bySize[size];
     if (!S) return;
@@ -122,16 +137,16 @@ function recon_compare_(kikan, lots) {
       S.一致++;
       if (k.仕様 !== '底黒') return;
       cat = '底黒';
-      info = { ロットID: a.ロットID, 状態: a.状態, 置場: a.置場番号 ? a.置場番号 + ' ' + a.置場名 : '置場なし', 刻印月: k.刻印月 };
+      info = { ロットID: a.ロットID, 状態: a.状態, 置場: aw.where, 刻印月: k.刻印月 };
     } else if (k) {
       var any = ALL[e.k], rs = RES[e.k];
       cat = '基幹だけ';
       info = { 仕様: k.仕様, 刻印月: k.刻印月,
                アプリ: rs ? '引当（' + rs.引当の依頼 + '）' : !any ? 'ロット無し' : any.状態 === '出荷済' ? '出荷済（' + any.ロットID + '）' : any.状態 === '取消' ? '取消（' + any.ロットID + '）'
-                            : '番号は出た扱い（' + any.ロットID + '）' };
+                            : OUT[e.k] ? '指図書で出荷（' + any.ロットID + '）' : '番号は出た扱い（' + any.ロットID + '）' };
     } else {
-      cat = 'アプリだけ';
-      info = { ロットID: a.ロットID, 状態: a.状態, 置場: a.置場番号 ? a.置場番号 + ' ' + a.置場名 : '置場なし', 生産日: a.生産日 };
+      cat = opt.csvDay && String(a.生産日 || '') >= opt.csvDay ? '新しい' : 'アプリだけ';
+      info = { ロットID: a.ロットID, 状態: a.状態, 置場: aw.where, 生産日: a.生産日 };
     }
     S[cat]++;
     var sig = cat + '|' + JSON.stringify(info);
@@ -176,7 +191,12 @@ function getStockRecon(force) {
       var f = inv_getLatestCsv_(INV_CONFIG.FOLDER_ID);
       out.file = f.getName();
       var kikan = recon_kikanRows_(inv_readCsv_(f));
-      out.sizes = recon_compare_(kikan, lot_readAll_());
+      var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
+      var shipped = null;
+      try { shipped = lot_splitShips_(lot_shipRanges_(shipact_index_()), today).past; } catch (eS) { Logger.log('指図書が読めないので入込場の番号は外したまま: ' + eS); }
+      var dk = inv_fileDateKey_(out.file);
+      out.csvDay = dk ? String(dk).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : '';
+      out.sizes = recon_compare_(kikan, lot_readAll_(), { shipped: shipped, csvDay: out.csvDay });
     } catch (e) {
       out.error = String(e && e.message || e);
     }
