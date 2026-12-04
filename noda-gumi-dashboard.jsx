@@ -6382,7 +6382,19 @@ export default function App() {
   })();
   const armCurLabel = armCur ? vizMonthLabel(armCur.年月) : "今月";
   /* 今月まるごと（これから出る予定も入れた数）。実績との差が「あと何台」。 */
-  const armCurAll = (live.armMonthly && live.armMonthly.currentAll) || null;
+  /* ★ 12/5 落合さん「12月の合計が少ない」：元の .xlsm の出荷明細は数日先（次の出荷日）までしか日付が入っておらず、
+       それだけで数えると 12月 予定こみ が 82台（12/7まで）になっていた。下の一覧（出荷予定のJSON）には月末までの予定がある。
+       今日までの実績 ＋ 一覧の明日から月末までの台数 で数える（サーバの数のほうが多ければそちら）。 */
+  const armCurAll = (() => {
+    const srv = (live.armMonthly && live.armMonthly.currentAll) || null;
+    const plan = live.armPlan && !live.armPlan.error ? (live.armPlan.days || []) : null;
+    if (!armCur || !armToday || !plan) return srv;
+    const ym = armToday.slice(0, 7);
+    const ahead = plan.filter((g) => String(g.date) > armToday && String(g.date).slice(0, 7) === ym)
+      .reduce((a, g) => a + (g.count || 0), 0);
+    const n = (armCur.台数 || 0) + ahead;
+    return srv && srv.台数 > n ? srv : { 年月: ym, 台数: n, 区分別: {} };
+  })();
   /* 「（13日まで）」。実績の数字にはこれを必ず付ける（月まるごとと読み違えるため）。 */
   const armCurUntil = armToday ? "（" + vizArmDayLabel(armToday).split("/")[1] + "日まで）" : "";
   /* 年度はじめからの範囲（「4月〜9月」）。実績・推移のKPIの見出しに使う。 */
