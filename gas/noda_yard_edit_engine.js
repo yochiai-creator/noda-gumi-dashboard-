@@ -1158,6 +1158,13 @@ function getYardMapUpdatesBothWithOrderText_uncached_(queries50k, queries20k) {
   } catch (err) {
     Logger.log('チェック状態の取得でエラー: ' + String(err));
   }
+  // ★ 12/4 20k の区画も、◆チェック完了 に 20Ｋ のフォルダが出てきたら同じように付ける
+  try {
+    var c20 = ychk_entriesUsed_('20k');
+    if (c20.length) base = ychk_attachToBlocks_(base, c20, '20k');
+  } catch (err20) {
+    Logger.log('20kのチェック状態の取得でエラー: ' + String(err20));
+  }
 
   return JSON.stringify(base);
 }

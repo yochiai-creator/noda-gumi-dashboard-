@@ -25,8 +25,9 @@
  *   全部チェック前                     → チェック前
  *   結び付くファイルが無い              → 何も出さない
  *
- * ★ 20kはまだ。20kgの指図書のチェックをまだ運用していない（2026/10/12 確認）。
- *   運用が始まったら YCHK_CONFIG.SIZE_FOLDER に '20k' を足し、区画への付け方は同じでよい。
+ * ★ 20kはまだ。20kgの指図書のチェックをまだ運用していない（2026/10/12 確認、12/4 も ◆チェック完了 に 20Ｋ は無い）。
+ *   12/4 から SIZE_FOLDER に 20k・30k を足し、◆チェック完了 にそのサイズのフォルダが出てきたら
+ *   出荷の進捗と入込場（20k）に自動で出る（ychk_entriesUsed_）。
  *
  * 名前の衝突に注意：内部関数はすべて ychk_ 接頭辞。
  */
@@ -34,7 +35,10 @@
 var YCHK_CONFIG = {
   UNCHECKED_ROOT: '1qCpeKIO3gvPWkVDqXApVREDEiWKU_3D6',  // ◆容器種類別
   CHECKED_ROOT: '1fbx7-m2RHcFSA66I7b0nk8UmjBJ8BlPE',    // ◆チェック完了
-  SIZE_FOLDER: { '50k': '50K' },                        // 全角の「50Ｋ」も通す（名前はNFKCでそろえて比べる）
+  // ★ 12/4 落合さん「20kgのチェックも進捗に」：20K・30K も足した。ただし ◆チェック完了 にそのサイズの
+  //   フォルダが（先月〜来月に）無いうちは「チェックの運用が無い」として使わない（ychk_entriesUsed_）。
+  //   無いのに使うと、全部「チェック前」のまま残ってしまうため。12/4 時点で 30Ｋ はあり、20Ｋ はまだ無い。
+  SIZE_FOLDER: { '50k': '50K', '20k': '20K', '30k': '30K' },   // 全角の「50Ｋ」も通す（名前はNFKCでそろえて比べる）
   STATE_BEFORE: 'チェック前',
   STATE_DONE: 'チェック済',
   STATE_PART: '一部チェック済'
@@ -249,10 +253,18 @@ function ychk_pdfsIn_(folderId) {
 
 /* 50kのコピーを全部集める。チェック完了は先月・今月・来月を見る
    （月の変わり目をまたいで置かれている区画があるため）。 */
-function ychk_entries_(sizeKey) {
+function ychk_entries_(sizeKey) { return ychk_collect_(sizeKey).entries; }
+
+/* チェックの運用があるサイズだけ（◆チェック完了 に先月〜来月のそのサイズのフォルダがある）。無ければ [] */
+function ychk_entriesUsed_(sizeKey) {
+  var c = ychk_collect_(sizeKey);
+  return c.used ? c.entries : [];
+}
+
+function ychk_collect_(sizeKey) {
   var sizeName = YCHK_CONFIG.SIZE_FOLDER[sizeKey];
-  if (!sizeName) return [];
-  var entries = [];
+  if (!sizeName) return { entries: [], used: false };
+  var entries = [], used = false;
 
   var before = ychk_subFolder_(YCHK_CONFIG.UNCHECKED_ROOT, sizeName);
   if (before) ychk_pdfsIn_(before).forEach(function (f) { entries.push(ychk_entry_(f, YCHK_CONFIG.STATE_BEFORE)); });
@@ -267,9 +279,9 @@ function ychk_entries_(sizeKey) {
     var yf = ychk_subFolder_(YCHK_CONFIG.CHECKED_ROOT, yy + '年');
     var mf = yf ? ychk_subFolder_(yf, mm + '月') : null;
     var sf = mf ? ychk_subFolder_(mf, sizeName) : null;
-    if (sf) ychk_pdfsIn_(sf).forEach(function (f) { entries.push(ychk_entry_(f, YCHK_CONFIG.STATE_DONE)); });
+    if (sf) { used = true; ychk_pdfsIn_(sf).forEach(function (f) { entries.push(ychk_entry_(f, YCHK_CONFIG.STATE_DONE)); }); }
   });
-  return ychk_dedupe_(entries);
+  return { entries: ychk_dedupe_(entries), used: used };
 }
 
 // ===== 公開関数：手で確かめる（何も書き換えない） =====

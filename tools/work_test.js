@@ -68,6 +68,7 @@ function sb(opt) {
   s.shipact_getSheet_ = () => actSheet;
   s.YCHK_CONFIG = { STATE_BEFORE: 'チェック前', STATE_DONE: 'チェック済' };
   s.ychk_entries_ = () => o.entries || [];
+  s.ychk_entriesUsed_ = (k) => (o.used && o.used[k]) || [];
   s.__yard = yardSS;
   // 過ぎた日の扱い（auto）も確かめたいので、テストでは3日前から出す。ふだん（0＝今日から）は下で別に確かめる
   if (o.pastDays !== undefined) s.WORK_CONFIG.PAST_DAYS = o.pastDays; else s.WORK_CONFIG.PAST_DAYS = 3;
@@ -112,6 +113,14 @@ console.log('■ 指図書の一覧（実績シートから）');
   chk('★出荷希望日の当日・過ぎた日は押さなくても出荷済（auto）', it('26-60846-0(1)').shipped && it('26-60846-0(1)').shipped.auto === true &&
     it('26-10335-0(1)').shipped && it('26-10335-0(1)').shipped.auto === true && g28.shippedN === 1 && g27.shippedN === 1, [it('26-60846-0(1)').shipped, g28.shippedN]);
   chk('★先の日はまだ出荷済でない', it('26-30575-0(2)').shipped === null && d.days[2].shippedN === 0);
+}
+
+console.log('■ 20kg のチェック（12/4：◆チェック完了 に 20Ｋ のフォルダが出てきたら）');
+{
+  const s = sb({ actRows: ROWS, entries: ENTRIES, used: { '20k': [{ orderNo: '26-30608', eda: 0, ver: null, state: 'チェック前', url: 'https://copy/30608', fileId: 'C20' }] } });
+  const d = s.getShipProgress();
+  chk('★20kg の指図書にもチェック前を付ける・まだのものに数える', it0(d, '26-30608-0').check === 'チェック前' && it0(d, '26-30608-0').fileId === 'C20' && it0(d, '26-30608-0').pending === true, it0(d, '26-30608-0'));
+  chk('50kg はそのまま', it0(d, '26-60846-0(1)').check === 'チェック前' && it0(d, '26-30575-0(2)').check === 'チェック済');
 }
 
 console.log('■ ふだんは今日から（過ぎた日は出さない）');

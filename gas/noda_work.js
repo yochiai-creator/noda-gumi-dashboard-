@@ -24,7 +24,7 @@
  *   段階は「指図書 → マーク → ダブルチェック → チェック完了 → 出荷」（10/26 落合さん）。
  *     マーク        … 指図書の商店名・社章などを現品と照らす（人が押す）
  *     ダブルチェック … 商店名・社章などを対比表と照らす（人が押す。マークが済んでから）
- *     チェック完了   … 書き込みアプリでチェック完了を押したもの（自動。50kのみ）
+ *     チェック完了   … 書き込みアプリでチェック完了を押したもの（自動。50k。20k・30k は ◆チェック完了 にフォルダがあれば）
  *     出荷           … 出荷希望日の当日で自動（前もって出したときだけ押す）
  *   ★ 出荷希望日の当日（と過ぎた日）は、押さなくても出荷済とみなす（10/26 落合さん「当日は出荷済み扱いで良い」）。
  *     押すのは、出荷希望日より前に出したときだけ。押した記録があればそちら（誰が・いつ）を出す。
@@ -337,6 +337,11 @@ function getShipProgressBase(force) {
     var orders = work_orders_(sheet.getDataRange().getValues(), from, to);
     var entries = [];
     try { entries = ychk_entries_('50k'); } catch (e) { Logger.log('チェックの状態が読めない: ' + e); }
+    /* ★ 12/4 落合さん「20kgのチェックも進捗に」：20kg・30kg は ◆チェック完了 にフォルダがあるときだけ
+         （運用が無いのに付けると、全部「チェック前」で残る） */
+    ['20k', '30k'].forEach(function (k) {
+      try { entries = entries.concat(ychk_entriesUsed_(k)); } catch (e2) { Logger.log('チェックの状態が読めない(' + k + '): ' + e2); }
+    });
     work_attachCheck_(orders, entries);
     return { updated: work_now_(), from: from, to: to, orders: orders, error: null };
   });

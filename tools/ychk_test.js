@@ -146,7 +146,9 @@ console.log('■ Driveのフォルダをたどる（全角の「50Ｋ」・月�
   chk('★先月（9月）も見る（半角の「50K」でも）', e.some((x) => x.orderNo === '26-60700'), e.map((x) => x.orderNo));
   chk('20Ｋのフォルダは読まない', !e.some((x) => x.orderNo === '26-11111'));
   chk('★共有ドライブの中も見る指定で呼ぶ', seen.length > 0 && seen.every((o) => o.supportsAllDrives && o.includeItemsFromAllDrives), seen[0]);
-  chk('20kは空', s.ychk_entries_('20k').length === 0);
+  chk('★20kは ◆チェック完了 に 20Ｋ が無いので使わない（チェック前のファイルがあっても空）', s.ychk_entriesUsed_('20k').length === 0 && s.ychk_entries_('20k').length === 1, s.ychk_entries_('20k'));
+  chk('★30kは ◆チェック完了 に 30Ｋ があるので使う', s.ychk_collect_('30k').used === true);
+  chk('50kは使う（今までと同じ）', s.ychk_entriesUsed_('50k').length === e.length);
   chk('★コピーのファイルIDを持つ（書き込みアプリで開くため）', e.filter((x) => x.state === 'チェック前').every((x) => /^FILE\d$/.test(x.fileId)), e.map((x) => x.fileId));
 }
 
