@@ -1211,6 +1211,207 @@ function WorkLogPanel({ log }) {
   );
 }
 
+/* ---------- 番号で調べる（12/4 落合さん：出荷で「番号で出荷先を調べる」） ----------
+   容器番号を1つ入れると、ロット・指図書（出荷先）・基幹の在庫を1画面で出す。読むだけ。 */
+const TRACE_TONE = { 出荷済: ["#dbeafe", "#1d4ed8"], 出荷予定: ["#ede9fe", "#6d28d9"], 在庫: ["#dcfce7", "#15803d"],
+  保留: ["#f3e8ff", "#7e22ce"], 見つかりません: ["#f1f5f9", "#475569"] };
+function TraceBox() {
+  const [q, setQ] = useState("");
+  const [res, setRes] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const go = () => {
+    const v = q.trim();
+    if (!v) return;
+    if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
+    setBusy(true); setErr("");
+    google.script.run
+      .withSuccessHandler((r) => { setBusy(false); if (r && r.error) { setErr(r.error); setRes(null); } else setRes(r); })
+      .withFailureHandler((e) => { setBusy(false); setErr("調べられませんでした：" + String((e && e.message) || e)); })
+      .traceContainer(v);
+  };
+  const tone = res ? (TRACE_TONE[res.状態] || ["#fef3c7", "#b45309"]) : null;
+  const row = (label, body, key) => (
+    <div key={key} className="flex gap-2 text-[12px]" style={{ color: VIZ.ink }}>
+      <span className="text-[11px] text-slate-500 shrink-0" style={{ minWidth: 44 }}>{label}</span>
+      <span style={{ overflowWrap: "anywhere" }}>{body}</span>
+    </div>
+  );
+  return (
+    <div data-trace="1">
+    <Card className="p-3 space-y-2">
+      <div className="text-xs font-semibold" style={{ color: NAVY }}>番号で調べる</div>
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); go(); }}>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="容器番号（例：HEP85123）" data-trace-input="1"
+          autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+          className="text-sm px-2 py-1 rounded-md border border-slate-300" style={{ flex: 1, minWidth: 0 }} />
+        <button type="submit" disabled={busy || !q.trim()} data-trace-go="1"
+          className="text-xs px-3 py-1 rounded-md font-semibold text-white shrink-0" style={{ background: NAVY, opacity: busy || !q.trim() ? 0.5 : 1 }}>{busy ? "調べ中…" : "調べる"}</button>
+      </form>
+      {err && <p className="text-[11px] text-amber-700" data-trace-err="1">{err}</p>}
+      {res && (
+        <div className="space-y-2" data-trace-result="1">
+          <div className="flex items-baseline gap-2 flex-wrap">
+            <span className="text-[13px] font-bold tabular-nums" style={{ color: NAVY }}>{res.q}</span>
+            <span className="text-[12px] px-1.5 rounded font-bold" style={{ background: tone[0], color: tone[1] }} data-trace-state="1">{res.状態}</span>
+            <span className="text-[12px]" style={{ color: VIZ.ink, overflowWrap: "anywhere" }}>{res.説明}</span>
+          </div>
+          {res.ships.length > 0 && (
+            <div className="rounded-md border border-slate-200 p-2" data-trace-ships="1">
+              <div className="text-[11px] font-semibold text-slate-500">指図書（出荷先）</div>
+              {res.ships.map((s, i) => (
+                <div key={i} style={{ paddingTop: i ? 4 : 0, borderTop: i ? "1px solid #f1f5f9" : "none" }}>
+                  {row("出荷日", <span className="tabular-nums">{s.出荷希望日 || "—"}{s.出た ? "" : "（予定）"}</span>, "d")}
+                  {row("出荷先", <span className="font-semibold">{s.出荷先 || "—"}{s.住所 ? "　" + s.住所 : ""}</span>, "n")}
+                  {row("依頼No", <span className="tabular-nums">{s.url ? <a href={s.url} target="_blank" rel="noreferrer" style={{ color: NAVY, textDecoration: "underline" }}>{s.依頼No}</a> : s.依頼No}{s.枝番 && s.枝番 !== "0" ? "-" + s.枝番 : ""}　{s.番号}（{s.数量}本）</span>, "o")}
+                </div>
+              ))}
+            </div>
+          )}
+          {res.lots.length > 0 && (
+            <div className="rounded-md border border-slate-200 p-2" data-trace-lots="1">
+              <div className="text-[11px] font-semibold text-slate-500">生産ロット</div>
+              {res.lots.map((l, i) => (
+                <div key={i} style={{ paddingTop: i ? 4 : 0, borderTop: i ? "1px solid #f1f5f9" : "none" }}>
+                  {row("ロット", <span className="tabular-nums">{l.ロットID}　{l.番号}</span>, "id")}
+                  {row("生産", <span className="tabular-nums">{l.生産日}　{l.機種名 || l.サイズ}</span>, "p")}
+                  {row("状態", <span>{[l.状態, l.受検日 && "受検 " + l.受検日, l.入庫日 && "入庫 " + l.入庫日].filter(Boolean).join("・")}</span>, "s")}
+                  {row("置場", <span>{l.置場 || "—"}{l.置場 && !l.置場にある ? "（この番号はもう置場に無い）" : ""}</span>, "y")}
+                  {l.保留 && row("保留", <span style={{ color: "#7e22ce" }}>{l.保留}{l.保留日 ? "（" + l.保留日 + "）" : ""}</span>, "h")}
+                  {l.引当 && row("引当", <span>{l.引当}</span>, "r")}
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="rounded-md border border-slate-200 p-2" data-trace-kikan="1">
+            <div className="text-[11px] font-semibold text-slate-500">基幹の在庫（引当可能）</div>
+            {!res.kikanRead ? <p className="text-[11px] text-amber-700">在庫照会CSVが読めませんでした</p>
+              : res.kikan.length === 0 ? <p className="text-[12px]" style={{ color: VIZ.ink }}>載っていない{res.file ? "（" + res.file + "）" : ""}</p>
+                : res.kikan.map((k, i) => row("在庫", <span className="tabular-nums">{k.番号}（{k.本数}本）{[k.仕様, k.刻印月 && "刻印" + k.刻印月].filter(Boolean).map((x) => "・" + x).join("")}</span>, i))}
+          </div>
+          {(res.notes || []).map((n, i) => <p key={i} className="text-[10px] text-amber-700">{n}</p>)}
+        </div>
+      )}
+    </Card>
+    </div>
+  );
+}
+
+/* ---------- 出荷前の準備（12/4 落合さん：出荷で「出荷前に在庫が足りるか」） ----------
+   1. サイズごと：2週間先までの注文のまだ引当していない本数 と 基幹の引当可能な在庫
+   2. 指図書ごと：容器が受検済か・保留が混ざっていないか。開いたときに読む。 */
+const READY_TONE = { 足りる: ["#dcfce7", "#15803d"], 生産で間に合う見込み: ["#fef3c7", "#b45309"], 足りない: ["#fee2e2", "#b91c1c"] };
+function ShipReady() {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [show, setShow] = useState({});
+  const load = (force) => {
+    if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
+    setBusy(true); setErr("");
+    google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); })
+      .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + String((e && e.message) || e)); }).getShipReady(!!force);
+  };
+  useEffect(() => { if (open && !data && !busy) load(false); }, [open]);
+  const fmt = (n) => (n == null ? "—" : Number(n).toLocaleString());
+  const md = (d) => String(d || "").slice(5).replace("-", "/");
+  const toggle = (k) => setShow(Object.assign({}, show, { [k]: !show[k] }));
+  const bad = data ? (data.orders || []).filter((o) => o.保留 || o.未受検).length : 0;
+  return (
+    <div data-ship-ready="1">
+      <button type="button" onClick={() => setOpen(!open)} className="w-full text-left flex items-baseline gap-2" style={{ background: "none", border: "none", padding: 0 }}>
+        <span className="text-sm font-bold shrink-0 tracking-wide" style={{ color: "#1e293b" }}>出荷前の準備</span>
+        <span className="text-xs text-slate-400 truncate">2週間先まで：在庫は足りるか・指図書の容器は出せるか</span>
+        <span className="text-[11px] ml-auto shrink-0" style={{ color: NAVY }}>{open ? "たたむ ▲" : "ひらく ▼"}</span>
+      </button>
+      {open && (
+        <Card className="p-3 space-y-3" style={{ marginTop: 12 }}>
+          <div className="flex items-baseline gap-2">
+            <span className="text-[11px] text-slate-500 truncate">{data ? md(data.today) + "〜" + md(data.until) + "　" + (data.at || "") : busy ? "読み込み中…" : ""}</span>
+            <button type="button" disabled={busy} onClick={() => load(true)} data-ready-reload="1"
+              className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0" style={{ marginLeft: "auto", color: NAVY }}>{busy ? "読み込み中…" : "読み直す"}</button>
+          </div>
+          {err && <p className="text-[11px] text-amber-700">{err}</p>}
+          {data && data.error && <p className="text-[11px] text-amber-700">{data.error}</p>}
+          {data && (data.notes || []).map((n, i) => <p key={i} className="text-[10px] text-amber-700">{n}</p>)}
+          {data && !data.error && (
+            <div data-ready-sizes="1">
+              <div className="text-[12px] font-bold mb-1" style={{ color: NAVY }}>在庫は足りるか（サイズごと）</div>
+              {(data.sizes || []).filter((S) => S.未引当 || S.在庫).map((S) => {
+                const tone = READY_TONE[S.判定] || READY_TONE.足りる, k = "s|" + S.size;
+                const extra = Object.keys(S.特殊 || {}).map((x) => x + " " + fmt(S.特殊[x])).join("・");
+                return (
+                  <div key={S.size} data-ready-size={S.size} className="rounded-md border border-slate-200 p-2" style={{ marginTop: 6 }}>
+                    <div className="flex items-baseline gap-2 flex-wrap">
+                      <span className="text-[13px] font-bold" style={{ color: NAVY }}>{S.size}</span>
+                      <span className="text-[11px] px-1 rounded font-semibold" style={{ background: tone[0], color: tone[1] }} data-ready-judge="1">{S.判定}</span>
+                      {S.不足 > 0 && <span className="text-[11px] font-semibold tabular-nums" style={{ color: tone[1] }}>{md(S.不足の日)}から {fmt(S.不足)}本 足りない</span>}
+                    </div>
+                    <div className="text-[11px] text-slate-600 tabular-nums" style={{ marginTop: 2 }}>
+                      まだ引当していない注文 {fmt(S.未引当)}本（{S.注文の数}件）・基幹の引当可能 {fmt(S.在庫)}本
+                    </div>
+                    {extra && <div className="text-[10px] text-slate-500">ほかに {extra}（仕様つき。数えていない）</div>}
+                    {S.計画 != null && <div className="text-[10px] text-slate-500 tabular-nums">今月の生産：計画 {fmt(S.計画)}本・実績 {fmt(S.実績)}本・残り {fmt(S.生産の残り)}本</div>}
+                    {S.注文.length > 0 && (
+                      <button type="button" onClick={() => toggle(k)} data-ready-toggle={k} className="text-[11px]" style={{ background: "none", border: "none", padding: 0, color: NAVY, marginTop: 2 }}>{show[k] ? "注文をたたむ ▲" : "注文を見る ▼"}</button>
+                    )}
+                    {show[k] && (
+                      <div data-ready-list={k} style={{ marginTop: 2 }}>
+                        {S.注文.map((o, i) => (
+                          <div key={i} className="text-[11px] tabular-nums flex gap-2" style={{ color: o.累計 > S.在庫 ? "#b91c1c" : VIZ.ink }}>
+                            <span className="shrink-0" style={{ minWidth: 40, color: o.過ぎた ? "#c2410c" : undefined }}>{md(o.日)}</span>
+                            <span className="shrink-0" style={{ minWidth: 44, textAlign: "right" }}>{fmt(o.本数)}本</span>
+                            <span className="truncate">{o.出荷先}</span>
+                            <span className="shrink-0 text-slate-400" style={{ marginLeft: "auto" }}>計 {fmt(o.累計)}</span>
+                          </div>
+                        ))}
+                        {S.注文の数 > S.注文.length && <p className="text-[10px] text-slate-400">ほか {S.注文の数 - S.注文.length} 件</p>}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {data && !data.error && (
+            <div data-ready-orders="1">
+              <div className="text-[12px] font-bold mb-1" style={{ color: NAVY }}>指図書の容器は出せるか{bad ? "（要確認 " + bad + "件）" : ""}</div>
+              {(data.orders || []).length === 0 && <p className="text-[11px] text-slate-500">2週間先までの指図書はありません</p>}
+              {(data.orders || []).map((o) => {
+                const k = "o|" + o.依頼No + "|" + o.枝番, ok = !o.保留 && !o.未受検;
+                return (
+                  <div key={k} data-ready-order={o.依頼No} className="border-t border-slate-100" style={{ paddingTop: 4, marginTop: 4 }}>
+                    <button type="button" onClick={() => toggle(k)} className="w-full text-left flex items-baseline gap-2 flex-wrap" style={{ background: "none", border: "none", padding: 0 }}>
+                      <span className="text-[11px] tabular-nums shrink-0" style={{ color: VIZ.ink, minWidth: 34 }}>{md(o.出荷希望日)}</span>
+                      <span className="text-[12px] font-semibold tabular-nums shrink-0" style={{ color: NAVY }}>{o.依頼No}</span>
+                      <span className="text-[11px] tabular-nums shrink-0" style={{ color: VIZ.ink }}>{o.サイズ} {fmt(o.本数)}本</span>
+                      {o.保留 > 0 && <span className="text-[10px] px-1 rounded font-semibold" style={{ background: "#f3e8ff", color: "#7e22ce" }}>保留 {fmt(o.保留)}</span>}
+                      {o.未受検 > 0 && <span className="text-[10px] px-1 rounded font-semibold" style={{ background: "#fef3c7", color: "#b45309" }}>未受検 {fmt(o.未受検)}</span>}
+                      {ok && (o.出せる ? <span className="text-[10px] px-1 rounded" style={{ background: "#dcfce7", color: "#15803d" }}>出せる</span>
+                        : <span className="text-[10px] px-1 rounded" style={{ background: "#f1f5f9", color: "#475569" }}>ロット無し</span>)}
+                      <span className="text-[11px] text-slate-500 truncate" style={{ flex: 1, minWidth: 80 }}>{o.出荷先}</span>
+                    </button>
+                    {show[k] && (
+                      <div className="text-[11px] text-slate-600" data-ready-detail={o.依頼No} style={{ paddingLeft: 8, overflowWrap: "anywhere" }}>
+                        <div className="tabular-nums">番号：{o.番号.join("、")}</div>
+                        <div className="tabular-nums">受検済・入庫済 {fmt(o.出せる)}本{o.ロット無し ? "・ロット無し " + fmt(o.ロット無し) + "本（アプリを使う前の在庫など）" : ""}</div>
+                        {o.保留のロット.map((x, i) => <div key={"h" + i} style={{ color: "#7e22ce" }}>保留：{x}</div>)}
+                        {o.未受検のロット.map((x, i) => <div key={"u" + i} style={{ color: "#b45309" }}>未受検：{x}</div>)}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <p className="text-[10px] text-slate-400">在庫は基幹の在庫照会CSV（引当可能・仕様が空のもの）、注文は受注出荷計画表（数量 − 引当数）です。生産で間に合うかは今月の計画の残りで見た目安です（作ってから受検・基幹に入るまで日がかかります）。</p>
+        </Card>
+      )}
+    </div>
+  );
+}
+
 function ShipProgressTab({ data, staff, worker, onWorker, onStep, onCancel, onAddStaff, busy, onRefresh, log, onLoadLog, saving, msg, onMsg,
   markAi, onPhoto, markResults, onCloseResult, onSetKey }) {
   const [keyInput, setKeyInput] = useState("");
@@ -1233,8 +1434,9 @@ function ShipProgressTab({ data, staff, worker, onWorker, onStep, onCancel, onAd
   const names = ((staff && staff.staff) || []).map((x) => x.名前);
   const knownWorker = worker && names.indexOf(worker) >= 0;
 
-  if (!data) return <p className="text-xs text-slate-500 py-2">読み込み中…</p>;
-  if (data.error) return <p className="text-xs text-amber-700 py-2">{data.error}</p>;
+  // ★ 番号で調べるは進捗とは別に読むので、進捗が読み込み中・エラーでも出す
+  if (!data) return <div className="space-y-4"><TraceBox /><ShipReady /><p className="text-xs text-slate-500 py-2">読み込み中…</p></div>;
+  if (data.error) return <div className="space-y-4"><TraceBox /><ShipReady /><p className="text-xs text-amber-700 py-2">{data.error}</p></div>;
   const days = data.days || [];
   const n = (v) => Number(v || 0).toLocaleString();
   /* ★ 段階は「指図書 → マーク → ダブルチェック → チェック完了 → 出荷」（10/26 落合さん）。
@@ -1254,6 +1456,8 @@ function ShipProgressTab({ data, staff, worker, onWorker, onStep, onCancel, onAd
         </div>
       )}
       <input ref={camRef} type="file" accept="image/*" capture="environment" onChange={onCamChange} style={{ display: "none" }} data-mark-camera="1" />
+      <TraceBox />
+      <ShipReady />
       {/* AIのキー（持ち主だけに出す。入っていなければマークの写真照合は出さない） */}
       {markAi && !markAi.hasKey && markAi.canSetKey && (
         <Card className="p-3">

@@ -1279,7 +1279,15 @@ function shipact_index_() {
                               date: shipact_dateKey_(r[H['出荷希望日']]),
                               size: String(r[H['サイズ']] || ''),
                               qty: Number(r[H['数量']]) || 0,
-                              check: String(r[H['検算']] || '') });
+                              check: String(r[H['検算']] || ''),
+                              // ★ 12/4 番号で出荷先を調べる（トレーサビリティ）ために出荷先も持つ
+                              eda: String(r[H['枝番']] == null ? '' : r[H['枝番']]),
+                              ver: Number(r[H['バージョン']]) || 0,
+                              code: r[H['出荷先コード']] ? String(r[H['出荷先コード']]) : '',
+                              name: String(r[H['出荷先名']] || '').trim(),
+                              addr: String(r[H['住所']] || '').trim(),
+                              item: String(r[H['品名']] || '').trim(),
+                              fileId: fileId });
           }
         }
         var key = no + '_' + String(r[H['枝番']]);
