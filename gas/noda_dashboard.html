@@ -5886,6 +5886,301 @@ function StockRecon() {
     className: "text-[10px] text-slate-400"
   }, "\u57FA\u5E79\u306F\u8AAD\u3080\u3060\u3051\u3067\u3059\u3002\u57FA\u5E79\u306E\u5728\u5EAB\u306F\u5F15\u5F53\u53EF\u80FD\u6570\uFF08\u6307\u56F3\u66F8\u304C\u51FA\u305F\u5206\u306F\u5165\u3089\u306A\u3044\uFF09\u306A\u306E\u3067\u3001\u30A2\u30D7\u30EA\u3082\u751F\u7523\u30ED\u30C3\u30C8\u306E\u300C\u6B8B\u308A\u306E\u756A\u53F7\u300D\u304B\u3089\u5F15\u5F53\uFF08\u6307\u56F3\u66F8\u304C\u51FA\u3066\u51FA\u8377\u65E5\u524D\uFF09\u3092\u9664\u3044\u3066\u6BD4\u3079\u307E\u3059\u3002")));
 }
+
+/* ---------- 棚卸（12/4 落合さん：置場ごとに本数を数える・月末） ----------
+   数えた本数を入れる → 差を見る → 「合わせる」で置場の本数を数えた本数に直す。
+   ★ 数えたあとに置場の本数が動いた所（入庫・移動）は合わせない。数え直してもらう。 */
+const stkMonths_ = () => {
+  const d = new Date(),
+    out = [];
+  for (let i = 0; i < 3; i++) {
+    const x = new Date(d.getFullYear(), d.getMonth() - i, 1);
+    out.push(x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0"));
+  }
+  return out;
+};
+const STK_FILTERS = [["all", "すべて"], ["todo", "まだ数えていない"], ["diff", "差がある"]];
+function StockTake({
+  onRefresh
+}) {
+  const months = stkMonths_();
+  const [open, setOpen] = useState(false);
+  const [month, setMonth] = useState(months[0]);
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [who, setWho] = useState(workerLoad_());
+  const [inp, setInp] = useState({});
+  const [filter, setFilter] = useState("all");
+  const run = (call, after) => {
+    if (typeof google === "undefined" || !google.script || !google.script.run) {
+      setErr("サーバにつながっていません");
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    call(google.script.run.withSuccessHandler(r => {
+      setBusy(false);
+      setData(r);
+      if (after) after(r);
+    }).withFailureHandler(e => {
+      setBusy(false);
+      setErr(String(e && e.message || e));
+    }));
+  };
+  useEffect(() => {
+    if (open) run(g => g.getStocktake(month));
+  }, [open, month]);
+  const staff = data && data.staff || [];
+  const known = staff.indexOf(who) >= 0;
+  const needWho = () => {
+    if (known) return false;
+    window.alert("「記録する人」で名前を選んでください");
+    return true;
+  };
+  const save = (no, size) => {
+    const k = no + "|" + size,
+      v = String(inp[k] || "").trim();
+    if (!v || needWho()) return;
+    run(g => g.saveStocktakeCount({
+      month,
+      no,
+      size,
+      qty: v,
+      name: who
+    }), () => setInp(o => Object.assign({}, o, {
+      [k]: ""
+    })));
+  };
+  const apply = (p, x) => {
+    if (needWho()) return;
+    if (!window.confirm(p.no + " " + p.name + " の " + x.size + " を、アプリ " + x.app + "本 → 数えた " + x.counted + "本 に直しますか？")) return;
+    run(g => g.applyStocktake({
+      month,
+      no: p.no,
+      size: x.size,
+      name: who
+    }), () => onRefresh && onRefresh());
+  };
+  const applyAll = () => {
+    if (needWho()) return;
+    if (!window.confirm("差のある " + data.open + " か所を、全部 数えた本数に直しますか？")) return;
+    run(g => g.applyStocktake({
+      month,
+      all: true,
+      name: who
+    }), r => {
+      if (onRefresh) onRefresh();
+      if (r && r.skipped && r.skipped.length) window.alert("合わせられなかった所：\n" + r.skipped.join("\n"));
+    });
+  };
+  const fmt = n => (n || 0).toLocaleString();
+  const sign = n => (n > 0 ? "+" : "") + n;
+  const shown = x => filter === "all" || (filter === "todo" ? x.counted == null : x.counted != null && x.diff !== 0);
+  const places = (data && data.places || []).map(p => Object.assign({}, p, {
+    sizes: p.sizes.filter(shown)
+  })).filter(p => p.sizes.length);
+  return /*#__PURE__*/React.createElement("div", {
+    "data-stocktake": "1"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => setOpen(!open),
+    className: "w-full text-left flex items-baseline gap-2 mb-3",
+    style: {
+      background: "none",
+      border: "none",
+      padding: 0
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-sm font-bold shrink-0 tracking-wide",
+    style: {
+      color: "#1e293b"
+    }
+  }, "\u68DA\u5378"), /*#__PURE__*/React.createElement("span", {
+    className: "text-xs text-slate-400 truncate"
+  }, "\u6708\u672B\u306B\u7F6E\u5834\u3054\u3068\u306E\u672C\u6570\u3092\u6570\u3048\u308B"), /*#__PURE__*/React.createElement("span", {
+    className: "text-[11px] ml-auto shrink-0",
+    style: {
+      color: NAVY
+    }
+  }, open ? "たたむ ▲" : "ひらく ▼")), open && /*#__PURE__*/React.createElement(Card, {
+    className: "p-3 space-y-3"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex items-center gap-2 flex-wrap"
+  }, /*#__PURE__*/React.createElement("select", {
+    value: month,
+    onChange: e => setMonth(e.target.value),
+    "data-stk-month": "1",
+    className: "text-sm px-2 py-1 rounded-md border border-slate-300 bg-white"
+  }, months.map(m => /*#__PURE__*/React.createElement("option", {
+    key: m,
+    value: m
+  }, m.replace("-", "年") + "月"))), /*#__PURE__*/React.createElement("span", {
+    className: "text-xs font-semibold",
+    style: {
+      color: NAVY
+    }
+  }, "\u8A18\u9332\u3059\u308B\u4EBA"), /*#__PURE__*/React.createElement("select", {
+    value: known ? who : "",
+    onChange: e => {
+      setWho(e.target.value);
+      workerSave_(e.target.value);
+    },
+    "data-stk-who": "1",
+    className: "text-sm px-2 py-1 rounded-md border bg-white",
+    style: {
+      minWidth: 120,
+      borderColor: known ? "#cbd5e1" : "#f59e0b",
+      borderWidth: known ? 1 : 2
+    }
+  }, /*#__PURE__*/React.createElement("option", {
+    value: ""
+  }, "\u2014 \u540D\u524D\u3092\u9078\u3076 \u2014"), staff.map(nm => /*#__PURE__*/React.createElement("option", {
+    key: nm,
+    value: nm
+  }, nm)))), err && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-amber-700",
+    "data-stk-err": "1"
+  }, err), data && data.error && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-amber-700"
+  }, data.error), busy && !data && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-slate-500"
+  }, "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026"), data && !data.error && /*#__PURE__*/React.createElement("div", {
+    className: "flex items-center gap-2 flex-wrap",
+    "data-stk-summary": "1"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-[12px] tabular-nums",
+    style: {
+      color: VIZ.ink
+    }
+  }, "\u6570\u3048\u305F ", data.done, "/", data.total, " \u304B\u6240\u30FB\u5DEE\u3042\u308A ", data.diff), data.open > 0 && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    disabled: busy,
+    onClick: applyAll,
+    "data-stk-applyall": "1",
+    className: "text-[11px] px-2 py-1 rounded-md font-semibold text-white",
+    style: {
+      background: NAVY,
+      marginLeft: "auto",
+      opacity: busy ? 0.5 : 1
+    }
+  }, "\u5DEE\u3092\u5168\u90E8\u5408\u308F\u305B\u308B\uFF08", data.open, "\uFF09")), data && !data.error && /*#__PURE__*/React.createElement("div", {
+    className: "flex items-center gap-1 flex-wrap"
+  }, STK_FILTERS.map(([k, lab]) => /*#__PURE__*/React.createElement("button", {
+    key: k,
+    type: "button",
+    onClick: () => setFilter(k),
+    "data-stk-filter": k,
+    className: "text-[11px] px-2 py-0.5 rounded-md border",
+    style: {
+      borderColor: filter === k ? NAVY : "#cbd5e1",
+      background: filter === k ? NAVY : "#fff",
+      color: filter === k ? "#fff" : "#475569"
+    }
+  }, lab))), places.map(p => /*#__PURE__*/React.createElement("div", {
+    key: p.no,
+    "data-stk-place": p.no,
+    className: "rounded-md border border-slate-200 p-2"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "text-[13px] font-bold",
+    style: {
+      color: NAVY
+    }
+  }, p.no, " ", p.name), p.sizes.map(x => {
+    const k = p.no + "|" + x.size,
+      has = x.counted != null;
+    return /*#__PURE__*/React.createElement("div", {
+      key: x.size,
+      "data-stk-row": k,
+      className: "flex items-center gap-2 flex-wrap",
+      style: {
+        marginTop: 6
+      }
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "text-[12px] font-semibold",
+      style: {
+        minWidth: 34,
+        color: VIZ.ink
+      }
+    }, x.size), /*#__PURE__*/React.createElement("span", {
+      className: "text-[11px] text-slate-500 tabular-nums",
+      style: {
+        minWidth: 72
+      }
+    }, "\u30A2\u30D7\u30EA ", fmt(x.app), "\u672C"), has && /*#__PURE__*/React.createElement("span", {
+      className: "text-[11px] tabular-nums",
+      style: {
+        color: VIZ.ink
+      }
+    }, "\u6570\u3048\u305F ", fmt(x.counted), "\u672C"), has && (x.applied ? /*#__PURE__*/React.createElement("span", {
+      className: "text-[10px] px-1 rounded",
+      style: {
+        background: "#dcfce7",
+        color: "#15803d"
+      },
+      "data-stk-applied": "1"
+    }, "\u5408\u308F\u305B\u305F", x.diff ? "（" + sign(x.diff) + "）" : "") : x.diff === 0 ? /*#__PURE__*/React.createElement("span", {
+      className: "text-[10px] px-1 rounded",
+      style: {
+        background: "#dcfce7",
+        color: "#15803d"
+      }
+    }, "\u5408\u3063\u3066\u3044\u308B") : /*#__PURE__*/React.createElement("span", {
+      className: "text-[10px] px-1 rounded font-semibold",
+      style: {
+        background: "#fef3c7",
+        color: "#b45309"
+      },
+      "data-stk-diff": "1"
+    }, "\u5DEE ", sign(x.diff))), /*#__PURE__*/React.createElement("span", {
+      style: {
+        marginLeft: "auto"
+      },
+      className: "flex items-center gap-1"
+    }, /*#__PURE__*/React.createElement("input", {
+      value: inp[k] || "",
+      onChange: e => setInp(Object.assign({}, inp, {
+        [k]: e.target.value
+      })),
+      "data-stk-input": k,
+      inputMode: "numeric",
+      placeholder: has ? "数え直す" : "数えた本数",
+      className: "text-sm px-2 py-1 rounded-md border border-slate-300 tabular-nums",
+      style: {
+        width: 84
+      }
+    }), /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      disabled: busy || !String(inp[k] || "").trim(),
+      onClick: () => save(p.no, x.size),
+      "data-stk-save": k,
+      className: "text-[11px] px-2 py-1 rounded-md font-semibold text-white",
+      style: {
+        background: NAVY,
+        opacity: busy || !String(inp[k] || "").trim() ? 0.5 : 1
+      }
+    }, "\u5165\u308C\u308B"), has && !x.applied && x.diff !== 0 && !x.moved && /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      disabled: busy,
+      onClick: () => apply(p, x),
+      "data-stk-apply": k,
+      className: "text-[11px] px-2 py-1 rounded-md border font-semibold bg-white",
+      style: {
+        borderColor: "#b45309",
+        color: "#b45309"
+      }
+    }, "\u5408\u308F\u305B\u308B")), has && x.moved && /*#__PURE__*/React.createElement("p", {
+      className: "text-[10px] text-amber-700 w-full",
+      "data-stk-moved": "1"
+    }, "\u6570\u3048\u305F\u3042\u3068\u306B\u672C\u6570\u304C\u52D5\u304D\u307E\u3057\u305F\uFF08", fmt(x.appAt), " \u2192 ", fmt(x.app), "\u672C\uFF09\u3002\u6570\u3048\u76F4\u3057\u3066\u304F\u3060\u3055\u3044"), has && /*#__PURE__*/React.createElement("p", {
+      className: "text-[10px] text-slate-400 w-full"
+    }, x.by, " ", x.at));
+  }))), data && !data.error && places.length === 0 && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-slate-500"
+  }, "\u3053\u3053\u306B\u51FA\u3059\u7F6E\u5834\u306F\u3042\u308A\u307E\u305B\u3093"), /*#__PURE__*/React.createElement("p", {
+    className: "text-[10px] text-slate-400"
+  }, "\u300C\u5408\u308F\u305B\u308B\u300D\u3068\u3001\u7F6E\u5834\u306E\u672C\u6570\uFF08\u7F6E\u5834\u5BB9\u91CF\u30B7\u30FC\u30C8\uFF09\u3092\u6570\u3048\u305F\u672C\u6570\u306B\u76F4\u3057\u3066\u3001\u4F5C\u696D\u8A18\u9332\u306B\u300C\u68DA\u5378\u300D\u3068\u3057\u3066\u6B8B\u3057\u307E\u3059\u3002\u30ED\u30C3\u30C8\u306E\u300C\u6B8B\u308A\u306E\u756A\u53F7\u300D\u306F\u5909\u308F\u308A\u307E\u305B\u3093\u3002")));
+}
 function YardTab({
   inventory,
   invTotal,
@@ -5940,7 +6235,9 @@ function YardTab({
     className: "text-lg font-bold tabular-nums text-white"
   }, invTotal == null ? "—" : invTotal.toLocaleString()), /*#__PURE__*/React.createElement("span", {
     className: "text-[10px] text-slate-400"
-  }, "\u672C"))))), /*#__PURE__*/React.createElement(StockRecon, null), /*#__PURE__*/React.createElement("div", {
+  }, "\u672C"))))), /*#__PURE__*/React.createElement(StockRecon, null), /*#__PURE__*/React.createElement(StockTake, {
+    onRefresh: onRefresh
+  }), /*#__PURE__*/React.createElement("div", {
     className: "grid grid-cols-1 sm:grid-cols-2 gap-6"
   }, /*#__PURE__*/React.createElement(Collapsible, {
     title: "\u88FD\u9020\u5E74\u306E\u5185\u8A33",
@@ -8602,7 +8899,8 @@ const MOVE_TONE = {
   入庫: ["#dbeafe", "#1d4ed8"],
   移動: ["#ede9fe", "#6d28d9"],
   持ち出し: ["#fef3c7", "#b45309"],
-  廃棄: ["#fee2e2", "#b91c1c"]
+  廃棄: ["#fee2e2", "#b91c1c"],
+  棚卸: ["#dcfce7", "#15803d"]
 };
 
 /* ---------- 置場の中身（2026/11/01 落合さん「野外置場の所をもっとちゃんと作りたい」） ----------
@@ -9155,7 +9453,7 @@ function StockMoveCard({
       style: {
         color: VIZ.ink
       }
-    }, r.from || "生産", " \u2192 ", r.to || (r.kind === "廃棄" ? "廃棄" : "")), /*#__PURE__*/React.createElement("span", {
+    }, r.kind === "棚卸" ? r.to ? r.to + " に足す" : r.from + " から引く" : (r.from || "生産") + " → " + (r.to || (r.kind === "廃棄" ? "廃棄" : ""))), /*#__PURE__*/React.createElement("span", {
       className: "text-[11px] text-slate-500"
     }, r.name, r.memo ? "　" + r.memo : ""), r.canceled ? /*#__PURE__*/React.createElement("span", {
       className: "text-[10px] px-1 rounded",
@@ -9163,7 +9461,7 @@ function StockMoveCard({
         background: "#fee2e2",
         color: "#b91c1c"
       }
-    }, "\u53D6\u6D88", r.canceledBy ? "（" + r.canceledBy + "）" : "") : r.kind !== "入庫" && /*#__PURE__*/React.createElement("button", {
+    }, "\u53D6\u6D88", r.canceledBy ? "（" + r.canceledBy + "）" : "") : r.kind !== "入庫" && r.kind !== "棚卸" && /*#__PURE__*/React.createElement("button", {
       onClick: () => {
         if (!knownWorker) {
           window.alert("上の「記録する人」で名前を選んでください");

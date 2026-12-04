@@ -2607,6 +2607,145 @@ function StockRecon() {
   );
 }
 
+/* ---------- 棚卸（12/4 落合さん：置場ごとに本数を数える・月末） ----------
+   数えた本数を入れる → 差を見る → 「合わせる」で置場の本数を数えた本数に直す。
+   ★ 数えたあとに置場の本数が動いた所（入庫・移動）は合わせない。数え直してもらう。 */
+const stkMonths_ = () => {
+  const d = new Date(), out = [];
+  for (let i = 0; i < 3; i++) {
+    const x = new Date(d.getFullYear(), d.getMonth() - i, 1);
+    out.push(x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0"));
+  }
+  return out;
+};
+const STK_FILTERS = [["all", "すべて"], ["todo", "まだ数えていない"], ["diff", "差がある"]];
+function StockTake({ onRefresh }) {
+  const months = stkMonths_();
+  const [open, setOpen] = useState(false);
+  const [month, setMonth] = useState(months[0]);
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [who, setWho] = useState(workerLoad_());
+  const [inp, setInp] = useState({});
+  const [filter, setFilter] = useState("all");
+  const run = (call, after) => {
+    if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
+    setBusy(true); setErr("");
+    call(google.script.run
+      .withSuccessHandler((r) => { setBusy(false); setData(r); if (after) after(r); })
+      .withFailureHandler((e) => { setBusy(false); setErr(String((e && e.message) || e)); }));
+  };
+  useEffect(() => { if (open) run((g) => g.getStocktake(month)); }, [open, month]);
+  const staff = (data && data.staff) || [];
+  const known = staff.indexOf(who) >= 0;
+  const needWho = () => { if (known) return false; window.alert("「記録する人」で名前を選んでください"); return true; };
+  const save = (no, size) => {
+    const k = no + "|" + size, v = String(inp[k] || "").trim();
+    if (!v || needWho()) return;
+    run((g) => g.saveStocktakeCount({ month, no, size, qty: v, name: who }), () => setInp((o) => Object.assign({}, o, { [k]: "" })));
+  };
+  const apply = (p, x) => {
+    if (needWho()) return;
+    if (!window.confirm(p.no + " " + p.name + " の " + x.size + " を、アプリ " + x.app + "本 → 数えた " + x.counted + "本 に直しますか？")) return;
+    run((g) => g.applyStocktake({ month, no: p.no, size: x.size, name: who }), () => onRefresh && onRefresh());
+  };
+  const applyAll = () => {
+    if (needWho()) return;
+    if (!window.confirm("差のある " + data.open + " か所を、全部 数えた本数に直しますか？")) return;
+    run((g) => g.applyStocktake({ month, all: true, name: who }), (r) => {
+      if (onRefresh) onRefresh();
+      if (r && r.skipped && r.skipped.length) window.alert("合わせられなかった所：\n" + r.skipped.join("\n"));
+    });
+  };
+  const fmt = (n) => (n || 0).toLocaleString();
+  const sign = (n) => (n > 0 ? "+" : "") + n;
+  const shown = (x) => filter === "all" || (filter === "todo" ? x.counted == null : x.counted != null && x.diff !== 0);
+  const places = ((data && data.places) || []).map((p) => Object.assign({}, p, { sizes: p.sizes.filter(shown) })).filter((p) => p.sizes.length);
+  return (
+    <div data-stocktake="1">
+      <button type="button" onClick={() => setOpen(!open)} className="w-full text-left flex items-baseline gap-2 mb-3" style={{ background: "none", border: "none", padding: 0 }}>
+        <span className="text-sm font-bold shrink-0 tracking-wide" style={{ color: "#1e293b" }}>棚卸</span>
+        <span className="text-xs text-slate-400 truncate">月末に置場ごとの本数を数える</span>
+        <span className="text-[11px] ml-auto shrink-0" style={{ color: NAVY }}>{open ? "たたむ ▲" : "ひらく ▼"}</span>
+      </button>
+      {open && (
+        <Card className="p-3 space-y-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            <select value={month} onChange={(e) => setMonth(e.target.value)} data-stk-month="1"
+              className="text-sm px-2 py-1 rounded-md border border-slate-300 bg-white">
+              {months.map((m) => <option key={m} value={m}>{m.replace("-", "年") + "月"}</option>)}
+            </select>
+            <span className="text-xs font-semibold" style={{ color: NAVY }}>記録する人</span>
+            <select value={known ? who : ""} onChange={(e) => { setWho(e.target.value); workerSave_(e.target.value); }} data-stk-who="1"
+              className="text-sm px-2 py-1 rounded-md border bg-white"
+              style={{ minWidth: 120, borderColor: known ? "#cbd5e1" : "#f59e0b", borderWidth: known ? 1 : 2 }}>
+              <option value="">— 名前を選ぶ —</option>
+              {staff.map((nm) => <option key={nm} value={nm}>{nm}</option>)}
+            </select>
+          </div>
+          {err && <p className="text-[11px] text-amber-700" data-stk-err="1">{err}</p>}
+          {data && data.error && <p className="text-[11px] text-amber-700">{data.error}</p>}
+          {busy && !data && <p className="text-[11px] text-slate-500">読み込み中…</p>}
+          {data && !data.error && (
+            <div className="flex items-center gap-2 flex-wrap" data-stk-summary="1">
+              <span className="text-[12px] tabular-nums" style={{ color: VIZ.ink }}>数えた {data.done}/{data.total} か所・差あり {data.diff}</span>
+              {data.open > 0 && (
+                <button type="button" disabled={busy} onClick={applyAll} data-stk-applyall="1"
+                  className="text-[11px] px-2 py-1 rounded-md font-semibold text-white" style={{ background: NAVY, marginLeft: "auto", opacity: busy ? 0.5 : 1 }}>差を全部合わせる（{data.open}）</button>
+              )}
+            </div>
+          )}
+          {data && !data.error && (
+            <div className="flex items-center gap-1 flex-wrap">
+              {STK_FILTERS.map(([k, lab]) => (
+                <button key={k} type="button" onClick={() => setFilter(k)} data-stk-filter={k}
+                  className="text-[11px] px-2 py-0.5 rounded-md border"
+                  style={{ borderColor: filter === k ? NAVY : "#cbd5e1", background: filter === k ? NAVY : "#fff", color: filter === k ? "#fff" : "#475569" }}>{lab}</button>
+              ))}
+            </div>
+          )}
+          {places.map((p) => (
+            <div key={p.no} data-stk-place={p.no} className="rounded-md border border-slate-200 p-2">
+              <div className="text-[13px] font-bold" style={{ color: NAVY }}>{p.no} {p.name}</div>
+              {p.sizes.map((x) => {
+                const k = p.no + "|" + x.size, has = x.counted != null;
+                return (
+                  <div key={x.size} data-stk-row={k} className="flex items-center gap-2 flex-wrap" style={{ marginTop: 6 }}>
+                    <span className="text-[12px] font-semibold" style={{ minWidth: 34, color: VIZ.ink }}>{x.size}</span>
+                    <span className="text-[11px] text-slate-500 tabular-nums" style={{ minWidth: 72 }}>アプリ {fmt(x.app)}本</span>
+                    {has && <span className="text-[11px] tabular-nums" style={{ color: VIZ.ink }}>数えた {fmt(x.counted)}本</span>}
+                    {has && (x.applied
+                      ? <span className="text-[10px] px-1 rounded" style={{ background: "#dcfce7", color: "#15803d" }} data-stk-applied="1">合わせた{x.diff ? "（" + sign(x.diff) + "）" : ""}</span>
+                      : x.diff === 0
+                        ? <span className="text-[10px] px-1 rounded" style={{ background: "#dcfce7", color: "#15803d" }}>合っている</span>
+                        : <span className="text-[10px] px-1 rounded font-semibold" style={{ background: "#fef3c7", color: "#b45309" }} data-stk-diff="1">差 {sign(x.diff)}</span>)}
+                    <span style={{ marginLeft: "auto" }} className="flex items-center gap-1">
+                      <input value={inp[k] || ""} onChange={(e) => setInp(Object.assign({}, inp, { [k]: e.target.value }))} data-stk-input={k}
+                        inputMode="numeric" placeholder={has ? "数え直す" : "数えた本数"}
+                        className="text-sm px-2 py-1 rounded-md border border-slate-300 tabular-nums" style={{ width: 84 }} />
+                      <button type="button" disabled={busy || !String(inp[k] || "").trim()} onClick={() => save(p.no, x.size)} data-stk-save={k}
+                        className="text-[11px] px-2 py-1 rounded-md font-semibold text-white" style={{ background: NAVY, opacity: busy || !String(inp[k] || "").trim() ? 0.5 : 1 }}>入れる</button>
+                      {has && !x.applied && x.diff !== 0 && !x.moved && (
+                        <button type="button" disabled={busy} onClick={() => apply(p, x)} data-stk-apply={k}
+                          className="text-[11px] px-2 py-1 rounded-md border font-semibold bg-white" style={{ borderColor: "#b45309", color: "#b45309" }}>合わせる</button>
+                      )}
+                    </span>
+                    {has && x.moved && <p className="text-[10px] text-amber-700 w-full" data-stk-moved="1">数えたあとに本数が動きました（{fmt(x.appAt)} → {fmt(x.app)}本）。数え直してください</p>}
+                    {has && <p className="text-[10px] text-slate-400 w-full">{x.by} {x.at}</p>}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+          {data && !data.error && places.length === 0 && <p className="text-[11px] text-slate-500">ここに出す置場はありません</p>}
+          <p className="text-[10px] text-slate-400">「合わせる」と、置場の本数（置場容量シート）を数えた本数に直して、作業記録に「棚卸」として残します。ロットの「残りの番号」は変わりません。</p>
+        </Card>
+      )}
+    </div>
+  );
+}
+
 function YardTab({ inventory, invTotal, byYear, oldest, yardLive, onRefresh, bySize }) {
   /* ★ byYearが空配列だったり count が未定義だったりすると Math.max が
        -Infinity / NaN になり、下の棒グラフの width が NaN% になる。 */
@@ -2645,6 +2784,8 @@ function YardTab({ inventory, invTotal, byYear, oldest, yardLive, onRefresh, byS
       </Collapsible>
 
       <StockRecon />
+
+      <StockTake onRefresh={onRefresh} />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <Collapsible title="製造年の内訳" note="全在庫 実データ"
@@ -4433,7 +4574,7 @@ function SiteMap({ locations, site, onOpen, inYard, moves, onMoveFrom, onPlace }
      Drive の「永久欠番・廃却」フォルダにあるので、ここで二重に記録しない。 */
 const MOVE_KINDS = [["移動", "置場の移動"], ["持ち出し", "入込場へ持ち出し"]];
 const MOVE_SIZES = ["20kg", "30kg", "50kg"];
-const MOVE_TONE = { 入庫: ["#dbeafe", "#1d4ed8"], 移動: ["#ede9fe", "#6d28d9"], 持ち出し: ["#fef3c7", "#b45309"], 廃棄: ["#fee2e2", "#b91c1c"] };
+const MOVE_TONE = { 入庫: ["#dbeafe", "#1d4ed8"], 移動: ["#ede9fe", "#6d28d9"], 持ち出し: ["#fef3c7", "#b45309"], 廃棄: ["#fee2e2", "#b91c1c"], 棚卸: ["#dcfce7", "#15803d"] };
 
 /* ---------- 置場の中身（2026/11/01 落合さん「野外置場の所をもっとちゃんと作りたい」） ----------
    ★ 置場を押したら「何が何本あるか」を出す。ロットで置いたもの（容器番号が分かる）と、
@@ -4702,11 +4843,11 @@ function StockMoveCard({ locations, staff, worker, onWorker, moves, onMove, onCa
               <span className="text-[11px] tabular-nums text-slate-500">{md(r.at)}</span>
               <span className="text-[11px] px-1 rounded font-semibold" style={{ background: (MOVE_TONE[r.kind] || MOVE_TONE.移動)[0], color: (MOVE_TONE[r.kind] || MOVE_TONE.移動)[1] }}>{r.kind}</span>
               <span className="text-[12px] tabular-nums font-semibold" style={{ color: NAVY }}>{r.size} {r.qty}本</span>
-              <span className="text-[12px]" style={{ color: VIZ.ink }}>{r.from || "生産"} → {r.to || (r.kind === "廃棄" ? "廃棄" : "")}</span>
+              <span className="text-[12px]" style={{ color: VIZ.ink }}>{r.kind === "棚卸" ? (r.to ? r.to + " に足す" : r.from + " から引く") : (r.from || "生産") + " → " + (r.to || (r.kind === "廃棄" ? "廃棄" : ""))}</span>
               <span className="text-[11px] text-slate-500">{r.name}{r.memo ? "　" + r.memo : ""}</span>
               {r.canceled
                 ? <span className="text-[10px] px-1 rounded" style={{ background: "#fee2e2", color: "#b91c1c" }}>取消{r.canceledBy ? "（" + r.canceledBy + "）" : ""}</span>
-                : r.kind !== "入庫" && (
+                : r.kind !== "入庫" && r.kind !== "棚卸" && (
                   <button onClick={() => { if (!knownWorker) { window.alert("上の「記録する人」で名前を選んでください"); return; }
                     if (window.confirm(r.kind + " " + r.size + " " + r.qty + "本（" + (r.from || "") + " → " + (r.to || r.kind) + "）を取り消して、置場の本数を元に戻しますか？")) onCancel(r.id); }}
                     className="ml-auto text-[10px] px-1.5 py-0.5 rounded text-slate-500 bg-slate-100">取消</button>
