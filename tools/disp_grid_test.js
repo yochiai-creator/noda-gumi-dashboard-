@@ -684,10 +684,11 @@ const REPLY = {
     const calls = await page.evaluate(() => window.__calls
       .filter((c) => c[0] === 'getDispatchGridData'));
     console.log('   週の切り替え:', JSON.stringify(calls));
-    chk('★週を変えると配車グリッドだけ取り直す', calls.length === 1, calls);
+    // ★ 12/5 から前後の週を先に読む（次の週を見たら、その次の週も）。今週はもう覚えているので読まない
+    chk('★週を変えると配車グリッドだけ取り直す（次の週と、先読みのその次の週）', calls.length === 2, calls);
     chk('★force を立てない（立てると毎回シートを読み直して重い）',
-      calls.length === 1 && calls[0][1] === false, calls);
-    chk('次の週を要求する', calls.length === 1 && calls[0][2] === 1, calls);
+      calls.length > 0 && calls.every((c) => c[1] === false), calls);
+    chk('次の週を要求する（先読みは今週を読まない）', calls.length > 0 && calls[0][2] === 1 && !calls.some((c) => c[2] === 0), calls);
   } else {
     chk('★「次の週」のボタンがある', false, '見つからない/押せない');
   }

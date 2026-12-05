@@ -6013,12 +6013,30 @@ export default function App() {
 
   // force が true のときはキャッシュを無視して取り直す（更新ボタン・編集直後用）。
   // 配車グリッドの取得。週を切り替えたときはこれだけ呼ぶ（ほかを取り直さない）
-  const fetchDispatchGrid = (week, force, done) => {
+  /* ★ 12/5 落合さん「次の週毎回読み込みダルい」：読んだ週を画面で覚えておき、前後の週も先に読んでおく。
+       週を変えたら覚えている週をすぐ出し、裏で取り直して新しければ差し替える。
+       force（更新ボタン・マスを保存した後）は覚えている週を全部捨てる（配車表が変わったため）。
+       silent は先読み（画面には出さない）。返ってきた週が今見ている週でなければ画面には置かない（速く押したときに前の週が出ないように）。 */
+  const gridCache = React.useRef({});
+  const gridWeekRef = React.useRef(0);
+  const prefetchGridAround = (week, g) => {
+    [[week + 1, g && g.hasNext !== false], [week - 1, g && g.hasPrev !== false]].forEach(([w, ok]) => {
+      if (ok && !gridCache.current[w]) fetchDispatchGrid(w, false, null, true);
+    });
+  };
+  const fetchDispatchGrid = (week, force, done, silent) => {
     if (!isGasEnv) { if (done) done(); return; }
+    if (force === true) gridCache.current = {};
     google.script.run
-      .withSuccessHandler((g) => { setLive((prev) => ({ ...prev, dispGrid: g })); if (done) done(); })
+      .withSuccessHandler((g) => {
+        if (g && !g.error) gridCache.current[week] = g;
+        if (!silent && week === gridWeekRef.current) setLive((prev) => ({ ...prev, dispGrid: g }));
+        if (done) done();
+        if (!silent && g && !g.error) prefetchGridAround(week, g);
+      })
       .withFailureHandler((err) => {
-        setLive((prev) => ({ ...prev, dispGrid: { error: String(err) } })); if (done) done();
+        if (!silent && week === gridWeekRef.current) setLive((prev) => ({ ...prev, dispGrid: { error: String(err) } }));
+        if (done) done();
       })
       .getDispatchGridData(force === true, week);
   };
@@ -6047,8 +6065,11 @@ export default function App() {
        走って、切り替えが毎回重かった。鮮度は5分の期限と、セルを書き換えたときの
        消し込みで足りている（すぐ取り直したいときは更新ボタンが force を立てる）。 */
   const changeGridWeek = (week) => {
+    gridWeekRef.current = week;
     setGridWeek(week);
-    setLive((prev) => ({ ...prev, dispGrid: null }));
+    const hit = gridCache.current[week];
+    // 覚えている週はすぐ出す（裏で取り直す）。無ければ読み込み中にする
+    setLive((prev) => ({ ...prev, dispGrid: hit || null }));
     fetchDispatchGrid(week, false);
   };
 
@@ -6161,6 +6182,7 @@ export default function App() {
         // 配車表は今週のぶんだけ作り置きにある。別の週を見ているときはその週を取る
         if (gridWeek === 0 && data.dispGrid) {
           setLive((prev) => ({ ...prev, dispGrid: data.dispGrid })); markLoaded("dispGrid");
+          if (!data.dispGrid.error) { gridCache.current[0] = data.dispGrid; prefetchGridAround(0, data.dispGrid); }
         } else {
           fetchDispatchGrid(gridWeek, false, () => markLoaded("dispGrid"));
         }
