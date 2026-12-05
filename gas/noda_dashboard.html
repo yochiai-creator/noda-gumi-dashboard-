@@ -3683,6 +3683,217 @@ function BigOrders({
     }
   }, Number(o.qty).toLocaleString())))))))));
 }
+
+/* ---------- 受注：注文の変化・希望日を過ぎた注文（12/5 落合さん） ----------
+   受注出荷計画表のいちばん新しいものと1つ前を比べる。タブを開いたら読む（変化は知らせたいので開いた状態で出す）。 */
+const OVERDUE_TONE = {
+  引当が足りない: ["#fee2e2", "#b91c1c"],
+  指図書待ち: ["#fef3c7", "#b45309"],
+  指図書で日がずれた: ["#ede9fe", "#6d28d9"],
+  出荷済のはず: ["#f1f5f9", "#475569"]
+};
+function OrderWatch() {
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [tab, setTab] = useState("変化");
+  const [show, setShow] = useState({});
+  const load = force => {
+    if (typeof google === "undefined" || !google.script || !google.script.run) {
+      setErr("サーバにつながっていません");
+      return;
+    }
+    /* ★ 受注タブは最初に開くタブ。サーバに関数が無い（古い版・テストの見本）ときに落ちると画面ぜんぶが出なくなるので確かめてから呼ぶ */
+    const run = google.script.run.withSuccessHandler(r => {
+      setBusy(false);
+      setData(r);
+    }).withFailureHandler(e => {
+      setBusy(false);
+      setErr("読めませんでした：" + String(e && e.message || e));
+    });
+    if (!run || typeof run.getOrderWatch !== "function") return;
+    setBusy(true);
+    setErr("");
+    run.getOrderWatch(!!force);
+  };
+  useEffect(() => {
+    load(false);
+  }, []);
+  const fmt = n => Number(n || 0).toLocaleString();
+  const md = d => {
+    const x = String(d || "");
+    return x ? Number(x.slice(5, 7)) + "/" + Number(x.slice(8, 10)) : "—";
+  };
+  const no = o => o.依頼No + (o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : "");
+  const c = data && data.counts || {};
+  const ch = data && data.changes;
+  const line = (o, right, color, key) => /*#__PURE__*/React.createElement("div", {
+    key: key,
+    className: "text-[11px] tabular-nums flex gap-2 items-baseline",
+    style: {
+      color: VIZ.ink,
+      paddingTop: 3
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "shrink-0",
+    style: {
+      minWidth: 34
+    }
+  }, md(o.希望日)), /*#__PURE__*/React.createElement("span", {
+    className: "shrink-0 font-semibold",
+    style: {
+      color: NAVY,
+      minWidth: 64
+    }
+  }, no(o)), /*#__PURE__*/React.createElement("span", {
+    className: "shrink-0",
+    style: {
+      minWidth: 70
+    }
+  }, o.サイズ || "—", " ", fmt(o.本数), "\u672C"), /*#__PURE__*/React.createElement("span", {
+    className: "truncate",
+    style: {
+      flex: 1,
+      minWidth: 40
+    }
+  }, o.出荷先), right && /*#__PURE__*/React.createElement("span", {
+    className: "shrink-0 text-[10px]",
+    style: {
+      color: color || "#475569",
+      maxWidth: 150,
+      textAlign: "right"
+    }
+  }, right));
+  const group = (key, title, list, render, color) => {
+    if (!list || !list.length) return null;
+    const on = show[key] !== false;
+    return /*#__PURE__*/React.createElement("div", {
+      "data-ow-group": key,
+      style: {
+        marginTop: 6
+      }
+    }, /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      onClick: () => setShow(Object.assign({}, show, {
+        [key]: !on
+      })),
+      className: "w-full text-left flex items-baseline gap-2",
+      style: {
+        background: "none",
+        border: "none",
+        padding: 0
+      }
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "text-[12px] font-bold",
+      style: {
+        color: color || NAVY
+      }
+    }, title), /*#__PURE__*/React.createElement("span", {
+      className: "text-[11px] ml-auto",
+      style: {
+        color: NAVY
+      }
+    }, on ? "▲" : "▼")), on && /*#__PURE__*/React.createElement("div", null, list.map(render)));
+  };
+  return /*#__PURE__*/React.createElement(Card, {
+    className: "p-3",
+    "data-card": "order-watch"
+  }, /*#__PURE__*/React.createElement("div", {
+    "data-order-watch": "1"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex items-baseline gap-2"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-sm font-bold shrink-0",
+    style: {
+      color: NAVY
+    }
+  }, "\u6CE8\u6587\u306E\u52D5\u304D"), /*#__PURE__*/React.createElement("span", {
+    className: "text-[10px] text-slate-400 truncate"
+  }, data ? data.file || "" : busy ? "読み込み中…（計画表を読むので少しかかります）" : ""), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    disabled: busy,
+    onClick: () => load(true),
+    "data-ow-reload": "1",
+    className: "text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0",
+    style: {
+      marginLeft: "auto",
+      color: NAVY
+    }
+  }, busy ? "読み込み中…" : "読み直す")), err && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-amber-700"
+  }, err), data && data.error && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-amber-700"
+  }, data.error), data && !data.error && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-1 flex-wrap",
+    style: {
+      marginTop: 6
+    }
+  }, [["変化", "前の日からの変化" + (ch ? "（" + ((c.新しい || 0) + (c.変わった || 0) + (c.消えた || 0)) + "）" : "")], ["過ぎた", "希望日を過ぎた（" + (c.過ぎた || 0) + "）"]].map(([k, lab]) => /*#__PURE__*/React.createElement("button", {
+    key: k,
+    type: "button",
+    onClick: () => setTab(k),
+    "data-ow-tab": k,
+    className: "text-[11px] px-2 py-1 rounded-md border",
+    style: {
+      borderColor: tab === k ? NAVY : "#cbd5e1",
+      background: tab === k ? NAVY : "#fff",
+      color: tab === k ? "#fff" : "#475569"
+    }
+  }, lab))), tab === "変化" && /*#__PURE__*/React.createElement("div", {
+    "data-ow-changes": "1"
+  }, data.prevFile && /*#__PURE__*/React.createElement("p", {
+    className: "text-[10px] text-slate-400",
+    style: {
+      marginTop: 4
+    }
+  }, "\u524D\uFF1A", data.prevFile), ch && !c.新しい && !c.変わった && !c.消えた && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-slate-500",
+    style: {
+      marginTop: 6
+    }
+  }, "\u524D\u306E\u65E5\u304B\u3089\u5909\u308F\u3063\u305F\u6CE8\u6587\u306F\u3042\u308A\u307E\u305B\u3093"), ch && group("新しい", "新しい注文 " + c.新しい + "件・" + fmt(c.新しい本数) + "本", ch.新しい, (o, i) => line(o, o.引当数 ? "引当 " + o.引当数 : "", null, i), "#15803d"), ch && group("変わった", "変わった注文 " + c.変わった + "件", ch.変わった, (o, i) => line(o, o.変わった, "#b45309", i), "#b45309"), ch && group("消えた", "計画表から消えた注文 " + c.消えた + "件", ch.消えた, (o, i) => line(o, o.なぜ, o.出荷 ? "#475569" : "#b91c1c", i), "#475569")), tab === "過ぎた" && /*#__PURE__*/React.createElement("div", {
+    "data-ow-overdue": "1"
+  }, !data.overdue.length && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-slate-500",
+    style: {
+      marginTop: 6
+    }
+  }, "\u5E0C\u671B\u65E5\u3092\u904E\u304E\u3066\u6B8B\u3063\u3066\u3044\u308B\u6CE8\u6587\u306F\u3042\u308A\u307E\u305B\u3093"), data.overdue.map((o, i) => {
+    const tone = OVERDUE_TONE[o.種類] || OVERDUE_TONE.出荷済のはず;
+    return /*#__PURE__*/React.createElement("div", {
+      key: i,
+      className: "border-t border-slate-100",
+      style: {
+        paddingTop: 4,
+        marginTop: 4
+      },
+      "data-ow-late": o.依頼No
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "flex items-baseline gap-2 flex-wrap"
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "text-[10px] px-1 rounded font-semibold",
+      style: {
+        background: tone[0],
+        color: tone[1]
+      }
+    }, o.種類), /*#__PURE__*/React.createElement("span", {
+      className: "text-[11px] font-semibold tabular-nums",
+      style: {
+        color: "#c2410c"
+      }
+    }, o.遅れ, "\u65E5\u904E\u304E"), /*#__PURE__*/React.createElement("span", {
+      className: "text-[11px] text-slate-500 tabular-nums"
+    }, "\u5E0C\u671B\u65E5 ", md(o.希望日))), line(o, "", null, "l"), /*#__PURE__*/React.createElement("div", {
+      className: "text-[11px] text-slate-600",
+      style: {
+        paddingLeft: 4
+      }
+    }, o.理由.join("・")));
+  })), (data.notes || []).map((n, i) => /*#__PURE__*/React.createElement("p", {
+    key: i,
+    className: "text-[10px] text-amber-700"
+  }, n)))));
+}
 function OrdersTab({
   orders,
   total,
@@ -3698,6 +3909,11 @@ function OrdersTab({
   return /*#__PURE__*/React.createElement("div", {
     className: "nd-tab"
   }, /*#__PURE__*/React.createElement("div", {
+    className: "nd-full",
+    style: {
+      marginBottom: 12
+    }
+  }, /*#__PURE__*/React.createElement(OrderWatch, null)), /*#__PURE__*/React.createElement("div", {
     className: "nd-full"
   }, /*#__PURE__*/React.createElement(Collapsible, {
     title: "\u5927\u53E3\u306E\u6CE8\u6587",

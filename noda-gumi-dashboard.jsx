@@ -1812,6 +1812,108 @@ function BigOrders({ list }) {
   );
 }
 
+/* ---------- 受注：注文の変化・希望日を過ぎた注文（12/5 落合さん） ----------
+   受注出荷計画表のいちばん新しいものと1つ前を比べる。タブを開いたら読む（変化は知らせたいので開いた状態で出す）。 */
+const OVERDUE_TONE = { 引当が足りない: ["#fee2e2", "#b91c1c"], 指図書待ち: ["#fef3c7", "#b45309"], 指図書で日がずれた: ["#ede9fe", "#6d28d9"], 出荷済のはず: ["#f1f5f9", "#475569"] };
+function OrderWatch() {
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [tab, setTab] = useState("変化");
+  const [show, setShow] = useState({});
+  const load = (force) => {
+    if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
+    /* ★ 受注タブは最初に開くタブ。サーバに関数が無い（古い版・テストの見本）ときに落ちると画面ぜんぶが出なくなるので確かめてから呼ぶ */
+    const run = google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); })
+      .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + String((e && e.message) || e)); });
+    if (!run || typeof run.getOrderWatch !== "function") return;
+    setBusy(true); setErr("");
+    run.getOrderWatch(!!force);
+  };
+  useEffect(() => { load(false); }, []);
+  const fmt = (n) => Number(n || 0).toLocaleString();
+  const md = (d) => { const x = String(d || ""); return x ? Number(x.slice(5, 7)) + "/" + Number(x.slice(8, 10)) : "—"; };
+  const no = (o) => o.依頼No + (o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : "");
+  const c = (data && data.counts) || {};
+  const ch = data && data.changes;
+  const line = (o, right, color, key) => (
+    <div key={key} className="text-[11px] tabular-nums flex gap-2 items-baseline" style={{ color: VIZ.ink, paddingTop: 3 }}>
+      <span className="shrink-0" style={{ minWidth: 34 }}>{md(o.希望日)}</span>
+      <span className="shrink-0 font-semibold" style={{ color: NAVY, minWidth: 64 }}>{no(o)}</span>
+      <span className="shrink-0" style={{ minWidth: 70 }}>{o.サイズ || "—"} {fmt(o.本数)}本</span>
+      <span className="truncate" style={{ flex: 1, minWidth: 40 }}>{o.出荷先}</span>
+      {right && <span className="shrink-0 text-[10px]" style={{ color: color || "#475569", maxWidth: 150, textAlign: "right" }}>{right}</span>}
+    </div>
+  );
+  const group = (key, title, list, render, color) => {
+    if (!list || !list.length) return null;
+    const on = show[key] !== false;
+    return (
+      <div data-ow-group={key} style={{ marginTop: 6 }}>
+        <button type="button" onClick={() => setShow(Object.assign({}, show, { [key]: !on }))} className="w-full text-left flex items-baseline gap-2" style={{ background: "none", border: "none", padding: 0 }}>
+          <span className="text-[12px] font-bold" style={{ color: color || NAVY }}>{title}</span>
+          <span className="text-[11px] ml-auto" style={{ color: NAVY }}>{on ? "▲" : "▼"}</span>
+        </button>
+        {on && <div>{list.map(render)}</div>}
+      </div>
+    );
+  };
+  return (
+    <Card className="p-3" data-card="order-watch">
+      <div data-order-watch="1">
+        <div className="flex items-baseline gap-2">
+          <span className="text-sm font-bold shrink-0" style={{ color: NAVY }}>注文の動き</span>
+          <span className="text-[10px] text-slate-400 truncate">{data ? (data.file || "") : busy ? "読み込み中…（計画表を読むので少しかかります）" : ""}</span>
+          <button type="button" disabled={busy} onClick={() => load(true)} data-ow-reload="1"
+            className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0" style={{ marginLeft: "auto", color: NAVY }}>{busy ? "読み込み中…" : "読み直す"}</button>
+        </div>
+        {err && <p className="text-[11px] text-amber-700">{err}</p>}
+        {data && data.error && <p className="text-[11px] text-amber-700">{data.error}</p>}
+        {data && !data.error && (
+          <div>
+            <div className="flex gap-1 flex-wrap" style={{ marginTop: 6 }}>
+              {[["変化", "前の日からの変化" + (ch ? "（" + ((c.新しい || 0) + (c.変わった || 0) + (c.消えた || 0)) + "）" : "")], ["過ぎた", "希望日を過ぎた（" + (c.過ぎた || 0) + "）"]].map(([k, lab]) => (
+                <button key={k} type="button" onClick={() => setTab(k)} data-ow-tab={k}
+                  className="text-[11px] px-2 py-1 rounded-md border"
+                  style={{ borderColor: tab === k ? NAVY : "#cbd5e1", background: tab === k ? NAVY : "#fff", color: tab === k ? "#fff" : "#475569" }}>{lab}</button>
+              ))}
+            </div>
+            {tab === "変化" && (
+              <div data-ow-changes="1">
+                {data.prevFile && <p className="text-[10px] text-slate-400" style={{ marginTop: 4 }}>前：{data.prevFile}</p>}
+                {ch && !c.新しい && !c.変わった && !c.消えた && <p className="text-[11px] text-slate-500" style={{ marginTop: 6 }}>前の日から変わった注文はありません</p>}
+                {ch && group("新しい", "新しい注文 " + c.新しい + "件・" + fmt(c.新しい本数) + "本", ch.新しい, (o, i) => line(o, o.引当数 ? "引当 " + o.引当数 : "", null, i), "#15803d")}
+                {ch && group("変わった", "変わった注文 " + c.変わった + "件", ch.変わった, (o, i) => line(o, o.変わった, "#b45309", i), "#b45309")}
+                {ch && group("消えた", "計画表から消えた注文 " + c.消えた + "件", ch.消えた, (o, i) => line(o, o.なぜ, o.出荷 ? "#475569" : "#b91c1c", i), "#475569")}
+              </div>
+            )}
+            {tab === "過ぎた" && (
+              <div data-ow-overdue="1">
+                {!data.overdue.length && <p className="text-[11px] text-slate-500" style={{ marginTop: 6 }}>希望日を過ぎて残っている注文はありません</p>}
+                {data.overdue.map((o, i) => {
+                  const tone = OVERDUE_TONE[o.種類] || OVERDUE_TONE.出荷済のはず;
+                  return (
+                    <div key={i} className="border-t border-slate-100" style={{ paddingTop: 4, marginTop: 4 }} data-ow-late={o.依頼No}>
+                      <div className="flex items-baseline gap-2 flex-wrap">
+                        <span className="text-[10px] px-1 rounded font-semibold" style={{ background: tone[0], color: tone[1] }}>{o.種類}</span>
+                        <span className="text-[11px] font-semibold tabular-nums" style={{ color: "#c2410c" }}>{o.遅れ}日過ぎ</span>
+                        <span className="text-[11px] text-slate-500 tabular-nums">希望日 {md(o.希望日)}</span>
+                      </div>
+                      {line(o, "", null, "l")}
+                      <div className="text-[11px] text-slate-600" style={{ paddingLeft: 4 }}>{o.理由.join("・")}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {(data.notes || []).map((n, i) => <p key={i} className="text-[10px] text-amber-700">{n}</p>)}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 function OrdersTab({ orders, total, today, planBySize, planRecent, planOrders, monthLabel }) {
   // サイズ別が読めていなければ「—」（0本と見分ける）
   const planLpTotal = planBySize.length ? planBySize.reduce((sum, s) => sum + s.count, 0) : null;
@@ -1819,6 +1921,9 @@ function OrdersTab({ orders, total, today, planBySize, planRecent, planOrders, m
   return (
     <div className="nd-tab">
       {/* パソコンでは横いっぱい（下の「受注出荷計画表 概要」と「出荷作業指図書 最新」は今までどおり横に並べる） */}
+      <div className="nd-full" style={{ marginBottom: 12 }}>
+        <OrderWatch />
+      </div>
       <div className="nd-full">
         <Collapsible title="大口の注文" note="受注出荷計画表のLP容器・出荷希望日の順">
           <BigOrders list={planOrders} />

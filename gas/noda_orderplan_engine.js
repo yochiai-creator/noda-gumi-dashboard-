@@ -166,7 +166,8 @@ function ord_parseOrdersFromParagraphs_(paragraphs) {
   var orders = [];
   var currentDate = null;
   var datePat = /(\d{2}\/\d{2}\/\d{2})/g;
-  var orderPat = /(\d{2})\s*-\s*(\d+)\s*-\s*\d+\s+(.+?)\s+(\d+)\s+(\d+)\s+(\S.+)$/;
+  // ★ 12/5 枝番も取る（注文の変化を見るとき、同じ依頼Noの別の行を見分けるため）
+  var orderPat = /(\d{2})\s*-\s*(\d+)\s*-\s*(\d+)\s+(.+?)\s+(\d+)\s+(\d+)\s+(\S.+)$/;
 
   paragraphs.forEach(function (p) {
     var t = p.getText().trim();
@@ -180,14 +181,15 @@ function ord_parseOrdersFromParagraphs_(paragraphs) {
 
     var om = orderPat.exec(t);
     if (om) {
-      var destFull = om[6].trim();
+      var destFull = om[7].trim();
       var dest = destFull.split(' ')[0]; // 半角スペースの手前までが出荷先名（住所と分離）
       orders.push({
         date: currentDate,
         orderNo: om[1] + '-' + om[2],
-        name: om[3].trim(),
-        qty: parseInt(om[4], 10) || 0,
-        assigned: parseInt(om[5], 10) || 0,
+        eda: om[3],
+        name: om[4].trim(),
+        qty: parseInt(om[5], 10) || 0,
+        assigned: parseInt(om[6], 10) || 0,
         dest: dest
       });
     }
