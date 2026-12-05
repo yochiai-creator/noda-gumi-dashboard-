@@ -315,6 +315,12 @@ function harvestDailyData() {
     out.cMaster = { error: String(err) };
     Logger.log('機種マスタの取込で例外: ' + String(err));
   }
+  /* ★ 12/5 基幹の在庫の出入り（在庫照会CSVを前の日と比べて、消えた番号・増えた番号を貯める）。
+       CSVは2週間ほどで消えるので毎晩やる。月ごとの出荷の突き合わせに使う（noda_kikan_flow.js）。 */
+  if (left() > 60 * 1000) {
+    try { out.kikanFlow = harvestKikanFlow(Math.min(left() - 30 * 1000, 120 * 1000)); }
+    catch (err) { out.kikanFlow = { error: String(err) }; Logger.log('基幹の在庫の出入りで例外: ' + String(err)); }
+  }
 
   /* 重量転記アプリで量った容器から、日ごとの生産数と自動ロットを作る（2026/11/01）。
      ★ ロットの照合より先にやる。できたロットをすぐ照合にかけられるように。 */

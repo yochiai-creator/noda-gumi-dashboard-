@@ -4188,6 +4188,77 @@ function ProductionChart({ days }) {
   );
 }
 
+/* ---------- 月ごとの出荷を基幹と合わせる（12/5 落合さん：B「在庫照会CSVの日ごとの差から見積もる」） ----------
+   毎晩、在庫照会CSVを前の日と比べて「基幹の在庫から消えた番号」を貯め、指図書の番号と照らす。開いたときに読む。 */
+function KikanShipCheck() {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [show, setShow] = useState({});
+  const load = (force) => {
+    if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
+    setBusy(true); setErr("");
+    google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); })
+      .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + String((e && e.message) || e)); }).getKikanShipCheck(!!force);
+  };
+  useEffect(() => { if (open && !data && !busy) load(false); }, [open]);
+  const fmt = (n) => Number(n || 0).toLocaleString();
+  const md = (d) => String(d || "").slice(5).replace("-", "/");
+  const months = data ? Array.from(new Set((data.rows || []).map((r) => r.月))) : [];
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white p-3 mb-3" data-kikan-ship="1">
+      <button type="button" onClick={() => setOpen(!open)} className="w-full text-left flex items-baseline gap-2" style={{ background: "none", border: "none", padding: 0 }}>
+        <span className="text-sm font-bold shrink-0" style={{ color: NAVY }}>月ごとの出荷（基幹と突き合わせ）</span>
+        <span className="text-[10px] text-slate-400 truncate">在庫照会CSVの日ごとの差から</span>
+        <span className="text-[11px] ml-auto shrink-0" style={{ color: NAVY }}>{open ? "たたむ ▲" : "ひらく ▼"}</span>
+      </button>
+      {open && (
+        <div style={{ marginTop: 8 }}>
+          <div className="flex items-baseline gap-2">
+            <span className="text-[11px] text-slate-500 truncate">{data ? (data.from ? "基幹の記録 " + md(data.from) + "〜" + md(data.to) : "") : busy ? "読み込み中…" : ""}</span>
+            <button type="button" disabled={busy} onClick={() => load(true)} data-kship-reload="1"
+              className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0" style={{ marginLeft: "auto", color: NAVY }}>{busy ? "読み込み中…" : "読み直す"}</button>
+          </div>
+          {err && <p className="text-[11px] text-amber-700">{err}</p>}
+          {data && data.error && <p className="text-[11px] text-amber-700">{data.error}</p>}
+          {data && (data.notes || []).map((n, i) => <p key={i} className="text-[11px] text-slate-500">{n}</p>)}
+          {months.map((m) => (
+            <div key={m} data-kship-month={m} style={{ marginTop: 8 }}>
+              <div className="text-[12px] font-bold" style={{ color: NAVY }}>{Number(m.slice(5))}月</div>
+              {data.rows.filter((r) => r.月 === m).map((r) => {
+                const k = m + "|" + r.サイズ, ok = r.アプリの出荷 > 0 && r.基幹で見ていない === 0 && r.指図書なし === 0;
+                return (
+                  <div key={k} data-kship-row={k} className="rounded-md border border-slate-200 p-2" style={{ marginTop: 4 }}>
+                    <div className="flex items-baseline gap-2 flex-wrap">
+                      <span className="text-[12px] font-bold" style={{ color: VIZ.ink }}>{r.サイズ}</span>
+                      <span className="text-[11px] tabular-nums" style={{ color: VIZ.ink }}>アプリの出荷 {fmt(r.アプリの出荷)}本・基幹でも出た {fmt(r.基幹でも出た)}本</span>
+                      {ok && <span className="text-[10px] px-1 rounded" style={{ background: "#dcfce7", color: "#15803d" }}>合っている</span>}
+                    </div>
+                    {r.これから出荷 > 0 && <div className="text-[11px] text-slate-500 tabular-nums">ほかに 引当済でこれから出荷 {fmt(r.これから出荷)}本</div>}
+                    {r.基幹で見ていない > 0 && <div className="text-[11px] tabular-nums" style={{ color: "#b45309" }}>基幹で消えたのを見ていない {fmt(r.基幹で見ていない)}本（記録を始める前に引当されたものなど）</div>}
+                    {(r.指図書なし > 0 || r.保留 > 0) && (
+                      <div className="text-[11px] tabular-nums" style={{ color: r.指図書なし ? "#b91c1c" : "#7e22ce" }}>
+                        指図書が無いのに基幹の在庫から消えた {fmt(r.指図書なし + r.保留)}本{r.保留 ? "（うち保留 " + fmt(r.保留) + "本）" : ""}
+                        {r.指図書なし > 0 && (
+                          <button type="button" onClick={() => setShow(Object.assign({}, show, { [k]: !show[k] }))} data-kship-toggle={k}
+                            className="text-[11px]" style={{ background: "none", border: "none", padding: 0, marginLeft: 6, color: NAVY }}>{show[k] ? "番号をたたむ" : "番号を見る"}</button>
+                        )}
+                      </div>
+                    )}
+                    {show[k] && <div className="text-[11px] tabular-nums text-slate-600" data-kship-nos={k} style={{ overflowWrap: "anywhere" }}>{String(r.指図書なしの番号 || "").split(",").join("、")}</div>}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+          <p className="text-[10px] text-slate-400" style={{ marginTop: 8 }}>基幹の出荷のデータは無いので、在庫照会CSV（引当可能）から毎晩「前の日にあって今日無い番号」を貯めて見積もっています。基幹は指図書が出た日に在庫から消えるので、指図書の出荷月で数えています。アプリの出荷は出荷希望日が今日までの指図書の本数です。</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ActualsTab({ invTrend, monthly, armMonthly, onRefresh, prodActual }) {
   const inv = invTrend, mc = monthly;
 
@@ -4440,6 +4511,7 @@ function ActualsTab({ invTrend, monthly, armMonthly, onRefresh, prodActual }) {
         )}
       </Card>
 
+      <KikanShipCheck />
       <button onClick={onRefresh}
         className="nd-full w-full py-2 rounded-lg text-xs font-semibold text-white" style={{ background: NAVY }}>
         最新に更新
