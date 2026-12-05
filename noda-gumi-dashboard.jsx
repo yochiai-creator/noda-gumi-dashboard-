@@ -6534,11 +6534,15 @@ export default function App() {
     return c && c.kind === "出荷";
   }).length), 0);
 
-  const dispatchWeekTruckTotal = dgOk ? dgTruckTotal
+  /* ★ 12/5 落合さん「次の週を読み込み中に違う数字が出る」：週を変えると表を取り直すあいだ dispGrid が空になり、
+       今日から7日の別の集計（dispatchWeek）に落ちて違う数字が出ていた。表を読み込み中は「—」にする。
+       別の集計に落とすのは、表が読めなかったとき（エラー）だけ。 */
+  const dgLoading = !dg;
+  const dispatchWeekTruckTotal = dgOk ? dgTruckTotal : dgLoading ? null
     : dispatchWeek.reduce((sum, d) => sum + (d.shipments ? d.shipments.length : 0), 0);
-  const dispatchWeekQty20k = dgOk ? dgSum("合計20k")
+  const dispatchWeekQty20k = dgOk ? dgSum("合計20k") : dgLoading ? null
     : dispatchWeek.reduce((sum, d) => sum + (d.qty20k != null ? d.qty20k : 0), 0);
-  const dispatchWeekQty50k = dgOk ? dgSum("合計50k")
+  const dispatchWeekQty50k = dgOk ? dgSum("合計50k") : dgLoading ? null
     : dispatchWeek.reduce((sum, d) => sum + (d.qty50k != null ? d.qty50k : 0), 0);
   // どの週の数字なのかが分かるようにする（前の週／次の週で動くため）
   const dispatchWeekLabel = dgOk && dg.weekLabel ? dg.weekLabel : null;
@@ -6585,7 +6589,7 @@ export default function App() {
   const tabHeaders = {
     orders: { title: "受注・指図書", subtitle: dateLabel },
     yard: { title: "ヤード・現場", subtitle: dateLabel },
-    dispatch: { title: "配車・当日出荷", subtitle: dispatchWeekLabel ? dispatchWeekLabel + " の週" : dispatchDateLabel + " 時点" },
+    dispatch: { title: "配車・当日出荷", subtitle: dispatchWeekLabel ? dispatchWeekLabel + " の週" : dgLoading ? "週を読み込み中…" : dispatchDateLabel + " 時点" },
     arm: { title: "アーム出荷予定", subtitle: armNext ? "次の出荷 " + armNext.label + "(" + armNext.weekday + ")" : "直近1か月" },
     yardcap: { title: "野外置場", subtitle: dateLabel },
     ship: { title: "出荷の進捗", subtitle: dateLabel },
@@ -6671,10 +6675,10 @@ export default function App() {
       ];
     })(),
     dispatch: [
-      { label: (dispatchWeekLabel || "週") + " 出荷台数", value: String(dispatchWeekTruckTotal), unit: "台", icon: Truck, tone: "ok" },
-      { label: (dispatchWeekLabel || "週") + " 20k", value: dispatchWeekQty20k.toLocaleString(), unit: "本", icon: Boxes, tone: "ok" },
-      { label: (dispatchWeekLabel || "週") + " 50k", value: dispatchWeekQty50k.toLocaleString(), unit: "本", icon: Boxes, tone: "ok" },
-      { label: (dispatchWeekLabel || "週") + " 総計", value: (dispatchWeekQty20k + dispatchWeekQty50k).toLocaleString(), unit: "本", icon: Boxes, tone: "neutral" },
+      { label: (dispatchWeekLabel || "週") + " 出荷台数", value: dispatchWeekTruckTotal == null ? "—" : String(dispatchWeekTruckTotal), unit: "台", icon: Truck, tone: "ok" },
+      { label: (dispatchWeekLabel || "週") + " 20k", value: dispatchWeekQty20k == null ? "—" : dispatchWeekQty20k.toLocaleString(), unit: "本", icon: Boxes, tone: "ok" },
+      { label: (dispatchWeekLabel || "週") + " 50k", value: dispatchWeekQty50k == null ? "—" : dispatchWeekQty50k.toLocaleString(), unit: "本", icon: Boxes, tone: "ok" },
+      { label: (dispatchWeekLabel || "週") + " 総計", value: dispatchWeekQty20k == null || dispatchWeekQty50k == null ? "—" : (dispatchWeekQty20k + dispatchWeekQty50k).toLocaleString(), unit: "本", icon: Boxes, tone: "neutral" },
     ],
     arm: [
       /* ★ KPIカードは label/value/unit しか描いていない（sub は描かれない）ので、
