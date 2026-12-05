@@ -185,6 +185,13 @@ const REPLY = {
 
   /* ---- 生産計画 ---- */
   {
+
+  // ★ 12/5 から生産計画はたたんで始まり、長い説明は「使い方」の中。見るために開く
+  await page.evaluate(() => {
+    [...document.querySelectorAll('button')].filter((b) => /^生産計画/.test(b.innerText) && /ひらく/.test(b.innerText)).forEach((b) => b.click());
+    [...document.querySelectorAll('[data-help] button')].forEach((b) => b.click());
+  });
+  await page.waitForTimeout(200);
     const t = await page.evaluate(() => document.body.innerText.replace(/\n/g, ' | '));
     console.log('   生産計画:', JSON.stringify(t.slice(t.indexOf('生産計画'), t.indexOf('生産計画') + 320)));
     chk('★生産計画が野外置場タブに出る', /生産計画/.test(t), t.slice(0, 200));

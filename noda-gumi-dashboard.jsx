@@ -164,10 +164,20 @@ function Card({ children, className = "", style, "data-card": dataCard }) {
    ★ 中身は外さずに隠す。外すと中の状態（選んでいた日・開いていた表など）が
      消えて、開き直したときに初期状態に戻ってしまう。
    ★ 畳んでいる間も closedNote を出す。何も見えなくなると畳んだ意味が無い。 */
+/* ★ 12/5 たたんだ・開いたは端末で覚えておく（見出しごと）。次に開いたときも同じ形で出る。覚えられなくても動く */
+const FOLD_KEY = "nodaFold";
+const foldLoad_ = () => { try { return JSON.parse(localStorage.getItem(FOLD_KEY) || "{}") || {}; } catch (e) { return {}; } };
+const foldSave_ = (title, open) => {
+  try { const m = foldLoad_(); m[title] = open ? 1 : 0; localStorage.setItem(FOLD_KEY, JSON.stringify(m)); } catch (e) { /* 覚えられなくても動く */ }
+};
 function Collapsible({ title, note, closedNote, tone, defaultOpen, openSignal, children }) {
-  const [open, setOpen] = useState(defaultOpen !== false);
+  const [open, setOpenRaw] = useState(() => {
+    const m = foldLoad_();
+    return typeof title === "string" && title in m ? m[title] === 1 : defaultOpen !== false;
+  });
+  const setOpen = (v) => { setOpenRaw(v); if (typeof title === "string") foldSave_(title, v); };
   // 外から開かせる（敷地図の「ここから移動」で、たたんであった在庫の動きを開く）
-  useEffect(() => { if (openSignal) setOpen(true); }, [openSignal]);
+  useEffect(() => { if (openSignal) setOpenRaw(true); }, [openSignal]);
   const isCard = tone === "card";
   return (
     <div>
@@ -184,6 +194,18 @@ function Collapsible({ title, note, closedNote, tone, defaultOpen, openSignal, c
         </span>
       </button>
       <div style={{ display: open ? undefined : "none" }}>{children}</div>
+    </div>
+  );
+}
+
+/* ★ 12/5 長い説明は「使い方」でたたんでおく（いつも出ていると画面が長く、読まれない） */
+function Help({ children, label }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mb-1.5" data-help="1">
+      <button type="button" onClick={() => setOpen(!open)} className="text-[11px] font-semibold"
+        style={{ background: "none", border: "none", padding: 0, color: NAVY }}>{open ? "▲ " : "？ "}{label || "使い方"}</button>
+      {open && <div className="text-[11px] rounded-md px-2 py-1.5 mt-1" style={{ background: "#f8fafc", color: VIZ.ink2 }}>{children}</div>}
     </div>
   );
 }
@@ -957,10 +979,10 @@ function ProdLotCard({ data, types, locations, onAdd, onInspect, onStockIn, onCa
       })()}
       {/* ★ 2026/11/01〜 重量転記アプリで量った容器は、1時間おきに自動でロットになる（未受検・置場なし）。
              現場は「置場に置く」で置場を選ぶだけ。手で登録するのは、重量転記を通らないものだけ。 */}
-      <span className="block text-[10px] mb-1.5" style={{ color: VIZ.ink2 }}>
+      <Help>
         重量転記アプリで成績表（100本）の入力を終えると、100本ごとのロット（生産・未受検）になります。置いたら「置場に置く」（20kgの満タンは15、バラは11・19・18を先に出します）。2営業日後に受検済・未入庫になり、「◯◯ に入庫」で入庫済です。
         下の「置場の予定」で前もって置場を決めておくと（いつもの置場・番号・成績表ごと）、ロットができたときにその置場に置きます。
-      </span>
+      </Help>
       <PlacePlan locations={locations} />
       {!adding ? (
         <button onClick={openAdd}
@@ -1405,7 +1427,7 @@ function ShipReady() {
               })}
             </div>
           )}
-          <p className="text-[10px] text-slate-400">在庫は基幹の在庫照会CSV（引当可能・仕様が空のもの）、注文は受注出荷計画表（数量 − 引当数）です。生産で間に合うかは今月の計画の残りで見た目安です（作ってから受検・基幹に入るまで日がかかります）。</p>
+          <Help label="この画面の見方">在庫は基幹の在庫照会CSV（引当可能・仕様が空のもの）、注文は受注出荷計画表（数量 − 引当数）です。生産で間に合うかは今月の計画の残りで見た目安です（作ってから受検・基幹に入るまで日がかかります）。</Help>
         </Card>
       )}
     </div>
@@ -1632,10 +1654,10 @@ function ShipProgressTab({ data, staff, worker, onWorker, onStep, onCancel, onAd
           </Card>
         );
       })}
-      <p className="text-[10px] text-slate-400">
-        段階：指図書 → マーク（指図書の商店名・社章などを現品と照らす）→ ダブルチェック（対比表と照らす）→ チェック完了（書き込みアプリ。50kgだけ）→ 出荷。
+      <Help label="この画面の見方">
+        段階：指図書 → マーク（指図書の商店名・社章などを現品と照らす）→ ダブルチェック（対比表と照らす）→ チェック完了（書き込みアプリ。50kg・30kg）→ 出荷。
         出荷は出荷希望日の当日で自動（前もって出したときだけ押す）。指図書は {data.from}〜{data.to} の出荷希望日のぶん（1時間おきに取り込み）。
-      </p>
+      </Help>
     </div>
   );
 }
@@ -2994,7 +3016,7 @@ function StockRecon() {
               })}
             </div>
           ))}
-          <p className="text-[10px] text-slate-400">基幹は読むだけです。基幹の在庫は引当可能数（指図書が出た分は入らない）なので、アプリも生産ロットの「残りの番号」から引当（指図書が出て出荷日前）を除いて比べます。</p>
+          <Help label="この画面の見方">基幹は読むだけです。基幹の在庫は引当可能数（指図書が出た分は入らない）なので、アプリも生産ロットの「残りの番号」から引当（指図書が出て出荷日前）を除いて比べます。</Help>
         </Card>
       )}
     </div>
@@ -3133,7 +3155,7 @@ function StockTake({ onRefresh }) {
             </div>
           ))}
           {data && !data.error && places.length === 0 && <p className="text-[11px] text-slate-500">ここに出す置場はありません</p>}
-          <p className="text-[10px] text-slate-400">「合わせる」と、置場の本数（置場容量シート）を数えた本数に直して、作業記録に「棚卸」として残します。ロットの「残りの番号」は変わりません。</p>
+          <Help label="この画面の見方">「合わせる」と、置場の本数（置場容量シート）を数えた本数に直して、作業記録に「棚卸」として残します。ロットの「残りの番号」は変わりません。</Help>
         </Card>
       )}
     </div>
@@ -4441,7 +4463,7 @@ function KikanShipCheck() {
               })}
             </div>
           ))}
-          <p className="text-[10px] text-slate-400" style={{ marginTop: 8 }}>基幹の出荷のデータは無いので、在庫照会CSV（引当可能）から毎晩「前の日にあって今日無い番号」を貯めて見積もっています。基幹は指図書が出た日に在庫から消えるので、指図書の出荷月で数えています。アプリの出荷は出荷希望日が今日までの指図書の本数です。</p>
+          <div style={{ marginTop: 8 }}><Help label="この画面の見方">基幹の出荷のデータは無いので、在庫照会CSV（引当可能）から毎晩「前の日にあって今日無い番号」を貯めて見積もっています。基幹は指図書が出た日に在庫から消えるので、指図書の出荷月で数えています。アプリの出荷は出荷希望日が今日までの指図書の本数です。</Help></div>
         </div>
       )}
     </div>
@@ -5432,8 +5454,9 @@ function YardCapacityTab({ summary, data, daily, log, lotData, types, url, onSav
       {/* ---- 在庫の動き。移動・入込場への持ち出し・廃棄（作業記録に残す） ---- */}
       <Card className="p-3" data-card="move">
         <Collapsible tone="card" title="在庫の動き" openSignal={movePreset && movePreset.n}
-          note="置場の移動・入込場への持ち出し。置場の本数が動き、誰がいつ何本動かしたかが残ります。生産の流れで置いたロットは、入込場のマップに入ると自動で持ち出しになります（1時間おき）。手で入れるのはロットに無い容器だけ"
+          note="置場の移動・入込場への持ち出し"
           closedNote={moves && moves.rows ? "直近7日 " + moves.rows.filter((r) => !r.canceled).length + "件" : ""}>
+          <Help>置場の本数が動き、誰がいつ何本動かしたかが残ります。生産の流れで置いたロットは、入込場のマップに入ると自動で持ち出しになります（1時間おき）。手で入れるのはロットに無い容器だけです。</Help>
           <StockMoveCard locations={list} staff={staff} worker={worker} onWorker={onWorker}
             moves={moves} onMove={onMove} onCancel={onCancelMove} saving={moveSaving} msg={moveMsg} preset={movePreset} />
         </Collapsible>
@@ -5657,7 +5680,7 @@ function YardCapacityTab({ summary, data, daily, log, lotData, types, url, onSav
 
       {/* ---- 今日と今月どれだけ作るか ---- */}
       <Card className="p-3">
-        <Collapsible tone="card" title="生産計画"
+        <Collapsible tone="card" title="生産計画" defaultOpen={false}
           note="当日は処理（最終工程）の本数。置場に入ってくるぶん"
           closedNote={plan && plan.daily && plan.daily.合計
             ? "当日 " + vizComma(plan.daily.合計) + " 本" : ""}>
@@ -5667,7 +5690,7 @@ function YardCapacityTab({ summary, data, daily, log, lotData, types, url, onSav
 
       {/* ---- 在庫の推移（日次） ---- */}
       <Card className="p-3">
-        <Collapsible tone="card" title="在庫の推移"
+        <Collapsible tone="card" title="在庫の推移" defaultOpen={false}
           note={days.length > 0 ? days[0].日付 + "〜" : "1日1回ぶんを貯めています"}
           closedNote={days.length > 0 ? days.length + "日ぶん" : ""}>
           {days.length === 0 ? (

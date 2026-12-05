@@ -79,6 +79,13 @@ const locs = recs.map(s.yardtab_shape_);
   await page.waitForTimeout(1500);
   await page.locator('button', { hasText: '野外置場' }).first().click();
   await page.waitForTimeout(1200);
+
+  // ★ 12/5 から生産計画はたたんで始まり、長い説明は「使い方」の中。見るために開く
+  await page.evaluate(() => {
+    [...document.querySelectorAll('button')].filter((b) => /^生産計画/.test(b.innerText) && /ひらく/.test(b.innerText)).forEach((b) => b.click());
+    [...document.querySelectorAll('[data-help] button')].forEach((b) => b.click());
+  });
+  await page.waitForTimeout(200);
   const txt = async () => page.evaluate(() => document.body.innerText);
   const msg = async () => page.evaluate(() => { const m = document.querySelector('[data-move-msg]'); return m ? m.innerText : ''; });
 

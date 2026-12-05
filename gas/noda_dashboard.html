@@ -896,6 +896,22 @@ function Card({
    ★ 中身は外さずに隠す。外すと中の状態（選んでいた日・開いていた表など）が
      消えて、開き直したときに初期状態に戻ってしまう。
    ★ 畳んでいる間も closedNote を出す。何も見えなくなると畳んだ意味が無い。 */
+/* ★ 12/5 たたんだ・開いたは端末で覚えておく（見出しごと）。次に開いたときも同じ形で出る。覚えられなくても動く */
+const FOLD_KEY = "nodaFold";
+const foldLoad_ = () => {
+  try {
+    return JSON.parse(localStorage.getItem(FOLD_KEY) || "{}") || {};
+  } catch (e) {
+    return {};
+  }
+};
+const foldSave_ = (title, open) => {
+  try {
+    const m = foldLoad_();
+    m[title] = open ? 1 : 0;
+    localStorage.setItem(FOLD_KEY, JSON.stringify(m));
+  } catch (e) {/* 覚えられなくても動く */}
+};
 function Collapsible({
   title,
   note,
@@ -905,10 +921,17 @@ function Collapsible({
   openSignal,
   children
 }) {
-  const [open, setOpen] = useState(defaultOpen !== false);
+  const [open, setOpenRaw] = useState(() => {
+    const m = foldLoad_();
+    return typeof title === "string" && title in m ? m[title] === 1 : defaultOpen !== false;
+  });
+  const setOpen = v => {
+    setOpenRaw(v);
+    if (typeof title === "string") foldSave_(title, v);
+  };
   // 外から開かせる（敷地図の「ここから移動」で、たたんであった在庫の動きを開く）
   useEffect(() => {
-    if (openSignal) setOpen(true);
+    if (openSignal) setOpenRaw(true);
   }, [openSignal]);
   const isCard = tone === "card";
   return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("button", {
@@ -934,6 +957,34 @@ function Collapsible({
   }, open ? "たたむ ▲" : "ひらく ▼")), /*#__PURE__*/React.createElement("div", {
     style: {
       display: open ? undefined : "none"
+    }
+  }, children));
+}
+
+/* ★ 12/5 長い説明は「使い方」でたたんでおく（いつも出ていると画面が長く、読まれない） */
+function Help({
+  children,
+  label
+}) {
+  const [open, setOpen] = useState(false);
+  return /*#__PURE__*/React.createElement("div", {
+    className: "mb-1.5",
+    "data-help": "1"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => setOpen(!open),
+    className: "text-[11px] font-semibold",
+    style: {
+      background: "none",
+      border: "none",
+      padding: 0,
+      color: NAVY
+    }
+  }, open ? "▲ " : "？ ", label || "使い方"), open && /*#__PURE__*/React.createElement("div", {
+    className: "text-[11px] rounded-md px-2 py-1.5 mt-1",
+    style: {
+      background: "#f8fafc",
+      color: VIZ.ink2
     }
   }, children));
 }
@@ -2101,12 +2152,7 @@ function ProdLotCard({
         opacity: saving ? 0.5 : 1
       }
     }, saving ? "置いています…" : loc.no + " " + loc.name + (loc.position ? "（" + loc.position + "）" : "") + " に全部"))));
-  })(), /*#__PURE__*/React.createElement("span", {
-    className: "block text-[10px] mb-1.5",
-    style: {
-      color: VIZ.ink2
-    }
-  }, "\u91CD\u91CF\u8EE2\u8A18\u30A2\u30D7\u30EA\u3067\u6210\u7E3E\u8868\uFF08100\u672C\uFF09\u306E\u5165\u529B\u3092\u7D42\u3048\u308B\u3068\u3001100\u672C\u3054\u3068\u306E\u30ED\u30C3\u30C8\uFF08\u751F\u7523\u30FB\u672A\u53D7\u691C\uFF09\u306B\u306A\u308A\u307E\u3059\u3002\u7F6E\u3044\u305F\u3089\u300C\u7F6E\u5834\u306B\u7F6E\u304F\u300D\uFF0820kg\u306E\u6E80\u30BF\u30F3\u306F15\u3001\u30D0\u30E9\u306F11\u30FB19\u30FB18\u3092\u5148\u306B\u51FA\u3057\u307E\u3059\uFF09\u30022\u55B6\u696D\u65E5\u5F8C\u306B\u53D7\u691C\u6E08\u30FB\u672A\u5165\u5EAB\u306B\u306A\u308A\u3001\u300C\u25EF\u25EF \u306B\u5165\u5EAB\u300D\u3067\u5165\u5EAB\u6E08\u3067\u3059\u3002 \u4E0B\u306E\u300C\u7F6E\u5834\u306E\u4E88\u5B9A\u300D\u3067\u524D\u3082\u3063\u3066\u7F6E\u5834\u3092\u6C7A\u3081\u3066\u304A\u304F\u3068\uFF08\u3044\u3064\u3082\u306E\u7F6E\u5834\u30FB\u756A\u53F7\u30FB\u6210\u7E3E\u8868\u3054\u3068\uFF09\u3001\u30ED\u30C3\u30C8\u304C\u3067\u304D\u305F\u3068\u304D\u306B\u305D\u306E\u7F6E\u5834\u306B\u7F6E\u304D\u307E\u3059\u3002"), /*#__PURE__*/React.createElement(PlacePlan, {
+  })(), /*#__PURE__*/React.createElement(Help, null, "\u91CD\u91CF\u8EE2\u8A18\u30A2\u30D7\u30EA\u3067\u6210\u7E3E\u8868\uFF08100\u672C\uFF09\u306E\u5165\u529B\u3092\u7D42\u3048\u308B\u3068\u3001100\u672C\u3054\u3068\u306E\u30ED\u30C3\u30C8\uFF08\u751F\u7523\u30FB\u672A\u53D7\u691C\uFF09\u306B\u306A\u308A\u307E\u3059\u3002\u7F6E\u3044\u305F\u3089\u300C\u7F6E\u5834\u306B\u7F6E\u304F\u300D\uFF0820kg\u306E\u6E80\u30BF\u30F3\u306F15\u3001\u30D0\u30E9\u306F11\u30FB19\u30FB18\u3092\u5148\u306B\u51FA\u3057\u307E\u3059\uFF09\u30022\u55B6\u696D\u65E5\u5F8C\u306B\u53D7\u691C\u6E08\u30FB\u672A\u5165\u5EAB\u306B\u306A\u308A\u3001\u300C\u25EF\u25EF \u306B\u5165\u5EAB\u300D\u3067\u5165\u5EAB\u6E08\u3067\u3059\u3002 \u4E0B\u306E\u300C\u7F6E\u5834\u306E\u4E88\u5B9A\u300D\u3067\u524D\u3082\u3063\u3066\u7F6E\u5834\u3092\u6C7A\u3081\u3066\u304A\u304F\u3068\uFF08\u3044\u3064\u3082\u306E\u7F6E\u5834\u30FB\u756A\u53F7\u30FB\u6210\u7E3E\u8868\u3054\u3068\uFF09\u3001\u30ED\u30C3\u30C8\u304C\u3067\u304D\u305F\u3068\u304D\u306B\u305D\u306E\u7F6E\u5834\u306B\u7F6E\u304D\u307E\u3059\u3002"), /*#__PURE__*/React.createElement(PlacePlan, {
     locations: locations
   }), !adding ? /*#__PURE__*/React.createElement("button", {
     onClick: openAdd,
@@ -3010,8 +3056,8 @@ function ShipReady() {
         color: "#b45309"
       }
     }, "\u672A\u53D7\u691C\uFF1A", x))));
-  })), /*#__PURE__*/React.createElement("p", {
-    className: "text-[10px] text-slate-400"
+  })), /*#__PURE__*/React.createElement(Help, {
+    label: "\u3053\u306E\u753B\u9762\u306E\u898B\u65B9"
   }, "\u5728\u5EAB\u306F\u57FA\u5E79\u306E\u5728\u5EAB\u7167\u4F1ACSV\uFF08\u5F15\u5F53\u53EF\u80FD\u30FB\u4ED5\u69D8\u304C\u7A7A\u306E\u3082\u306E\uFF09\u3001\u6CE8\u6587\u306F\u53D7\u6CE8\u51FA\u8377\u8A08\u753B\u8868\uFF08\u6570\u91CF \u2212 \u5F15\u5F53\u6570\uFF09\u3067\u3059\u3002\u751F\u7523\u3067\u9593\u306B\u5408\u3046\u304B\u306F\u4ECA\u6708\u306E\u8A08\u753B\u306E\u6B8B\u308A\u3067\u898B\u305F\u76EE\u5B89\u3067\u3059\uFF08\u4F5C\u3063\u3066\u304B\u3089\u53D7\u691C\u30FB\u57FA\u5E79\u306B\u5165\u308B\u307E\u3067\u65E5\u304C\u304B\u304B\u308A\u307E\u3059\uFF09\u3002")));
 }
 function ShipProgressTab({
@@ -3401,9 +3447,9 @@ function ShipProgressTab({
         className: "ml-auto text-[10px] px-1.5 py-0.5 rounded text-slate-500 bg-slate-100"
       }, last[0], "\u3092\u53D6\u6D88")));
     })));
-  }), /*#__PURE__*/React.createElement("p", {
-    className: "text-[10px] text-slate-400"
-  }, "\u6BB5\u968E\uFF1A\u6307\u56F3\u66F8 \u2192 \u30DE\u30FC\u30AF\uFF08\u6307\u56F3\u66F8\u306E\u5546\u5E97\u540D\u30FB\u793E\u7AE0\u306A\u3069\u3092\u73FE\u54C1\u3068\u7167\u3089\u3059\uFF09\u2192 \u30C0\u30D6\u30EB\u30C1\u30A7\u30C3\u30AF\uFF08\u5BFE\u6BD4\u8868\u3068\u7167\u3089\u3059\uFF09\u2192 \u30C1\u30A7\u30C3\u30AF\u5B8C\u4E86\uFF08\u66F8\u304D\u8FBC\u307F\u30A2\u30D7\u30EA\u300250kg\u3060\u3051\uFF09\u2192 \u51FA\u8377\u3002 \u51FA\u8377\u306F\u51FA\u8377\u5E0C\u671B\u65E5\u306E\u5F53\u65E5\u3067\u81EA\u52D5\uFF08\u524D\u3082\u3063\u3066\u51FA\u3057\u305F\u3068\u304D\u3060\u3051\u62BC\u3059\uFF09\u3002\u6307\u56F3\u66F8\u306F ", data.from, "\u301C", data.to, " \u306E\u51FA\u8377\u5E0C\u671B\u65E5\u306E\u3076\u3093\uFF081\u6642\u9593\u304A\u304D\u306B\u53D6\u308A\u8FBC\u307F\uFF09\u3002"));
+  }), /*#__PURE__*/React.createElement(Help, {
+    label: "\u3053\u306E\u753B\u9762\u306E\u898B\u65B9"
+  }, "\u6BB5\u968E\uFF1A\u6307\u56F3\u66F8 \u2192 \u30DE\u30FC\u30AF\uFF08\u6307\u56F3\u66F8\u306E\u5546\u5E97\u540D\u30FB\u793E\u7AE0\u306A\u3069\u3092\u73FE\u54C1\u3068\u7167\u3089\u3059\uFF09\u2192 \u30C0\u30D6\u30EB\u30C1\u30A7\u30C3\u30AF\uFF08\u5BFE\u6BD4\u8868\u3068\u7167\u3089\u3059\uFF09\u2192 \u30C1\u30A7\u30C3\u30AF\u5B8C\u4E86\uFF08\u66F8\u304D\u8FBC\u307F\u30A2\u30D7\u30EA\u300250kg\u30FB30kg\uFF09\u2192 \u51FA\u8377\u3002 \u51FA\u8377\u306F\u51FA\u8377\u5E0C\u671B\u65E5\u306E\u5F53\u65E5\u3067\u81EA\u52D5\uFF08\u524D\u3082\u3063\u3066\u51FA\u3057\u305F\u3068\u304D\u3060\u3051\u62BC\u3059\uFF09\u3002\u6307\u56F3\u66F8\u306F ", data.from, "\u301C", data.to, " \u306E\u51FA\u8377\u5E0C\u671B\u65E5\u306E\u3076\u3093\uFF081\u6642\u9593\u304A\u304D\u306B\u53D6\u308A\u8FBC\u307F\uFF09\u3002"));
 }
 function ArmTab({
   plan
@@ -6754,8 +6800,8 @@ function StockRecon() {
     }, c.key === "基幹だけ" ? [x.仕様, x.刻印月 && "刻印" + x.刻印月, "アプリ：" + x.アプリ].filter(Boolean).join("・") : [x.保留, x.状態, x.置場, x.ロットID].filter(Boolean).join("・")))), more > 0 && /*#__PURE__*/React.createElement("p", {
       className: "text-[10px] text-slate-400"
     }, "\u307B\u304B ", more, " \u304B\u6240")));
-  }))), /*#__PURE__*/React.createElement("p", {
-    className: "text-[10px] text-slate-400"
+  }))), /*#__PURE__*/React.createElement(Help, {
+    label: "\u3053\u306E\u753B\u9762\u306E\u898B\u65B9"
   }, "\u57FA\u5E79\u306F\u8AAD\u3080\u3060\u3051\u3067\u3059\u3002\u57FA\u5E79\u306E\u5728\u5EAB\u306F\u5F15\u5F53\u53EF\u80FD\u6570\uFF08\u6307\u56F3\u66F8\u304C\u51FA\u305F\u5206\u306F\u5165\u3089\u306A\u3044\uFF09\u306A\u306E\u3067\u3001\u30A2\u30D7\u30EA\u3082\u751F\u7523\u30ED\u30C3\u30C8\u306E\u300C\u6B8B\u308A\u306E\u756A\u53F7\u300D\u304B\u3089\u5F15\u5F53\uFF08\u6307\u56F3\u66F8\u304C\u51FA\u3066\u51FA\u8377\u65E5\u524D\uFF09\u3092\u9664\u3044\u3066\u6BD4\u3079\u307E\u3059\u3002")));
 }
 
@@ -7049,8 +7095,8 @@ function StockTake({
     }, x.by, " ", x.at));
   }))), data && !data.error && places.length === 0 && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-slate-500"
-  }, "\u3053\u3053\u306B\u51FA\u3059\u7F6E\u5834\u306F\u3042\u308A\u307E\u305B\u3093"), /*#__PURE__*/React.createElement("p", {
-    className: "text-[10px] text-slate-400"
+  }, "\u3053\u3053\u306B\u51FA\u3059\u7F6E\u5834\u306F\u3042\u308A\u307E\u305B\u3093"), /*#__PURE__*/React.createElement(Help, {
+    label: "\u3053\u306E\u753B\u9762\u306E\u898B\u65B9"
   }, "\u300C\u5408\u308F\u305B\u308B\u300D\u3068\u3001\u7F6E\u5834\u306E\u672C\u6570\uFF08\u7F6E\u5834\u5BB9\u91CF\u30B7\u30FC\u30C8\uFF09\u3092\u6570\u3048\u305F\u672C\u6570\u306B\u76F4\u3057\u3066\u3001\u4F5C\u696D\u8A18\u9332\u306B\u300C\u68DA\u5378\u300D\u3068\u3057\u3066\u6B8B\u3057\u307E\u3059\u3002\u30ED\u30C3\u30C8\u306E\u300C\u6B8B\u308A\u306E\u756A\u53F7\u300D\u306F\u5909\u308F\u308A\u307E\u305B\u3093\u3002")));
 }
 function YardTab({
@@ -8860,12 +8906,13 @@ function KikanShipCheck() {
         overflowWrap: "anywhere"
       }
     }, String(r.指図書なしの番号 || "").split(",").join("、")));
-  }))), /*#__PURE__*/React.createElement("p", {
-    className: "text-[10px] text-slate-400",
+  }))), /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: 8
     }
-  }, "\u57FA\u5E79\u306E\u51FA\u8377\u306E\u30C7\u30FC\u30BF\u306F\u7121\u3044\u306E\u3067\u3001\u5728\u5EAB\u7167\u4F1ACSV\uFF08\u5F15\u5F53\u53EF\u80FD\uFF09\u304B\u3089\u6BCE\u6669\u300C\u524D\u306E\u65E5\u306B\u3042\u3063\u3066\u4ECA\u65E5\u7121\u3044\u756A\u53F7\u300D\u3092\u8CAF\u3081\u3066\u898B\u7A4D\u3082\u3063\u3066\u3044\u307E\u3059\u3002\u57FA\u5E79\u306F\u6307\u56F3\u66F8\u304C\u51FA\u305F\u65E5\u306B\u5728\u5EAB\u304B\u3089\u6D88\u3048\u308B\u306E\u3067\u3001\u6307\u56F3\u66F8\u306E\u51FA\u8377\u6708\u3067\u6570\u3048\u3066\u3044\u307E\u3059\u3002\u30A2\u30D7\u30EA\u306E\u51FA\u8377\u306F\u51FA\u8377\u5E0C\u671B\u65E5\u304C\u4ECA\u65E5\u307E\u3067\u306E\u6307\u56F3\u66F8\u306E\u672C\u6570\u3067\u3059\u3002")));
+  }, /*#__PURE__*/React.createElement(Help, {
+    label: "\u3053\u306E\u753B\u9762\u306E\u898B\u65B9"
+  }, "\u57FA\u5E79\u306E\u51FA\u8377\u306E\u30C7\u30FC\u30BF\u306F\u7121\u3044\u306E\u3067\u3001\u5728\u5EAB\u7167\u4F1ACSV\uFF08\u5F15\u5F53\u53EF\u80FD\uFF09\u304B\u3089\u6BCE\u6669\u300C\u524D\u306E\u65E5\u306B\u3042\u3063\u3066\u4ECA\u65E5\u7121\u3044\u756A\u53F7\u300D\u3092\u8CAF\u3081\u3066\u898B\u7A4D\u3082\u3063\u3066\u3044\u307E\u3059\u3002\u57FA\u5E79\u306F\u6307\u56F3\u66F8\u304C\u51FA\u305F\u65E5\u306B\u5728\u5EAB\u304B\u3089\u6D88\u3048\u308B\u306E\u3067\u3001\u6307\u56F3\u66F8\u306E\u51FA\u8377\u6708\u3067\u6570\u3048\u3066\u3044\u307E\u3059\u3002\u30A2\u30D7\u30EA\u306E\u51FA\u8377\u306F\u51FA\u8377\u5E0C\u671B\u65E5\u304C\u4ECA\u65E5\u307E\u3067\u306E\u6307\u56F3\u66F8\u306E\u672C\u6570\u3067\u3059\u3002"))));
 }
 function ActualsTab({
   invTrend,
@@ -10677,9 +10724,9 @@ function YardCapacityTab({
     tone: "card",
     title: "\u5728\u5EAB\u306E\u52D5\u304D",
     openSignal: movePreset && movePreset.n,
-    note: "\u7F6E\u5834\u306E\u79FB\u52D5\u30FB\u5165\u8FBC\u5834\u3078\u306E\u6301\u3061\u51FA\u3057\u3002\u7F6E\u5834\u306E\u672C\u6570\u304C\u52D5\u304D\u3001\u8AB0\u304C\u3044\u3064\u4F55\u672C\u52D5\u304B\u3057\u305F\u304B\u304C\u6B8B\u308A\u307E\u3059\u3002\u751F\u7523\u306E\u6D41\u308C\u3067\u7F6E\u3044\u305F\u30ED\u30C3\u30C8\u306F\u3001\u5165\u8FBC\u5834\u306E\u30DE\u30C3\u30D7\u306B\u5165\u308B\u3068\u81EA\u52D5\u3067\u6301\u3061\u51FA\u3057\u306B\u306A\u308A\u307E\u3059\uFF081\u6642\u9593\u304A\u304D\uFF09\u3002\u624B\u3067\u5165\u308C\u308B\u306E\u306F\u30ED\u30C3\u30C8\u306B\u7121\u3044\u5BB9\u5668\u3060\u3051",
+    note: "\u7F6E\u5834\u306E\u79FB\u52D5\u30FB\u5165\u8FBC\u5834\u3078\u306E\u6301\u3061\u51FA\u3057",
     closedNote: moves && moves.rows ? "直近7日 " + moves.rows.filter(r => !r.canceled).length + "件" : ""
-  }, /*#__PURE__*/React.createElement(StockMoveCard, {
+  }, /*#__PURE__*/React.createElement(Help, null, "\u7F6E\u5834\u306E\u672C\u6570\u304C\u52D5\u304D\u3001\u8AB0\u304C\u3044\u3064\u4F55\u672C\u52D5\u304B\u3057\u305F\u304B\u304C\u6B8B\u308A\u307E\u3059\u3002\u751F\u7523\u306E\u6D41\u308C\u3067\u7F6E\u3044\u305F\u30ED\u30C3\u30C8\u306F\u3001\u5165\u8FBC\u5834\u306E\u30DE\u30C3\u30D7\u306B\u5165\u308B\u3068\u81EA\u52D5\u3067\u6301\u3061\u51FA\u3057\u306B\u306A\u308A\u307E\u3059\uFF081\u6642\u9593\u304A\u304D\uFF09\u3002\u624B\u3067\u5165\u308C\u308B\u306E\u306F\u30ED\u30C3\u30C8\u306B\u7121\u3044\u5BB9\u5668\u3060\u3051\u3067\u3059\u3002"), /*#__PURE__*/React.createElement(StockMoveCard, {
     locations: list,
     staff: staff,
     worker: worker,
@@ -11012,6 +11059,7 @@ function YardCapacityTab({
   }, /*#__PURE__*/React.createElement(Collapsible, {
     tone: "card",
     title: "\u751F\u7523\u8A08\u753B",
+    defaultOpen: false,
     note: "\u5F53\u65E5\u306F\u51E6\u7406\uFF08\u6700\u7D42\u5DE5\u7A0B\uFF09\u306E\u672C\u6570\u3002\u7F6E\u5834\u306B\u5165\u3063\u3066\u304F\u308B\u3076\u3093",
     closedNote: plan && plan.daily && plan.daily.合計 ? "当日 " + vizComma(plan.daily.合計) + " 本" : ""
   }, /*#__PURE__*/React.createElement(ProdPlanCard, {
@@ -11022,6 +11070,7 @@ function YardCapacityTab({
   }, /*#__PURE__*/React.createElement(Collapsible, {
     tone: "card",
     title: "\u5728\u5EAB\u306E\u63A8\u79FB",
+    defaultOpen: false,
     note: days.length > 0 ? days[0].日付 + "〜" : "1日1回ぶんを貯めています",
     closedNote: days.length > 0 ? days.length + "日ぶん" : ""
   }, days.length === 0 ? /*#__PURE__*/React.createElement("p", {
