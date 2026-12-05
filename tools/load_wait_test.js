@@ -52,7 +52,7 @@ const chk = (name, cond, extra) => { if (cond) { pass++; console.log('  OK  ', n
 
   const tmp = SP + '/loadwait.html';
   fs.writeFileSync(tmp, html);
-  await page.goto('file://' + tmp, { waitUntil: 'networkidle' });
+  await page.goto('file://' + tmp + '#orders', { waitUntil: 'networkidle' });
 
   await page.waitForTimeout(700);   // 遅い1件はまだ返っていない
   const mid = await page.evaluate(() => ({

@@ -57,7 +57,11 @@ function warm_jobs_() {
         return getYardMapUpdatesBothWithOrderText(q['50k'], q['20k'], true);
       } },
     { name: '生産計画',       slow: true,  run: function () { return getProdPlanData(true); } },
-    { name: '出荷の進捗',     slow: false, run: function () { return getShipProgressBase(true); } }
+    { name: '出荷の進捗',     slow: false, run: function () { return getShipProgressBase(true); } },
+    // ★ 12/5 「今日」の画面がすぐ出るように。重い2つ（計画表を2つ読む・CSVとロットを照らす）は30分おき
+    { name: '出荷前の準備',   slow: true,  run: function () { return getShipReady(true); } },
+    { name: '注文の動き',     slow: true,  run: function () { return getOrderWatch(true); } },
+    { name: '今日',           slow: false, run: function () { return getHomeSummary(true); } }
   ];
 }
 

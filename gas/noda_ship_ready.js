@@ -15,7 +15,7 @@
  *      受検済・入庫済なら出せる。未受検は受検が要る。保留（品質不良など）が混ざっていたら差し替えが要る。
  *      ロットが無い番号は、アプリを使い始める前からの在庫など（出せないとは限らない）。
  *
- * 読むだけで、何も書かない。10分キャッシュ（shipReady）。
+ * 読むだけで、何も書かない。40分キャッシュ（shipReady。先読みが30分おきに作り直す）。
  * 名前の衝突に注意：内部関数はすべて srdy_ 接頭辞。
  */
 
@@ -131,7 +131,7 @@ function srdy_orderCheck_(ranges, lots, today, until) {
 
 /* 画面から：出荷前の準備 */
 function getShipReady(force) {
-  return nc_cached_('shipReady', force, 600, function () {
+  return nc_cached_('shipReady', force, 2400, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var until = srdy_addDays_(today, SRDY_CONFIG.DAYS);
     var out = { error: null, today: today, until: until, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),

@@ -64,7 +64,7 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); }
     const page = await ctx.newPage();
     await page.addInitScript(([r, d]) => { window.__REPLY = r; window.__DELAY = d; }, [reply(total, '2026-10-11 08:00'), delay]);
     if (extra) await page.addInitScript(extra);
-    await page.goto('file://' + tmp);
+    await page.goto('file://' + tmp + '#orders');   // ★ 12/5 から開くと「今日」なので受注タブから開く
     return page;
   };
   const text = (p) => p.evaluate(() => document.body.innerText);
@@ -103,7 +103,7 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); }
     const page = await ctx.newPage();
     await page.addInitScript(([r, d]) => { window.__REPLY = r; window.__DELAY = d; },
       [reply(6100, '2026-10-12 08:00', ['monthly']), 300]);
-    await page.goto('file://' + tmp);
+    await page.goto('file://' + tmp + '#orders');
     await page.waitForTimeout(2500);
     const calls = await page.evaluate(() => window.__CALLS || []);
     const tt = await text(page);

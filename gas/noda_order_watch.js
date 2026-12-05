@@ -12,7 +12,7 @@
  *     指図書あり → 指図書の出荷希望日（先なら「指図書で日がずれた」、過ぎていれば「出荷済のはず」）、容器の保留・未受検
  *     指図書なし → 引当が足りない（数量 − 引当数）か、引当済で指図書待ちか。基幹の引当可能な在庫も添える
  *
- * 30分キャッシュ（orderWatch）。名前の衝突に注意：内部関数はすべて ordw_ 接頭辞。
+ * 40分キャッシュ（orderWatch。先読みが30分おきに作り直す）。名前の衝突に注意：内部関数はすべて ordw_ 接頭辞。
  */
 
 var ORDW_CONFIG = { LIST_MAX: 80 };
@@ -95,7 +95,7 @@ function ordw_days_(from, to) {
 
 /* 画面から */
 function getOrderWatch(force) {
-  return nc_cached_('orderWatch', force, 1800, function () {
+  return nc_cached_('orderWatch', force, 2400, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 file: '', prevFile: '', changes: null, overdue: [], counts: {}, notes: [] };

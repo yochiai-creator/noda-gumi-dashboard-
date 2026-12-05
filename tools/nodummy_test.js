@@ -31,7 +31,7 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); }
     }, [data, failFns || []]);
     const tmp = SP + '/nodummy.html';
     fs.writeFileSync(tmp, html);
-    await page.goto('file://' + tmp);
+    await page.goto('file://' + tmp + '#orders');   // ★ 12/5 から開くと「今日」なので受注タブから開く
     await page.waitForTimeout(1500);
     return page;
   };

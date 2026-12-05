@@ -1645,7 +1645,7 @@ function ArmTab({ plan }) {
     <div className="space-y-6">
       <div className="rounded-lg border border-slate-200 bg-white p-3">
         <Collapsible tone="card" title="アーム出荷予定"
-          note={plan && plan.sourceName ? "出所：" + plan.sourceName : ""}
+          note={plan && plan.sourceName ? "元：" + plan.sourceName : ""}
           closedNote={plan && plan.total ? "直近1か月 " + plan.total + "台" : ""}>
           <ArmPlan plan={plan} />
         </Collapsible>
@@ -1673,7 +1673,7 @@ function DispatchTab({ grid, onSaveCell, onWeek, saving }) {
       {/* ---- 配車表（トラック×日付）。細かく見て、その場で直せる ---- */}
       <div className="rounded-lg border border-slate-200 bg-white p-3">
         <Collapsible tone="card" title="トラック運行スケジュール"
-          note={grid && grid.source ? "出所：" + grid.source : ""}
+          note={grid && grid.source && grid.source !== "スプレッドシート" ? "元：" + grid.source : ""}
           closedNote={closedNote}>
           <DispatchGrid grid={grid} onSave={onSaveCell} onWeek={onWeek} saving={saving} />
         </Collapsible>
@@ -1812,6 +1812,91 @@ function BigOrders({ list }) {
   );
 }
 
+/* ---------- 今日（12/5 落合さん「もっと分かりやすく簡単で完成度の高いアプリにして」） ----------
+   アプリを開いたら最初に出る画面。今日の出荷と、気をつけること（ほかのタブの数字を集めたもの）を1画面で。
+   どの行もタップすると、くわしいタブへ。番号で調べるもここで使える。 */
+const HOME_LEVEL = { red: ["#fee2e2", "#b91c1c", "!"], amber: ["#fef3c7", "#b45309", "!"], info: ["#ede9fe", "#6d28d9", "i"] };
+const HOME_TAB_NAME = { orders: "受注・指図書", ship: "出荷の進捗", yard: "ヤード・現場", yardcap: "野外置場", dispatch: "配車・当日出荷", arm: "アーム出荷予定", actuals: "実績・推移" };
+function HomeTab({ data, onGo, onRefresh }) {
+  const fmt = (n) => (n == null ? "—" : Number(n).toLocaleString());
+  const ship = (data && data.ship) || {};
+  const row = (key, left, main, sub, go) => (
+    <button key={key} type="button" onClick={() => onGo(go)} data-home-go={go}
+      className="w-full text-left flex items-center gap-3 py-2.5 border-t border-slate-100"
+      style={{ background: "none", borderLeft: "none", borderRight: "none", borderBottom: "none", padding: "10px 0" }}>
+      {left}
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span className="block text-[14px] font-semibold" style={{ color: VIZ.ink }}>{main}</span>
+        {sub && <span className="block text-[11px] text-slate-500">{sub}</span>}
+      </span>
+      <span className="text-slate-400 shrink-0" style={{ fontSize: 18 }}>›</span>
+    </button>
+  );
+  const dayBox = (d, title) => (
+    <div className="rounded-lg border border-slate-200 p-3" style={{ flex: 1, minWidth: 0 }}>
+      <div className="text-[11px] text-slate-500">{title}{d ? "　" + d.label + "(" + d.weekday + ")" : ""}</div>
+      <div className="flex items-baseline gap-1">
+        <span className="text-2xl font-bold tabular-nums" style={{ color: VIZ.ink }}>{d ? fmt(d.本数) : "—"}</span>
+        <span className="text-[11px] text-slate-400">本</span>
+      </div>
+      <div className="text-[11px] tabular-nums" style={{ color: d && d.まだ ? "#b45309" : "#15803d" }}>
+        {d ? (d.まだ ? "まだ " + fmt(d.まだ) + "本" : "準備できています") : "予定なし"}
+      </div>
+    </div>
+  );
+  const alerts = (data && data.alerts) || [];
+  return (
+    <div className="space-y-4" data-home="1">
+      {/* 気をつけること */}
+      <Card className="p-4">
+        <div className="flex items-baseline gap-2">
+          <span className="text-sm font-bold" style={{ color: NAVY }}>気をつけること</span>
+          {data && data.at && <span className="text-[10px] text-slate-400">{String(data.at).slice(11)} 時点</span>}
+          <button type="button" onClick={onRefresh} data-home-reload="1" className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white"
+            style={{ marginLeft: "auto", color: NAVY }}>読み直す</button>
+        </div>
+        {!data && <p className="text-[12px] text-slate-500" style={{ marginTop: 8 }}>読み込み中…</p>}
+        {data && data.error && <p className="text-[12px] text-amber-700" style={{ marginTop: 8 }}>読めませんでした（{data.error}）</p>}
+        {data && !data.error && alerts.length === 0 && (
+          <div className="flex items-center gap-2" style={{ marginTop: 10 }} data-home-ok="1">
+            <span className="inline-flex items-center justify-center rounded-full text-white font-bold" style={{ width: 22, height: 22, background: "#16a34a", fontSize: 13 }}>✓</span>
+            <span className="text-[14px] font-semibold" style={{ color: "#15803d" }}>いま気をつけることはありません</span>
+          </div>
+        )}
+        {alerts.length > 0 && (
+          <div style={{ marginTop: 6 }}>
+            {alerts.map((a) => {
+              const t = HOME_LEVEL[a.level] || HOME_LEVEL.info;
+              return row(a.key, <span className="inline-flex items-center justify-center rounded-full font-bold shrink-0" style={{ width: 24, height: 24, background: t[0], color: t[1], fontSize: 13 }}>{t[2]}</span>,
+                a.text, HOME_TAB_NAME[a.go] ? HOME_TAB_NAME[a.go] + "で見る" : "", a.go);
+            })}
+          </div>
+        )}
+        {data && (data.notes || []).map((n, i) => <p key={i} className="text-[10px] text-slate-400">{n}</p>)}
+      </Card>
+
+      {/* 出荷 */}
+      <Card className="p-4">
+        <button type="button" onClick={() => onGo("ship")} className="w-full text-left flex items-baseline" style={{ background: "none", border: "none", padding: 0 }}>
+          <span className="text-sm font-bold" style={{ color: NAVY }}>出荷</span>
+          <span className="text-[11px] ml-auto" style={{ color: NAVY }}>出荷の進捗 ›</span>
+        </button>
+        <div className="flex gap-2" style={{ marginTop: 8 }} data-home-ship="1">
+          {dayBox(ship.today, "今日")}
+          {dayBox(ship.next, "次の出荷日")}
+        </div>
+        {data && data.arm && row("arm", <span className="text-[11px] font-bold shrink-0 rounded-md px-1.5 py-0.5" style={{ background: "#e0f2fe", color: "#0369a1" }}>アーム</span>,
+          "次の出荷 " + data.arm.label + "(" + data.arm.weekday + ") " + data.arm.台数 + "台", "", "arm")}
+        {data && data.lots && row("lots", <span className="text-[11px] font-bold shrink-0 rounded-md px-1.5 py-0.5" style={{ background: "#f1f5f9", color: "#475569" }}>生産</span>,
+          "未受検 " + fmt(data.lots.未受検本数) + "本・受検済 " + fmt(data.lots.受検済本数) + "本", "まだ入庫していない生産ロット", "yardcap")}
+      </Card>
+
+      {/* 番号で調べる */}
+      <TraceBox />
+    </div>
+  );
+}
+
 /* ---------- 受注：注文の変化・希望日を過ぎた注文（12/5 落合さん） ----------
    受注出荷計画表のいちばん新しいものと1つ前を比べる。タブを開いたら読む（変化は知らせたいので開いた状態で出す）。 */
 const OVERDUE_TONE = { 引当が足りない: ["#fee2e2", "#b91c1c"], 指図書待ち: ["#fef3c7", "#b45309"], 指図書で日がずれた: ["#ede9fe", "#6d28d9"], 出荷済のはず: ["#f1f5f9", "#475569"] };
@@ -1930,7 +2015,7 @@ function OrdersTab({ orders, total, today, planBySize, planRecent, planOrders, m
         </Collapsible>
       </div>
 
-      <Collapsible title="受注出荷計画表 概要" note="共有ドライブ・日次自動取得"
+      <Collapsible title="受注出荷計画表 概要" note="基幹の受注出荷計画表（毎日）"
         closedNote={"受注 " + fmt(planLpTotal) + " 本"}>
         <Card className="p-4 mb-3" style={{ background: NAVY }}>
           <div className="text-xs text-slate-300 mb-1">受注 合計本数（LP容器）</div>
@@ -1970,7 +2055,7 @@ function OrdersTab({ orders, total, today, planBySize, planRecent, planOrders, m
         </Card>
       </Collapsible>
 
-      <Collapsible title="出荷作業指図書 最新" note={`${monthLabel}分フォルダ・GAS実データ`}
+      <Collapsible title="出荷作業指図書 最新" note={`${monthLabel}の指図書`}
         closedNote={orders.length + " 件"}>
         <Card className="overflow-hidden">
           <div className="divide-y divide-slate-100">
@@ -3097,7 +3182,7 @@ function YardTab({ inventory, invTotal, byYear, oldest, yardLive, onRefresh, byS
       <StockTake onRefresh={onRefresh} />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-        <Collapsible title="製造年の内訳" note="全在庫 実データ"
+        <Collapsible title="製造年の内訳" note="全在庫"
           closedNote={byYear.length + " 年分"}>
           <Card className="p-4 space-y-3">
             {byYear.map((y, i) => (
@@ -3116,7 +3201,6 @@ function YardTab({ inventory, invTotal, byYear, oldest, yardLive, onRefresh, byS
         </Collapsible>
       </div>
 
-      <p className="text-[11px] text-slate-400">※ GAS環境で開くと在庫照会の最新データに自動更新されます（5分ごと）。</p>
     </div>
   );
 }
@@ -4570,7 +4654,7 @@ function ActualsTab({ invTrend, monthly, armMonthly, onRefresh, prodActual }) {
              ★ 容器は「本」、アームは「台」で単位が違うので同じグラフに混ぜない。
                別のカードにして、縦軸も別にする。 */}
       <Card title="アーム 月別出荷"
-        note={armMonthly && armMonthly.sourceName ? "出所：" + armMonthly.sourceName : "月ごと（台）"}
+        note={armMonthly && armMonthly.sourceName ? "元：" + armMonthly.sourceName : "月ごと（台）"}
         closedNote={armMonthly && armMonthly.total ? "合計 " + armMonthly.total + "台" : ""}>
         {!armMonthly ? (
           <div className="text-xs text-slate-400 py-4 text-center">読み込み中…</div>
@@ -5588,8 +5672,7 @@ function YardCapacityTab({ summary, data, daily, log, lotData, types, url, onSav
           closedNote={days.length > 0 ? days.length + "日ぶん" : ""}>
           {days.length === 0 ? (
             <p className="text-xs text-slate-500 py-2">
-              まだ推移が貯まっていません。夜の取込で1日1行ずつ溜まります
-              （すぐ始めたいときは 野外置場の今日ぶんを記録する を実行してください）。
+              まだ推移が貯まっていません。毎晩1日ぶんずつ貯まります。
             </p>
           ) : days.length === 1 ? (
             <p className="text-xs text-slate-500 py-2">
@@ -5954,7 +6037,14 @@ function snapSave_(live, yardLive) {
 }
 
 export default function App() {
-  const [tab, setTab] = useState("orders");
+  // ★ 12/5 開いたら「今日」から。アドレスの末尾に「#orders」などを付けると、そのタブから開く
+  const [tab, setTab] = useState(() => {
+    try {
+      const h = String(window.location.hash || "").replace(/^#/, "");
+      if (["home", "orders", "ship", "yard", "yardcap", "dispatch", "arm", "actuals"].indexOf(h) >= 0) return h;
+    } catch (e) { /* 読めなくても「今日」から */ }
+    return "home";
+  });
   const [now, setNow] = useState(new Date());
   const LIVE_EMPTY = { inventory: null, shipping: null, orderPlan: null, dispatch: null, invTrend: null, monthly: null, dispGrid: null, yardCap: null, yardCapUrl: null, loading: true, error: null };
   // 前回のデータ（あれば開いた瞬間に出す）。GAS環境のときだけ
@@ -6002,6 +6092,7 @@ export default function App() {
   };
 
   const tabs = [
+    { id: "home", label: "今日" },
     { id: "orders", label: "受注・指図書" },
     { id: "ship", label: "出荷の進捗" },
     { id: "yard",   label: "ヤード・現場" },
@@ -6141,6 +6232,8 @@ export default function App() {
       setInitialLoadDone(true);
       return;
     }
+    // 「今日」も一緒に取り直す（5分ごとの自動更新・更新ボタン）。サーバで5分キャッシュしているので軽い
+    fetchHome(force === true);
     setLive((prev) => ({ ...prev, loading: true, error: null }));
 
     /* ★ getShippingActualsSummary の取得はやめた（2026/09/13）。
@@ -6209,6 +6302,16 @@ export default function App() {
     if (tone === "ok") setTimeout(() => setShipMsg((m) => (m && m.text === text ? null : m)), 4000);
   };
   const chooseWorker = (v) => { setWorker(v); workerSave_(v); };
+  /* 「今日」の画面。サーバで集めたもの（getHomeSummary）。関数が無いサーバでは呼ばない（最初のタブなので落とさない） */
+  const [homeAt, setHomeAt] = useState(0);
+  const fetchHome = (force) => {
+    if (!isGasEnv) return;
+    setHomeAt(Date.now());
+    const run = google.script.run
+      .withSuccessHandler((d) => setLive((prev) => ({ ...prev, home: d })))
+      .withFailureHandler((err) => setLive((prev) => ({ ...prev, home: { error: String((err && err.message) || err), alerts: [] } })));
+    if (run && typeof run.getHomeSummary === "function") run.getHomeSummary(force === true);
+  };
   const fetchShip = (force) => {
     if (!isGasEnv) return;
     setShipAt(Date.now());
@@ -6446,6 +6549,7 @@ export default function App() {
     if (tab === "yardcap" && (!yardTabAt || Date.now() - yardTabAt > 60 * 1000)) fetchYardTab();
     // 出荷の進捗はほかの端末でも押されるので、開くたびに30秒以上たっていれば取り直す
     if (tab === "ship" && (!shipAt || Date.now() - shipAt > 30 * 1000)) fetchShip(false);
+    if (tab === "home" && (!homeAt || Date.now() - homeAt > 60 * 1000)) fetchHome(false);
   }, [tab]);
 
   const dateLabel = now.toLocaleDateString("ja-JP", { year: "numeric", month: "long", day: "numeric", weekday: "short" });
@@ -6609,6 +6713,7 @@ export default function App() {
 
   // タブごとのヘッダー見出し・KPIカードを組み立てる
   const tabHeaders = {
+    home: { title: "今日", subtitle: dateLabel },
     orders: { title: "受注・指図書", subtitle: dateLabel },
     yard: { title: "ヤード・現場", subtitle: dateLabel },
     dispatch: { title: "配車・当日出荷", subtitle: dispatchWeekLabel ? dispatchWeekLabel + " の週" : dgLoading ? "週を読み込み中…" : dispatchDateLabel + " 時点" },
@@ -6637,6 +6742,17 @@ export default function App() {
   const yardEmpty20k = yard_emptyCountFor_("20k");
 
   const tabKpis = {
+    home: (() => {
+      const h = live.home || {}, sh = h.ship || {}, al = h.alerts || [];
+      const n = (d, k) => (d && d[k] != null ? Number(d[k]).toLocaleString() : "—");
+      return [
+        { label: "今日の出荷", value: n(sh.today, "本数"), unit: "本", icon: Truck, tone: "ok" },
+        { label: "今日でまだのもの", value: n(sh.today, "まだ"), unit: "本", icon: Package, tone: sh.today && sh.today.まだ ? "warn" : "ok" },
+        { label: "次の出荷日" + (sh.next ? " " + sh.next.label : ""), value: n(sh.next, "本数"), unit: "本", icon: Truck, tone: "neutral" },
+        { label: "気をつけること", value: live.home && !live.home.error ? String(al.length) : "—", unit: "件", icon: Package,
+          tone: al.some((a) => a.level === "red") ? "alert" : al.length ? "warn" : "ok" },
+      ];
+    })(),
     orders: [
       { label: `指図書 保存済(${shippingMonthLabel})`, value: shippingTotal == null ? "—" : String(shippingTotal), unit: "件", icon: FileText, tone: "ok" },
       {
@@ -6839,6 +6955,7 @@ export default function App() {
             })}
           </div>
 
+          {tab === "home" && <HomeTab data={live.home} onGo={(t) => { setTab(t); window.scrollTo(0, 0); }} onRefresh={() => fetchHome(true)} />}
           {tab === "orders" && <OrdersTab orders={shippingOrders} total={shippingTotal} today={shippingToday} planBySize={planBySize} planRecent={planRecent} planOrders={live.orderPlan ? (live.orderPlan.orders || null) : null} monthLabel={shippingMonthLabel} />}
           {tab === "yard" && <YardTab inventory={inventory} invTotal={invTotal} byYear={invByYear} oldest={invOldest} yardLive={yardLive} onRefresh={() => fetchLiveData(true)} bySize={invBySize} />}
           {tab === "actuals" && <ActualsTab invTrend={live.invTrend} monthly={live.monthly} armMonthly={live.armMonthly} prodActual={live.prodActual} onRefresh={() => fetchLiveData(true)} />}
@@ -6868,9 +6985,6 @@ export default function App() {
             moves={live.stockMoves} onMove={moveUi} onCancelMove={cancelMoveUi} moveSaving={moveSaving} moveMsg={moveMsg} />}
         </div>
 
-        <p className="text-center text-[10px] text-slate-400 pt-2">
-          ※ GAS環境で開くと各タブの実データは最新に自動更新されます（5分ごと）。ヘッダー・KPIもタブごとに切り替わります。
-        </p>
       </main>
     </div>
   );

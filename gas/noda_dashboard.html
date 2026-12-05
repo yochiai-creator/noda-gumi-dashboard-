@@ -3415,7 +3415,7 @@ function ArmTab({
   }, /*#__PURE__*/React.createElement(Collapsible, {
     tone: "card",
     title: "\u30A2\u30FC\u30E0\u51FA\u8377\u4E88\u5B9A",
-    note: plan && plan.sourceName ? "出所：" + plan.sourceName : "",
+    note: plan && plan.sourceName ? "元：" + plan.sourceName : "",
     closedNote: plan && plan.total ? "直近1か月 " + plan.total + "台" : ""
   }, /*#__PURE__*/React.createElement(ArmPlan, {
     plan: plan
@@ -3446,7 +3446,7 @@ function DispatchTab({
   }, /*#__PURE__*/React.createElement(Collapsible, {
     tone: "card",
     title: "\u30C8\u30E9\u30C3\u30AF\u904B\u884C\u30B9\u30B1\u30B8\u30E5\u30FC\u30EB",
-    note: grid && grid.source ? "出所：" + grid.source : "",
+    note: grid && grid.source && grid.source !== "スプレッドシート" ? "元：" + grid.source : "",
     closedNote: closedNote
   }, /*#__PURE__*/React.createElement(DispatchGrid, {
     grid: grid,
@@ -3682,6 +3682,198 @@ function BigOrders({
       color: VIZ.ink
     }
   }, Number(o.qty).toLocaleString())))))))));
+}
+
+/* ---------- 今日（12/5 落合さん「もっと分かりやすく簡単で完成度の高いアプリにして」） ----------
+   アプリを開いたら最初に出る画面。今日の出荷と、気をつけること（ほかのタブの数字を集めたもの）を1画面で。
+   どの行もタップすると、くわしいタブへ。番号で調べるもここで使える。 */
+const HOME_LEVEL = {
+  red: ["#fee2e2", "#b91c1c", "!"],
+  amber: ["#fef3c7", "#b45309", "!"],
+  info: ["#ede9fe", "#6d28d9", "i"]
+};
+const HOME_TAB_NAME = {
+  orders: "受注・指図書",
+  ship: "出荷の進捗",
+  yard: "ヤード・現場",
+  yardcap: "野外置場",
+  dispatch: "配車・当日出荷",
+  arm: "アーム出荷予定",
+  actuals: "実績・推移"
+};
+function HomeTab({
+  data,
+  onGo,
+  onRefresh
+}) {
+  const fmt = n => n == null ? "—" : Number(n).toLocaleString();
+  const ship = data && data.ship || {};
+  const row = (key, left, main, sub, go) => /*#__PURE__*/React.createElement("button", {
+    key: key,
+    type: "button",
+    onClick: () => onGo(go),
+    "data-home-go": go,
+    className: "w-full text-left flex items-center gap-3 py-2.5 border-t border-slate-100",
+    style: {
+      background: "none",
+      borderLeft: "none",
+      borderRight: "none",
+      borderBottom: "none",
+      padding: "10px 0"
+    }
+  }, left, /*#__PURE__*/React.createElement("span", {
+    style: {
+      flex: 1,
+      minWidth: 0
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "block text-[14px] font-semibold",
+    style: {
+      color: VIZ.ink
+    }
+  }, main), sub && /*#__PURE__*/React.createElement("span", {
+    className: "block text-[11px] text-slate-500"
+  }, sub)), /*#__PURE__*/React.createElement("span", {
+    className: "text-slate-400 shrink-0",
+    style: {
+      fontSize: 18
+    }
+  }, "\u203A"));
+  const dayBox = (d, title) => /*#__PURE__*/React.createElement("div", {
+    className: "rounded-lg border border-slate-200 p-3",
+    style: {
+      flex: 1,
+      minWidth: 0
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "text-[11px] text-slate-500"
+  }, title, d ? "　" + d.label + "(" + d.weekday + ")" : ""), /*#__PURE__*/React.createElement("div", {
+    className: "flex items-baseline gap-1"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-2xl font-bold tabular-nums",
+    style: {
+      color: VIZ.ink
+    }
+  }, d ? fmt(d.本数) : "—"), /*#__PURE__*/React.createElement("span", {
+    className: "text-[11px] text-slate-400"
+  }, "\u672C")), /*#__PURE__*/React.createElement("div", {
+    className: "text-[11px] tabular-nums",
+    style: {
+      color: d && d.まだ ? "#b45309" : "#15803d"
+    }
+  }, d ? d.まだ ? "まだ " + fmt(d.まだ) + "本" : "準備できています" : "予定なし"));
+  const alerts = data && data.alerts || [];
+  return /*#__PURE__*/React.createElement("div", {
+    className: "space-y-4",
+    "data-home": "1"
+  }, /*#__PURE__*/React.createElement(Card, {
+    className: "p-4"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex items-baseline gap-2"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-sm font-bold",
+    style: {
+      color: NAVY
+    }
+  }, "\u6C17\u3092\u3064\u3051\u308B\u3053\u3068"), data && data.at && /*#__PURE__*/React.createElement("span", {
+    className: "text-[10px] text-slate-400"
+  }, String(data.at).slice(11), " \u6642\u70B9"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: onRefresh,
+    "data-home-reload": "1",
+    className: "text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white",
+    style: {
+      marginLeft: "auto",
+      color: NAVY
+    }
+  }, "\u8AAD\u307F\u76F4\u3059")), !data && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] text-slate-500",
+    style: {
+      marginTop: 8
+    }
+  }, "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026"), data && data.error && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] text-amber-700",
+    style: {
+      marginTop: 8
+    }
+  }, "\u8AAD\u3081\u307E\u305B\u3093\u3067\u3057\u305F\uFF08", data.error, "\uFF09"), data && !data.error && alerts.length === 0 && /*#__PURE__*/React.createElement("div", {
+    className: "flex items-center gap-2",
+    style: {
+      marginTop: 10
+    },
+    "data-home-ok": "1"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "inline-flex items-center justify-center rounded-full text-white font-bold",
+    style: {
+      width: 22,
+      height: 22,
+      background: "#16a34a",
+      fontSize: 13
+    }
+  }, "\u2713"), /*#__PURE__*/React.createElement("span", {
+    className: "text-[14px] font-semibold",
+    style: {
+      color: "#15803d"
+    }
+  }, "\u3044\u307E\u6C17\u3092\u3064\u3051\u308B\u3053\u3068\u306F\u3042\u308A\u307E\u305B\u3093")), alerts.length > 0 && /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 6
+    }
+  }, alerts.map(a => {
+    const t = HOME_LEVEL[a.level] || HOME_LEVEL.info;
+    return row(a.key, /*#__PURE__*/React.createElement("span", {
+      className: "inline-flex items-center justify-center rounded-full font-bold shrink-0",
+      style: {
+        width: 24,
+        height: 24,
+        background: t[0],
+        color: t[1],
+        fontSize: 13
+      }
+    }, t[2]), a.text, HOME_TAB_NAME[a.go] ? HOME_TAB_NAME[a.go] + "で見る" : "", a.go);
+  })), data && (data.notes || []).map((n, i) => /*#__PURE__*/React.createElement("p", {
+    key: i,
+    className: "text-[10px] text-slate-400"
+  }, n))), /*#__PURE__*/React.createElement(Card, {
+    className: "p-4"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => onGo("ship"),
+    className: "w-full text-left flex items-baseline",
+    style: {
+      background: "none",
+      border: "none",
+      padding: 0
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-sm font-bold",
+    style: {
+      color: NAVY
+    }
+  }, "\u51FA\u8377"), /*#__PURE__*/React.createElement("span", {
+    className: "text-[11px] ml-auto",
+    style: {
+      color: NAVY
+    }
+  }, "\u51FA\u8377\u306E\u9032\u6357 \u203A")), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-2",
+    style: {
+      marginTop: 8
+    },
+    "data-home-ship": "1"
+  }, dayBox(ship.today, "今日"), dayBox(ship.next, "次の出荷日")), data && data.arm && row("arm", /*#__PURE__*/React.createElement("span", {
+    className: "text-[11px] font-bold shrink-0 rounded-md px-1.5 py-0.5",
+    style: {
+      background: "#e0f2fe",
+      color: "#0369a1"
+    }
+  }, "\u30A2\u30FC\u30E0"), "次の出荷 " + data.arm.label + "(" + data.arm.weekday + ") " + data.arm.台数 + "台", "", "arm"), data && data.lots && row("lots", /*#__PURE__*/React.createElement("span", {
+    className: "text-[11px] font-bold shrink-0 rounded-md px-1.5 py-0.5",
+    style: {
+      background: "#f1f5f9",
+      color: "#475569"
+    }
+  }, "\u751F\u7523"), "未受検 " + fmt(data.lots.未受検本数) + "本・受検済 " + fmt(data.lots.受検済本数) + "本", "まだ入庫していない生産ロット", "yardcap")), /*#__PURE__*/React.createElement(TraceBox, null));
 }
 
 /* ---------- 受注：注文の変化・希望日を過ぎた注文（12/5 落合さん） ----------
@@ -3922,7 +4114,7 @@ function OrdersTab({
     list: planOrders
   }))), /*#__PURE__*/React.createElement(Collapsible, {
     title: "\u53D7\u6CE8\u51FA\u8377\u8A08\u753B\u8868 \u6982\u8981",
-    note: "\u5171\u6709\u30C9\u30E9\u30A4\u30D6\u30FB\u65E5\u6B21\u81EA\u52D5\u53D6\u5F97",
+    note: "\u57FA\u5E79\u306E\u53D7\u6CE8\u51FA\u8377\u8A08\u753B\u8868\uFF08\u6BCE\u65E5\uFF09",
     closedNote: "受注 " + fmt(planLpTotal) + " 本"
   }, /*#__PURE__*/React.createElement(Card, {
     className: "p-4 mb-3",
@@ -3973,7 +4165,7 @@ function OrdersTab({
     className: "text-sm font-bold tabular-nums text-slate-700 shrink-0"
   }, o.qty)))))), /*#__PURE__*/React.createElement(Collapsible, {
     title: "\u51FA\u8377\u4F5C\u696D\u6307\u56F3\u66F8 \u6700\u65B0",
-    note: `${monthLabel}分フォルダ・GAS実データ`,
+    note: `${monthLabel}の指図書`,
     closedNote: orders.length + " 件"
   }, /*#__PURE__*/React.createElement(Card, {
     className: "overflow-hidden"
@@ -6921,7 +7113,7 @@ function YardTab({
     className: "grid grid-cols-1 sm:grid-cols-2 gap-6"
   }, /*#__PURE__*/React.createElement(Collapsible, {
     title: "\u88FD\u9020\u5E74\u306E\u5185\u8A33",
-    note: "\u5168\u5728\u5EAB \u5B9F\u30C7\u30FC\u30BF",
+    note: "\u5168\u5728\u5EAB",
     closedNote: byYear.length + " 年分"
   }, /*#__PURE__*/React.createElement(Card, {
     className: "p-4 space-y-3"
@@ -6943,9 +7135,7 @@ function YardTab({
     }
   })))), oldest && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-slate-400 pt-1"
-  }, "\u6700\u53E4\u306E\u523B\u5370\u6708\uFF1A", oldest, "\uFF08\u53E4\u3044\u30ED\u30C3\u30C8\u306E\u6EDE\u7559\u30C1\u30A7\u30C3\u30AF\u7528\uFF09")))), /*#__PURE__*/React.createElement("p", {
-    className: "text-[11px] text-slate-400"
-  }, "\u203B GAS\u74B0\u5883\u3067\u958B\u304F\u3068\u5728\u5EAB\u7167\u4F1A\u306E\u6700\u65B0\u30C7\u30FC\u30BF\u306B\u81EA\u52D5\u66F4\u65B0\u3055\u308C\u307E\u3059\uFF085\u5206\u3054\u3068\uFF09\u3002"));
+  }, "\u6700\u53E4\u306E\u523B\u5370\u6708\uFF1A", oldest, "\uFF08\u53E4\u3044\u30ED\u30C3\u30C8\u306E\u6EDE\u7559\u30C1\u30A7\u30C3\u30AF\u7528\uFF09")))));
 }
 
 /* ---------- ルート ---------- */
@@ -8875,7 +9065,7 @@ function ActualsTab({
     className: "text-xs text-slate-500 py-2"
   }, "\u63A8\u79FB\u30B0\u30E9\u30D5\u306F2\u65E5\u5206\u4EE5\u4E0A\u8CAF\u307E\u308B\u3068\u51FA\u307E\u3059\u3002"))), /*#__PURE__*/React.createElement(Card, {
     title: "\u30A2\u30FC\u30E0 \u6708\u5225\u51FA\u8377",
-    note: armMonthly && armMonthly.sourceName ? "出所：" + armMonthly.sourceName : "月ごと（台）",
+    note: armMonthly && armMonthly.sourceName ? "元：" + armMonthly.sourceName : "月ごと（台）",
     closedNote: armMonthly && armMonthly.total ? "合計 " + armMonthly.total + "台" : ""
   }, !armMonthly ? /*#__PURE__*/React.createElement("div", {
     className: "text-xs text-slate-400 py-4 text-center"
@@ -10836,7 +11026,7 @@ function YardCapacityTab({
     closedNote: days.length > 0 ? days.length + "日ぶん" : ""
   }, days.length === 0 ? /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-slate-500 py-2"
-  }, "\u307E\u3060\u63A8\u79FB\u304C\u8CAF\u307E\u3063\u3066\u3044\u307E\u305B\u3093\u3002\u591C\u306E\u53D6\u8FBC\u30671\u65E51\u884C\u305A\u3064\u6E9C\u307E\u308A\u307E\u3059 \uFF08\u3059\u3050\u59CB\u3081\u305F\u3044\u3068\u304D\u306F \u91CE\u5916\u7F6E\u5834\u306E\u4ECA\u65E5\u3076\u3093\u3092\u8A18\u9332\u3059\u308B \u3092\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\uFF09\u3002") : days.length === 1 ? /*#__PURE__*/React.createElement("p", {
+  }, "\u307E\u3060\u63A8\u79FB\u304C\u8CAF\u307E\u3063\u3066\u3044\u307E\u305B\u3093\u3002\u6BCE\u66691\u65E5\u3076\u3093\u305A\u3064\u8CAF\u307E\u308A\u307E\u3059\u3002") : days.length === 1 ? /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-slate-500 py-2"
   }, days[0].日付, " \u306E1\u65E5\u3076\u3093\u3060\u3051\u3067\u3059\uFF08\u5408\u8A08 ", vizComma(days[0].合計), " \u672C\uFF09\u3002 2\u65E5\u76EE\u304B\u3089\u30B0\u30E9\u30D5\u306B\u306A\u308A\u307E\u3059\u3002") : /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(InventoryTrendMini, {
     label: "\u5408\u8A08",
@@ -11401,7 +11591,14 @@ function snapSave_(live, yardLive) {
   } catch (e) {/* 保存できなくても困らない */}
 }
 function App() {
-  const [tab, setTab] = useState("orders");
+  // ★ 12/5 開いたら「今日」から。アドレスの末尾に「#orders」などを付けると、そのタブから開く
+  const [tab, setTab] = useState(() => {
+    try {
+      const h = String(window.location.hash || "").replace(/^#/, "");
+      if (["home", "orders", "ship", "yard", "yardcap", "dispatch", "arm", "actuals"].indexOf(h) >= 0) return h;
+    } catch (e) {/* 読めなくても「今日」から */}
+    return "home";
+  });
   const [now, setNow] = useState(new Date());
   const LIVE_EMPTY = {
     inventory: null,
@@ -11473,6 +11670,9 @@ function App() {
     });
   };
   const tabs = [{
+    id: "home",
+    label: "今日"
+  }, {
     id: "orders",
     label: "受注・指図書"
   }, {
@@ -11694,6 +11894,8 @@ function App() {
       setInitialLoadDone(true);
       return;
     }
+    // 「今日」も一緒に取り直す（5分ごとの自動更新・更新ボタン）。サーバで5分キャッシュしているので軽い
+    fetchHome(force === true);
     setLive(prev => ({
       ...prev,
       loading: true,
@@ -11806,6 +12008,23 @@ function App() {
   const chooseWorker = v => {
     setWorker(v);
     workerSave_(v);
+  };
+  /* 「今日」の画面。サーバで集めたもの（getHomeSummary）。関数が無いサーバでは呼ばない（最初のタブなので落とさない） */
+  const [homeAt, setHomeAt] = useState(0);
+  const fetchHome = force => {
+    if (!isGasEnv) return;
+    setHomeAt(Date.now());
+    const run = google.script.run.withSuccessHandler(d => setLive(prev => ({
+      ...prev,
+      home: d
+    }))).withFailureHandler(err => setLive(prev => ({
+      ...prev,
+      home: {
+        error: String(err && err.message || err),
+        alerts: []
+      }
+    })));
+    if (run && typeof run.getHomeSummary === "function") run.getHomeSummary(force === true);
   };
   const fetchShip = force => {
     if (!isGasEnv) return;
@@ -12160,6 +12379,7 @@ function App() {
     if (tab === "yardcap" && (!yardTabAt || Date.now() - yardTabAt > 60 * 1000)) fetchYardTab();
     // 出荷の進捗はほかの端末でも押されるので、開くたびに30秒以上たっていれば取り直す
     if (tab === "ship" && (!shipAt || Date.now() - shipAt > 30 * 1000)) fetchShip(false);
+    if (tab === "home" && (!homeAt || Date.now() - homeAt > 60 * 1000)) fetchHome(false);
   }, [tab]);
   const dateLabel = now.toLocaleDateString("ja-JP", {
     year: "numeric",
@@ -12345,6 +12565,10 @@ function App() {
 
   // タブごとのヘッダー見出し・KPIカードを組み立てる
   const tabHeaders = {
+    home: {
+      title: "今日",
+      subtitle: dateLabel
+    },
     orders: {
       title: "受注・指図書",
       subtitle: dateLabel
@@ -12392,6 +12616,37 @@ function App() {
   const yardEmpty50k = yard_emptyCountFor_("50k");
   const yardEmpty20k = yard_emptyCountFor_("20k");
   const tabKpis = {
+    home: (() => {
+      const h = live.home || {},
+        sh = h.ship || {},
+        al = h.alerts || [];
+      const n = (d, k) => d && d[k] != null ? Number(d[k]).toLocaleString() : "—";
+      return [{
+        label: "今日の出荷",
+        value: n(sh.today, "本数"),
+        unit: "本",
+        icon: Truck,
+        tone: "ok"
+      }, {
+        label: "今日でまだのもの",
+        value: n(sh.today, "まだ"),
+        unit: "本",
+        icon: Package,
+        tone: sh.today && sh.today.まだ ? "warn" : "ok"
+      }, {
+        label: "次の出荷日" + (sh.next ? " " + sh.next.label : ""),
+        value: n(sh.next, "本数"),
+        unit: "本",
+        icon: Truck,
+        tone: "neutral"
+      }, {
+        label: "気をつけること",
+        value: live.home && !live.home.error ? String(al.length) : "—",
+        unit: "件",
+        icon: Package,
+        tone: al.some(a => a.level === "red") ? "alert" : al.length ? "warn" : "ok"
+      }];
+    })(),
     orders: [{
       label: `指図書 保存済(${shippingMonthLabel})`,
       value: shippingTotal == null ? "—" : String(shippingTotal),
@@ -12729,7 +12984,14 @@ function App() {
         background: NAVY
       } : undefined
     }, tb.label);
-  })), tab === "orders" && /*#__PURE__*/React.createElement(OrdersTab, {
+  })), tab === "home" && /*#__PURE__*/React.createElement(HomeTab, {
+    data: live.home,
+    onGo: t => {
+      setTab(t);
+      window.scrollTo(0, 0);
+    },
+    onRefresh: () => fetchHome(true)
+  }), tab === "orders" && /*#__PURE__*/React.createElement(OrdersTab, {
     orders: shippingOrders,
     total: shippingTotal,
     today: shippingToday,
@@ -12818,9 +13080,7 @@ function App() {
     onCancelMove: cancelMoveUi,
     moveSaving: moveSaving,
     moveMsg: moveMsg
-  })), /*#__PURE__*/React.createElement("p", {
-    className: "text-center text-[10px] text-slate-400 pt-2"
-  }, "\u203B GAS\u74B0\u5883\u3067\u958B\u304F\u3068\u5404\u30BF\u30D6\u306E\u5B9F\u30C7\u30FC\u30BF\u306F\u6700\u65B0\u306B\u81EA\u52D5\u66F4\u65B0\u3055\u308C\u307E\u3059\uFF085\u5206\u3054\u3068\uFF09\u3002\u30D8\u30C3\u30C0\u30FC\u30FBKPI\u3082\u30BF\u30D6\u3054\u3068\u306B\u5207\u308A\u66FF\u308F\u308A\u307E\u3059\u3002")));
+  }))));
 }
 ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(ErrorBoundary, null, React.createElement(App)));
 </script>
