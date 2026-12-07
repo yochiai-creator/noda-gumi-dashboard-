@@ -22,7 +22,23 @@
  * 読むだけ。30分キャッシュ（stockForecast）。名前の衝突に注意：内部関数はすべて sfc_ 接頭辞。
  */
 
-var SFC_CONFIG = { DAYS: 30, SIZES: ['50kg', '20kg'] };
+var SFC_CONFIG = {
+  DAYS: 30, SIZES: ['50kg', '20kg'],
+  /* ★ 12/8 落合さん「出荷数配車が書けてない週は予算の日割り入れて在庫シュミレーションの理論値出したい」
+       出荷の予算（月の本数）。元：下期予算（2026/08/12、【生産】の共有ドライブ「下期予算2026/08/12 21:42:25.pdf」）。
+       50kg ＝ 50kg ＋ 50kg-S、20kg ＝ 20kg ＋ 20kg三部（受検予定表と同じ分け方） */
+  BUDGET_SRC: '下期予算（8/12）',
+  BUDGET: {
+    '2026-10': { '50kg': 14322 + 23, '20kg': 11052 + 625 },
+    '2026-11': { '50kg': 20058 + 50, '20kg': 12789 + 730 },
+    '2026-12': { '50kg': 18961 + 70, '20kg': 14737 + 720 },
+    '2027-01': { '50kg': 13866 + 57, '20kg': 8972 + 435 },
+    '2027-02': { '50kg': 11801 + 19, '20kg': 9070 + 190 },
+    '2027-03': { '50kg': 14155 + 27, '20kg': 9414 + 140 }
+  },
+  // 日割りする出荷日：月〜金。年末年始と祝日は出さない
+  NO_SHIP: ['2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-04', '2027-01-11', '2027-02-11', '2027-02-23', '2027-03-22']
+};
 
 function sfc_day_(s) { var p = String(s).split('-').map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2])); }
 function sfc_key_(d) { return d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2); }
@@ -90,6 +106,51 @@ function sfc_dispatch_(values, blocks, from, to) {
       out[d.date] = { '20kg': dgrid_qty_(row[d.q20col]) || 0, '50kg': dgrid_qty_(row[d.q50col]) || 0 };
     });
   });
+  return out;
+}
+
+/* 予算の日割りの出荷日か（月〜金で、年末年始・祝日でない） */
+function sfc_budgetShipDay_(dt) {
+  var w = sfc_day_(dt).getUTCDay();
+  return w >= 1 && w <= 5 && SFC_CONFIG.NO_SHIP.indexOf(dt) < 0;
+}
+
+/* ★ 配車表が書けていない週（月〜日の出荷が 50kg・20kg とも 0 か無い）は、予算の日割りを出荷に入れる（純関数）。
+     日割り ＝ その月の予算 ÷ その月の出荷日の数（四捨五入）。入れた日には 予算: true。予算の無い月は入れない。
+     ship を書き換えずに新しいものを返す */
+function sfc_fillBudget_(ship, today, until, budget) {
+  var out = {};
+  Object.keys(ship || {}).forEach(function (k) { out[k] = ship[k]; });
+  var perDay = {};
+  var dayOf = function (ym, s) {
+    var key = ym + s;
+    if (perDay[key] === undefined) {
+      var b = budget && budget[ym], days = 0;
+      if (b && b[s] != null) {
+        var last = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate();
+        for (var i = 1; i <= last; i++) if (sfc_budgetShipDay_(ym + '-' + ('0' + i).slice(-2))) days++;
+      }
+      perDay[key] = days ? Math.round(b[s] / days) : null;
+    }
+    return perDay[key];
+  };
+  // 今日の週の月曜から
+  var w = sfc_day_(today).getUTCDay(), mon = sfc_add_(today, -((w + 6) % 7));
+  for (; mon <= until; mon = sfc_add_(mon, 7)) {
+    var written = false;
+    for (var i = 0; i < 7; i++) {
+      var x = ship && ship[sfc_add_(mon, i)];
+      if (x && ((x['50kg'] || 0) + (x['20kg'] || 0)) > 0) written = true;
+    }
+    if (written) continue;
+    for (var j = 0; j < 7; j++) {
+      var dt = sfc_add_(mon, j);
+      if (dt < today || dt > until || !sfc_budgetShipDay_(dt)) continue;
+      var ym = dt.slice(0, 7), d50 = dayOf(ym, '50kg'), d20 = dayOf(ym, '20kg');
+      if (d50 == null && d20 == null) continue;
+      out[dt] = { '50kg': d50 || 0, '20kg': d20 || 0, 予算: true };
+    }
+  }
   return out;
 }
 
@@ -190,7 +251,7 @@ function sfc_table_(today, until, stock, ship, plans, insp, unins, alloc) {
       var made = sfc_add_(dt, -2), iq = dayI(dt);
       var come = useInsp && iq != null ? iq : (made >= today ? (dayP(made) || 0) : (!useInsp && made === yest) ? pend : 0);
       inv += come - (sh || 0);
-      return { 日付: dt, 生産: p, 出荷: sh, 在庫: inv, 出せる在庫: inv, 出せるようになる: come, 受検: iq };
+      return { 日付: dt, 生産: p, 出荷: sh, 予算: !!(ship[dt] && ship[dt].予算), 在庫: inv, 出せる在庫: inv, 出せるようになる: come, 受検: iq };
     });
     /* ★ 12/8 落合さん「出荷可能本数がおかしい」→「その日の出せる在庫を見たい」：
          出荷可能＝その日の出せる在庫（受検が済んだ在庫から、その日までの出荷を引いたもの）。先の出荷は引かない。
@@ -207,7 +268,7 @@ function sfc_table_(today, until, stock, ship, plans, insp, unins, alloc) {
     var short = rows.filter(function (r) { return r.在庫 < 0; })[0] || null;
     var sum = function (k) { return rows.reduce(function (a, r) { return a + (r[k] || 0); }, 0); };
     return { size: s, 実在庫: start, 受検待ち: pend, 引当済: rows[0].引当済, 受検予定表: useInsp, 今日の出荷可能: rows[0].出荷可能, 最少の日: low.日付, 最少の在庫: low.在庫,
-             足りなくなる日: short ? short.日付 : '', 生産計: sum('生産'), 出荷計: sum('出荷'),
+             足りなくなる日: short ? short.日付 : '', 生産計: sum('生産'), 出荷計: sum('出荷'), 予算の出荷計: rows.reduce(function (x, r) { return r.予算 ? x + (r.出荷 || 0) : x; }, 0),
              終わりの日: rows[rows.length - 1].日付, 終わりの在庫: rows[rows.length - 1].在庫,
              計画なし: rows.some(function (r) { return r.生産 == null; }), rows: rows };
   });
@@ -257,7 +318,7 @@ function sfc_diag_(name, text) {
 
 /* 画面から */
 function getStockForecast(force) {
-  return nc_cached_('stockForecast9', force, 1800, function () {
+  return nc_cached_('stockForecast10', force, 1800, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, until: '', at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 csv: '', csvDay: '', plans: [], sizes: [], notes: [] };
@@ -276,8 +337,12 @@ function getStockForecast(force) {
       var values = src.sheet.getDataRange().getValues();
       var ship = sfc_dispatch_(values, dgrid_findBlocks_(values), today, sfc_add_(today, SFC_CONFIG.DAYS - 1));
       var shipDays = Object.keys(ship).sort();
-      out.until = shipDays.length ? shipDays[shipDays.length - 1] : sfc_add_(today, 13);
       if (!shipDays.length) out.notes.push('配車表に今日から先の日がありません');
+      // ★ 12/8 配車表が書けていない週は予算の日割り（理論値）。表は30日先まで
+      out.until = sfc_add_(today, SFC_CONFIG.DAYS - 1);
+      ship = sfc_fillBudget_(ship, today, out.until, SFC_CONFIG.BUDGET);
+      out.予算の元 = SFC_CONFIG.BUDGET_SRC;
+      out.配車表まで = shipDays.filter(function (d) { return ship[d] && !ship[d].予算 && ((ship[d]['50kg'] || 0) + (ship[d]['20kg'] || 0)) > 0; }).pop() || '';
       // 生産：容器班別日程計画（今日の月と、表の最後の日の月）
       var plans = {};
       // 昨日の月も（昨日つくった分は明日から出せる。月初めの日は前の月のPDF）
