@@ -114,7 +114,7 @@ console.log('■ 受検予定表（12月 Rev1 と同じ並び）');
   const big = sb.sfc_table_('2026-12-07', '2026-12-20', { '50kg': { 実在庫: 5000 }, '20kg': { 実在庫: 2000 } },
     { '2026-12-07': { '50kg': 300, '20kg': 100 }, '2026-12-08': { '50kg': 900, '20kg': 0 }, '2026-12-15': { '50kg': 2500, '20kg': 400 } }, { '2026-12': pd });
   const reply = JSON.parse(JSON.stringify({ error: null, today: '2026-12-07', until: '2026-12-20', at: '', csv: '容器在庫照会(26.12.7E)分.csv', csvDay: '2026-12-07',
-    plans: [{ 月: '2026-12', ファイル: '２６年１２月容器班別日程計画 Rev1.pdf', 読めた: ['50kg', '20kg'] }], sizes: big, notes: [] }));
+    plans: [{ 月: '2026-12', ファイル: '２６年１２月容器班別日程計画 Rev1.pdf', 読めた: ['50kg', '20kg'], 月計: { '50kg': 19600, '20kg': 10600 } }], sizes: big, notes: [] }));
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
@@ -138,6 +138,7 @@ console.log('■ 受検予定表（12月 Rev1 と同じ並び）');
   const b50 = big.find((x) => x.size === '50kg');
   chk('★今日出せる本数・いちばん少ない日・最後の日の在庫', new RegExp('今日 出せる本数\\s+' + Math.max(0, b50.今日の出荷可能).toLocaleString() + '本').test(t) && /いちばん少ない日/.test(t) && new RegExp('12/20\\(日\\)の在庫\\s+' + b50.終わりの在庫.toLocaleString() + '本').test(t), t.slice(0, 400));
   const tb = await page.evaluate(() => document.querySelector('[data-forecast-table]').innerText);
+  chk('★月の生産（日程計画）も出す（50キロ生産2万）', /12月の生産 19,600本（日程計画・50kg）/.test(t) && /今日から 生産/.test(t), t.slice(0, 500));
   chk('★日ごとの表がはじめから出る（生産＋・出荷−・在庫・出荷可能）', /12\/7\(月\)\s+—\s+−300\s+4,700/.test(tb) && /12\/8\(火\)\s+\+1,700\s+−900\s+3,800/.test(tb) && /12\/12\(土\)\s+—\s+—/.test(tb), tb.slice(0, 300));
   chk('グラフははじめはたたむ', await page.locator('[data-forecast-chart]').count() === 0);
   await page.$eval('[data-forecast-chart-toggle]', (e) => e.click()); await page.waitForTimeout(100);

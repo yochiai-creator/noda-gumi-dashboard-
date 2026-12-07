@@ -1434,8 +1434,13 @@ function StockForecast() {
               <div className="flex gap-2">
                 {stat("今日 出せる本数", fmt(Math.max(0, S.今日の出荷可能)) + "本", "置場 " + fmt(S.実在庫) + (S.受検待ち ? "・" + (S.受検予定表 ? "未受検 " : "受検待ち ") + fmt(S.受検待ち) : "") + (S.引当済 ? "・引当済 " + fmt(S.引当済) : ""), S.今日の出荷可能 > 0 ? "#15803d" : "#b91c1c")}
                 {stat("いちばん少ない日", fmt(S.最少の在庫) + "本", md(S.最少の日), S.最少の在庫 < 0 ? "#b91c1c" : null)}
-                {stat(md(S.終わりの日) + "の在庫", fmt(S.終わりの在庫) + "本", "生産 " + fmt(S.生産計) + "・出荷 " + fmt(S.出荷計))}
+                {stat(md(S.終わりの日) + "の在庫", fmt(S.終わりの在庫) + "本", "今日から 生産 " + fmt(S.生産計) + "・出荷 " + fmt(S.出荷計))}
               </div>
+              {(data.plans || []).some((p) => p.月計 && p.月計[S.size] != null) && (
+                <p className="text-[11px] text-slate-600" data-forecast-month="1">
+                  {(data.plans || []).filter((p) => p.月計 && p.月計[S.size] != null).map((p) => Number(p.月.slice(5, 7)) + "月の生産 " + fmt(p.月計[S.size]) + "本").join("・")}（日程計画・{S.size}）
+                </p>
+              )}
               {S.足りなくなる日 && (
                 <p className="text-[12px] font-semibold" style={{ color: "#b91c1c" }} data-forecast-short="1">
                   {md(S.足りなくなる日)} に在庫がマイナスになります（配車表の出荷に、在庫と生産が追いつかない）

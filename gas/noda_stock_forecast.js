@@ -250,7 +250,7 @@ function sfc_diag_(name, text) {
 
 /* 画面から */
 function getStockForecast(force) {
-  return nc_cached_('stockForecast7', force, 1800, function () {
+  return nc_cached_('stockForecast8', force, 1800, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, until: '', at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 csv: '', csvDay: '', plans: [], sizes: [], notes: [] };
@@ -283,7 +283,9 @@ function getStockForecast(force) {
         plans[ym] = sfc_planDays_(ptext, new Date(y, mo, 0).getDate());
         if (!plans[ym]['50kg'] || !plans[ym]['20kg']) sfc_diag_(pf.name, ptext);
         out.plans.push({ 月: ym, ファイル: pf.name,
-                         読めた: SFC_CONFIG.SIZES.filter(function (s) { return plans[ym][s]; }) });
+                         読めた: SFC_CONFIG.SIZES.filter(function (s) { return plans[ym][s]; }),
+                         // ★ 12/8 落合さん「50キロ生産2万だよ」：表の「生産」は今日から先だけなので、月の計も出す（日別の合計）
+                         月計: SFC_CONFIG.SIZES.reduce(function (o, s) { var ps = plans[ym][s]; o[s] = ps ? ps.日別.reduce(function (x, y) { return x + (y || 0); }, 0) : null; return o; }, {}) });
         SFC_CONFIG.SIZES.forEach(function (s) { if (!plans[ym][s]) out.notes.push(pf.name + ' の ' + s + ' の日別が読めませんでした'); });
       });
       // 受検予定表（今日の月と、表の最後の日の月）と、生産ロットの未受検の本数
