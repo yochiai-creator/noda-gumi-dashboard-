@@ -2781,6 +2781,379 @@ function TraceBox() {
   }, n)))));
 }
 
+/* ---------- 在庫の見通し（12/7 落合さん「出荷予定と生産予定を見て在庫推移と出荷可能本数がわかる様にしたい」） ----------
+   サイズごとに今日から30日。線2本（同じ「本」なので縦軸は1本）：在庫の見通し・出荷可能本数。タップでその日の数。開いたら読む。 */
+function ForecastChart({
+  rows
+}) {
+  const [pick, setPick] = useState(null);
+  const W = 340,
+    H = 150,
+    padL = 40,
+    padR = 44,
+    padT = 10,
+    padB = 18;
+  const plotW = W - padL - padR,
+    plotH = H - padT - padB;
+  const vals = rows.reduce((a, r) => a.concat([r.在庫, r.出荷可能]), []);
+  const lo = Math.min(0, Math.min.apply(null, vals)),
+    hi = Math.max(1, Math.max.apply(null, vals));
+  const nt = vizNiceTicks(hi - lo, 4);
+  const yMin = lo < 0 ? -Math.ceil(-lo / (nt.ticks[1] || 1)) * (nt.ticks[1] || 1) : 0;
+  const yMax = yMin + nt.max;
+  const ticks = nt.ticks.map(t => t + yMin);
+  const xAt = i => padL + (rows.length <= 1 ? plotW / 2 : plotW * i / (rows.length - 1));
+  const yAt = v => padT + plotH - plotH * (v - yMin) / (yMax - yMin);
+  const last = rows.length - 1,
+    sel = pick != null ? rows[pick] : null;
+  const line = k => rows.map((r, i) => xAt(i) + "," + yAt(r[k])).join(" ");
+  const bounds = vizMonthBounds(rows, "日付");
+  return /*#__PURE__*/React.createElement("div", {
+    "data-forecast-chart": "1"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex items-center gap-3 flex-wrap",
+    style: {
+      fontSize: 11,
+      color: VIZ.ink2
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "flex items-center gap-1"
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      width: 14,
+      height: 2,
+      background: VIZ.s1,
+      display: "inline-block"
+    }
+  }), "\u5728\u5EAB\u306E\u898B\u901A\u3057"), /*#__PURE__*/React.createElement("span", {
+    className: "flex items-center gap-1"
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      width: 14,
+      height: 2,
+      background: VIZ.s2,
+      display: "inline-block"
+    }
+  }), "\u51FA\u8377\u53EF\u80FD\u672C\u6570"), /*#__PURE__*/React.createElement("span", {
+    style: {
+      marginLeft: "auto",
+      color: VIZ.muted,
+      fontSize: 10
+    },
+    "data-forecast-pick": "1"
+  }, sel ? vizShortDate(sel.日付) + "：在庫 " + vizComma(sel.在庫) + "・出荷可能 " + vizComma(sel.出荷可能) : "タップでその日の数")), /*#__PURE__*/React.createElement("svg", {
+    viewBox: "0 0 " + W + " " + H,
+    style: {
+      width: "100%",
+      height: "auto",
+      display: "block"
+    }
+  }, ticks.map((v, i) => /*#__PURE__*/React.createElement("g", {
+    key: "t" + i
+  }, /*#__PURE__*/React.createElement("line", {
+    x1: padL,
+    y1: yAt(v),
+    x2: padL + plotW,
+    y2: yAt(v),
+    stroke: v === 0 ? VIZ.ink2 : VIZ.grid,
+    strokeWidth: "1"
+  }), /*#__PURE__*/React.createElement("text", {
+    x: padL - 6,
+    y: yAt(v) + 3,
+    textAnchor: "end",
+    fontSize: "7.5",
+    fill: VIZ.muted,
+    style: {
+      fontVariantNumeric: "tabular-nums"
+    }
+  }, vizComma(v)))), bounds.map(b => /*#__PURE__*/React.createElement("line", {
+    key: "mb" + b.i,
+    x1: xAt(b.i - 0.5),
+    y1: padT,
+    x2: xAt(b.i - 0.5),
+    y2: padT + plotH,
+    stroke: VIZ.divider,
+    strokeWidth: "1"
+  })), sel && /*#__PURE__*/React.createElement("line", {
+    x1: xAt(pick),
+    y1: padT,
+    x2: xAt(pick),
+    y2: padT + plotH,
+    stroke: VIZ.muted,
+    strokeWidth: "1"
+  }), /*#__PURE__*/React.createElement("polyline", {
+    points: line("在庫"),
+    fill: "none",
+    stroke: VIZ.s1,
+    strokeWidth: "2",
+    strokeLinejoin: "round",
+    strokeLinecap: "round"
+  }), /*#__PURE__*/React.createElement("polyline", {
+    points: line("出荷可能"),
+    fill: "none",
+    stroke: VIZ.s2,
+    strokeWidth: "2",
+    strokeLinejoin: "round",
+    strokeLinecap: "round"
+  }), [["在庫", VIZ.s1], ["出荷可能", VIZ.s2]].map(([k, c]) => /*#__PURE__*/React.createElement("g", {
+    key: k
+  }, /*#__PURE__*/React.createElement("circle", {
+    cx: xAt(last),
+    cy: yAt(rows[last][k]),
+    r: "4",
+    fill: c,
+    stroke: VIZ.surface,
+    strokeWidth: "2"
+  }), sel && /*#__PURE__*/React.createElement("circle", {
+    cx: xAt(pick),
+    cy: yAt(sel[k]),
+    r: "3.5",
+    fill: c,
+    stroke: VIZ.surface,
+    strokeWidth: "2"
+  }))), (() => {
+    const a = yAt(rows[last].在庫),
+      b = yAt(rows[last].出荷可能),
+      far = Math.abs(a - b) >= 10;
+    return [["在庫", a, VIZ.ink2], ["出荷可能", far ? b : a + 10, VIZ.ink2]].map(([k, y, c]) => /*#__PURE__*/React.createElement("text", {
+      key: "l" + k,
+      x: xAt(last) + 7,
+      y: y + 3,
+      fontSize: "9",
+      fill: c,
+      style: {
+        fontVariantNumeric: "tabular-nums"
+      }
+    }, vizComma(rows[last][k])));
+  })(), vizXAxisItems(rows, bounds, "日付", xAt, padL, plotW, 7.5).map((it, k) => /*#__PURE__*/React.createElement("text", {
+    key: "x" + k,
+    x: it.x,
+    y: H - 4,
+    textAnchor: it.anchor,
+    fontSize: "7.5",
+    fontWeight: it.month ? "700" : "400",
+    fill: it.month ? VIZ.ink2 : VIZ.muted
+  }, it.text)), rows.map((r, i) => {
+    const half = rows.length <= 1 ? plotW / 2 : plotW / (rows.length - 1) / 2;
+    return /*#__PURE__*/React.createElement("rect", {
+      key: "h" + i,
+      x: xAt(i) - half,
+      y: 0,
+      width: half * 2,
+      height: H,
+      fill: "transparent",
+      onClick: () => setPick(pick === i ? null : i),
+      style: {
+        cursor: "pointer"
+      },
+      "data-forecast-hit": i
+    });
+  })));
+}
+const WD_JA = ["日", "月", "火", "水", "木", "金", "土"];
+function StockForecast() {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [size, setSize] = useState("50kg");
+  const [table, setTable] = useState(false);
+  const load = force => {
+    if (typeof google === "undefined" || !google.script || !google.script.run) {
+      setErr("サーバにつながっていません");
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    google.script.run.withSuccessHandler(r => {
+      setBusy(false);
+      setData(r);
+    }).withFailureHandler(e => {
+      setBusy(false);
+      setErr("読めませんでした：" + String(e && e.message || e));
+    }).getStockForecast(!!force);
+  };
+  useEffect(() => {
+    if (open && !data && !busy) load(false);
+  }, [open]);
+  const fmt = n => n == null ? "—" : Number(n).toLocaleString();
+  const md = d => {
+    const x = String(d || "");
+    if (!x) return "—";
+    const w = new Date(Date.UTC(+x.slice(0, 4), +x.slice(5, 7) - 1, +x.slice(8, 10))).getUTCDay();
+    return Number(x.slice(5, 7)) + "/" + Number(x.slice(8, 10)) + "(" + WD_JA[w] + ")";
+  };
+  const sizes = data && data.sizes || [];
+  const S = sizes.find(x => x.size === size) || sizes[0];
+  const stat = (label, value, sub, color) => /*#__PURE__*/React.createElement("div", {
+    className: "rounded-md border border-slate-200 p-2",
+    style: {
+      flex: 1,
+      minWidth: 0
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "text-[10px] text-slate-500 truncate"
+  }, label), /*#__PURE__*/React.createElement("div", {
+    className: "text-[17px] font-bold tabular-nums",
+    style: {
+      color: color || VIZ.ink
+    }
+  }, value), sub && /*#__PURE__*/React.createElement("div", {
+    className: "text-[10px] text-slate-500 truncate"
+  }, sub));
+  return /*#__PURE__*/React.createElement("div", {
+    "data-stock-forecast": "1"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => setOpen(!open),
+    className: "w-full text-left flex items-baseline gap-2",
+    style: {
+      background: "none",
+      border: "none",
+      padding: 0
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-sm font-bold shrink-0 tracking-wide",
+    style: {
+      color: "#1e293b"
+    }
+  }, "\u5728\u5EAB\u306E\u898B\u901A\u3057"), /*#__PURE__*/React.createElement("span", {
+    className: "text-xs text-slate-400 truncate"
+  }, "\u51FA\u8377\u4E88\u5B9A\u3068\u751F\u7523\u4E88\u5B9A\u304B\u308930\u65E5\u5148\u307E\u3067"), /*#__PURE__*/React.createElement("span", {
+    className: "text-[11px] ml-auto shrink-0",
+    style: {
+      color: NAVY
+    }
+  }, open ? "たたむ ▲" : "ひらく ▼")), open && /*#__PURE__*/React.createElement(Card, {
+    className: "p-3 space-y-3",
+    style: {
+      marginTop: 12
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex items-center gap-1 flex-wrap"
+  }, sizes.map(x => /*#__PURE__*/React.createElement("button", {
+    key: x.size,
+    type: "button",
+    onClick: () => setSize(x.size),
+    "data-forecast-size": x.size,
+    className: "text-[12px] px-3 py-1 rounded-md border font-semibold",
+    style: {
+      borderColor: S && S.size === x.size ? NAVY : "#cbd5e1",
+      background: S && S.size === x.size ? NAVY : "#fff",
+      color: S && S.size === x.size ? "#fff" : "#475569"
+    }
+  }, x.size)), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    disabled: busy,
+    onClick: () => load(true),
+    "data-forecast-reload": "1",
+    className: "text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0",
+    style: {
+      marginLeft: "auto",
+      color: NAVY
+    }
+  }, busy ? "読み込み中…" : "読み直す")), busy && !data && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-slate-500"
+  }, "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026"), err && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-amber-700"
+  }, err), data && data.error && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-amber-700"
+  }, data.error), S && /*#__PURE__*/React.createElement("div", {
+    className: "space-y-3",
+    "data-forecast-body": S.size
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-2"
+  }, stat("今日 新しく出せる", fmt(Math.max(0, S.今日の出荷可能)) + "本", "引当可能 " + fmt(S.引当可能) + "本", S.今日の出荷可能 > 0 ? "#15803d" : "#b91c1c"), stat("いちばん少ない日", fmt(S.最少の在庫) + "本", md(S.最少の日)), stat("30日後の在庫", fmt(S.終わりの在庫) + "本", "生産 " + fmt(S.生産計) + "・出荷 " + fmt(S.出荷計))), S.足りなくなる日 && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] font-semibold",
+    style: {
+      color: "#b91c1c"
+    },
+    "data-forecast-short": "1"
+  }, md(S.足りなくなる日), " \u306B\u51FA\u8377\u53EF\u80FD\u672C\u6570\u304C\u30DE\u30A4\u30CA\u30B9\u306B\u306A\u308A\u307E\u3059\uFF08\u5F15\u5F53\u3057\u3066\u3044\u306A\u3044\u6CE8\u6587\u306B\u3001\u5728\u5EAB\u3068\u751F\u7523\u304C\u8FFD\u3044\u3064\u304B\u306A\u3044\uFF09"), /*#__PURE__*/React.createElement(ForecastChart, {
+    rows: S.rows
+  }), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => setTable(!table),
+    "data-forecast-table-toggle": "1",
+    className: "text-[11px]",
+    style: {
+      background: "none",
+      border: "none",
+      padding: 0,
+      color: NAVY
+    }
+  }, table ? "日ごとの表をたたむ ▲" : "日ごとの表を見る ▼"), table && /*#__PURE__*/React.createElement("div", {
+    className: "rounded-md border border-slate-200 overflow-hidden",
+    "data-forecast-table": "1"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex text-[10px] font-semibold text-slate-500 bg-slate-50 px-2 py-1.5 tabular-nums"
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      width: 62
+    }
+  }, "\u65E5"), /*#__PURE__*/React.createElement("span", {
+    style: {
+      flex: 1,
+      textAlign: "right"
+    }
+  }, "\u751F\u7523"), /*#__PURE__*/React.createElement("span", {
+    style: {
+      flex: 1,
+      textAlign: "right"
+    }
+  }, "\u51FA\u8377"), /*#__PURE__*/React.createElement("span", {
+    style: {
+      flex: 1,
+      textAlign: "right"
+    }
+  }, "\u5728\u5EAB"), /*#__PURE__*/React.createElement("span", {
+    style: {
+      flex: 1.2,
+      textAlign: "right"
+    }
+  }, "\u51FA\u8377\u53EF\u80FD")), S.rows.map(r => /*#__PURE__*/React.createElement("div", {
+    key: r.日付,
+    className: "flex text-[11px] px-2 py-1 border-t border-slate-100 tabular-nums",
+    style: {
+      color: VIZ.ink,
+      background: /\((土|日)\)/.test(md(r.日付)) ? "#f8fafc" : undefined
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      width: 62
+    }
+  }, md(r.日付)), /*#__PURE__*/React.createElement("span", {
+    style: {
+      flex: 1,
+      textAlign: "right",
+      color: r.生産 ? "#15803d" : VIZ.muted
+    }
+  }, r.生産 ? "+" + fmt(r.生産) : "—"), /*#__PURE__*/React.createElement("span", {
+    style: {
+      flex: 1,
+      textAlign: "right",
+      color: r.出荷 ? "#c2410c" : VIZ.muted
+    }
+  }, r.出荷 ? "−" + fmt(r.出荷) : "—"), /*#__PURE__*/React.createElement("span", {
+    style: {
+      flex: 1,
+      textAlign: "right"
+    }
+  }, fmt(r.在庫)), /*#__PURE__*/React.createElement("span", {
+    style: {
+      flex: 1.2,
+      textAlign: "right",
+      fontWeight: 600,
+      color: r.出荷可能 < 0 ? "#b91c1c" : VIZ.ink
+    }
+  }, fmt(r.出荷可能)))))), data && (data.notes || []).map((n, i) => /*#__PURE__*/React.createElement("p", {
+    key: i,
+    className: "text-[10px] text-amber-700"
+  }, n)), data && !data.error && /*#__PURE__*/React.createElement(Help, {
+    label: "\u3053\u306E\u898B\u901A\u3057\u306E\u51FA\u3057\u65B9"
+  }, "\u5728\u5EAB\u306F\u57FA\u5E79\u306E\u5728\u5EAB\u7167\u4F1ACSV\u306E\u5B9F\u5728\u5EAB\u6570\u306B\u3001\u751F\u7523\u4E88\u5B9A\u3092\u8DB3\u3057\u3066\u6CE8\u6587\uFF08\u53D7\u6CE8\u51FA\u8377\u8A08\u753B\u8868\u3002\u5F15\u5F53\u6E08\u3082\u542B\u3080\uFF09\u3092\u5F15\u3044\u305F\u3082\u306E\u3067\u3059\u3002\u5E0C\u671B\u65E5\u3092\u904E\u304E\u3066\u6B8B\u3063\u3066\u3044\u308B\u6CE8\u6587\u306F\u4ECA\u65E5\u306B\u51FA\u308B\u524D\u63D0\u3067\u3059\u3002 \u51FA\u8377\u53EF\u80FD\u672C\u6570\u306F\u3001\u5F15\u5F53\u53EF\u80FD\u6570\uFF08\u4ED5\u69D8\u304C\u7A7A\u306E\u3082\u306E\uFF09\u306B\u751F\u7523\u3092\u8DB3\u3057\u3066\uFF08\u57FA\u5E79\u306B\u5165\u308B\u306E\u306F\u4F5C\u3063\u305F\u6B21\u306E\u5E73\u65E5\uFF09\u3001\u307E\u3060\u5F15\u5F53\u3057\u3066\u3044\u306A\u3044\u6CE8\u6587\u3092\u5F15\u3044\u305F\u3082\u306E\u3002\u305D\u306E\u65E5\u304B\u3089\u5148\u3067\u3044\u3061\u3070\u3093\u5C11\u306A\u3044\u65E5\u306E\u6570\u3092\u51FA\u3059\u306E\u3067\u3001\u305D\u306E\u65E5\u306B\u65B0\u3057\u304F\u53D7\u3051\u3066\u3082\u5148\u306E\u6CE8\u6587\u306B\u98DF\u3044\u8FBC\u307F\u307E\u305B\u3093\u3002 \u751F\u7523\u4E88\u5B9A\u306F\u3001\u4ECA\u65E5\u306F\u5F53\u65E5\u8A08\u753B\u3001\u4ECA\u6708\u306E\u6B8B\u308A\u306F\u6708\u306E\u8A08\u753B\u304B\u3089\u5B9F\u7E3E\u3092\u5F15\u3044\u305F\u672C\u6570\u3092\u6B8B\u308A\u306E\u5E73\u65E5\u306B\u5272\u3063\u305F\u3082\u306E\u3001\u6765\u6708\u304B\u3089\u306F\u76F4\u8FD1\u306E\u751F\u7523\u306E\u5E73\u5747\uFF081\u65E5 ", Object.keys(data.rate || {}).map(k => k + " " + fmt(data.rate[k])).join("・"), "\uFF09\u3067\u3059\u3002\u571F\u65E5\u306F\u4F5C\u3089\u306A\u3044\u524D\u63D0\u3067\u3001\u795D\u65E5\u306F\u6570\u3048\u3066\u3044\u307E\u305B\u3093\u3002")));
+}
+
 /* ---------- 出荷前の準備（12/4 落合さん：出荷で「出荷前に在庫が足りるか」） ----------
    1. サイズごと：2週間先までの注文のまだ引当していない本数 と 基幹の引当可能な在庫
    2. 指図書ごと：容器が受検済か・保留が混ざっていないか。開いたときに読む。 */
@@ -3110,12 +3483,12 @@ function ShipProgressTab({
   // ★ 番号で調べるは進捗とは別に読むので、進捗が読み込み中・エラーでも出す
   if (!data) return /*#__PURE__*/React.createElement("div", {
     className: "space-y-4"
-  }, /*#__PURE__*/React.createElement(TraceBox, null), /*#__PURE__*/React.createElement(ShipReady, null), /*#__PURE__*/React.createElement("p", {
+  }, /*#__PURE__*/React.createElement(TraceBox, null), /*#__PURE__*/React.createElement(ShipReady, null), /*#__PURE__*/React.createElement(StockForecast, null), /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-slate-500 py-2"
   }, "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026"));
   if (data.error) return /*#__PURE__*/React.createElement("div", {
     className: "space-y-4"
-  }, /*#__PURE__*/React.createElement(TraceBox, null), /*#__PURE__*/React.createElement(ShipReady, null), /*#__PURE__*/React.createElement("p", {
+  }, /*#__PURE__*/React.createElement(TraceBox, null), /*#__PURE__*/React.createElement(ShipReady, null), /*#__PURE__*/React.createElement(StockForecast, null), /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-amber-700 py-2"
   }, data.error));
   const days = data.days || [];
@@ -3155,7 +3528,7 @@ function ShipProgressTab({
       display: "none"
     },
     "data-mark-camera": "1"
-  }), /*#__PURE__*/React.createElement(TraceBox, null), /*#__PURE__*/React.createElement(ShipReady, null), markAi && !markAi.hasKey && markAi.canSetKey && /*#__PURE__*/React.createElement(Card, {
+  }), /*#__PURE__*/React.createElement(TraceBox, null), /*#__PURE__*/React.createElement(ShipReady, null), /*#__PURE__*/React.createElement(StockForecast, null), markAi && !markAi.hasKey && markAi.canSetKey && /*#__PURE__*/React.createElement(Card, {
     className: "p-3"
   }, /*#__PURE__*/React.createElement("div", {
     className: "text-xs font-semibold mb-1",

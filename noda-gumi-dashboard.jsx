@@ -1319,6 +1319,161 @@ function TraceBox() {
   );
 }
 
+/* ---------- 在庫の見通し（12/7 落合さん「出荷予定と生産予定を見て在庫推移と出荷可能本数がわかる様にしたい」） ----------
+   サイズごとに今日から30日。線2本（同じ「本」なので縦軸は1本）：在庫の見通し・出荷可能本数。タップでその日の数。開いたら読む。 */
+function ForecastChart({ rows }) {
+  const [pick, setPick] = useState(null);
+  const W = 340, H = 150, padL = 40, padR = 44, padT = 10, padB = 18;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const vals = rows.reduce((a, r) => a.concat([r.在庫, r.出荷可能]), []);
+  const lo = Math.min(0, Math.min.apply(null, vals)), hi = Math.max(1, Math.max.apply(null, vals));
+  const nt = vizNiceTicks(hi - lo, 4);
+  const yMin = lo < 0 ? -Math.ceil(-lo / (nt.ticks[1] || 1)) * (nt.ticks[1] || 1) : 0;
+  const yMax = yMin + nt.max;
+  const ticks = nt.ticks.map((t) => t + yMin);
+  const xAt = (i) => padL + (rows.length <= 1 ? plotW / 2 : (plotW * i) / (rows.length - 1));
+  const yAt = (v) => padT + plotH - (plotH * (v - yMin)) / (yMax - yMin);
+  const last = rows.length - 1, sel = pick != null ? rows[pick] : null;
+  const line = (k) => rows.map((r, i) => xAt(i) + "," + yAt(r[k])).join(" ");
+  const bounds = vizMonthBounds(rows, "日付");
+  return (
+    <div data-forecast-chart="1">
+      <div className="flex items-center gap-3 flex-wrap" style={{ fontSize: 11, color: VIZ.ink2 }}>
+        <span className="flex items-center gap-1"><span style={{ width: 14, height: 2, background: VIZ.s1, display: "inline-block" }} />在庫の見通し</span>
+        <span className="flex items-center gap-1"><span style={{ width: 14, height: 2, background: VIZ.s2, display: "inline-block" }} />出荷可能本数</span>
+        <span style={{ marginLeft: "auto", color: VIZ.muted, fontSize: 10 }} data-forecast-pick="1">
+          {sel ? vizShortDate(sel.日付) + "：在庫 " + vizComma(sel.在庫) + "・出荷可能 " + vizComma(sel.出荷可能) : "タップでその日の数"}
+        </span>
+      </div>
+      <svg viewBox={"0 0 " + W + " " + H} style={{ width: "100%", height: "auto", display: "block" }}>
+        {ticks.map((v, i) => (
+          <g key={"t" + i}>
+            <line x1={padL} y1={yAt(v)} x2={padL + plotW} y2={yAt(v)} stroke={v === 0 ? VIZ.ink2 : VIZ.grid} strokeWidth="1" />
+            <text x={padL - 6} y={yAt(v) + 3} textAnchor="end" fontSize="7.5" fill={VIZ.muted} style={{ fontVariantNumeric: "tabular-nums" }}>{vizComma(v)}</text>
+          </g>
+        ))}
+        {bounds.map((b) => <line key={"mb" + b.i} x1={xAt(b.i - 0.5)} y1={padT} x2={xAt(b.i - 0.5)} y2={padT + plotH} stroke={VIZ.divider} strokeWidth="1" />)}
+        {sel && <line x1={xAt(pick)} y1={padT} x2={xAt(pick)} y2={padT + plotH} stroke={VIZ.muted} strokeWidth="1" />}
+        <polyline points={line("在庫")} fill="none" stroke={VIZ.s1} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        <polyline points={line("出荷可能")} fill="none" stroke={VIZ.s2} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        {[["在庫", VIZ.s1], ["出荷可能", VIZ.s2]].map(([k, c]) => (
+          <g key={k}>
+            <circle cx={xAt(last)} cy={yAt(rows[last][k])} r="4" fill={c} stroke={VIZ.surface} strokeWidth="2" />
+            {sel && <circle cx={xAt(pick)} cy={yAt(sel[k])} r="3.5" fill={c} stroke={VIZ.surface} strokeWidth="2" />}
+          </g>
+        ))}
+        {(() => {
+          const a = yAt(rows[last].在庫), b = yAt(rows[last].出荷可能), far = Math.abs(a - b) >= 10;
+          return [["在庫", a, VIZ.ink2], ["出荷可能", far ? b : a + 10, VIZ.ink2]].map(([k, y, c]) => (
+            <text key={"l" + k} x={xAt(last) + 7} y={y + 3} fontSize="9" fill={c} style={{ fontVariantNumeric: "tabular-nums" }}>{vizComma(rows[last][k])}</text>
+          ));
+        })()}
+        {vizXAxisItems(rows, bounds, "日付", xAt, padL, plotW, 7.5).map((it, k) => (
+          <text key={"x" + k} x={it.x} y={H - 4} textAnchor={it.anchor} fontSize="7.5" fontWeight={it.month ? "700" : "400"} fill={it.month ? VIZ.ink2 : VIZ.muted}>{it.text}</text>
+        ))}
+        {rows.map((r, i) => {
+          const half = rows.length <= 1 ? plotW / 2 : plotW / (rows.length - 1) / 2;
+          return <rect key={"h" + i} x={xAt(i) - half} y={0} width={half * 2} height={H} fill="transparent" onClick={() => setPick(pick === i ? null : i)} style={{ cursor: "pointer" }} data-forecast-hit={i} />;
+        })}
+      </svg>
+    </div>
+  );
+}
+
+const WD_JA = ["日", "月", "火", "水", "木", "金", "土"];
+function StockForecast() {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [size, setSize] = useState("50kg");
+  const [table, setTable] = useState(false);
+  const load = (force) => {
+    if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
+    setBusy(true); setErr("");
+    google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); })
+      .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + String((e && e.message) || e)); }).getStockForecast(!!force);
+  };
+  useEffect(() => { if (open && !data && !busy) load(false); }, [open]);
+  const fmt = (n) => (n == null ? "—" : Number(n).toLocaleString());
+  const md = (d) => { const x = String(d || ""); if (!x) return "—"; const w = new Date(Date.UTC(+x.slice(0, 4), +x.slice(5, 7) - 1, +x.slice(8, 10))).getUTCDay(); return Number(x.slice(5, 7)) + "/" + Number(x.slice(8, 10)) + "(" + WD_JA[w] + ")"; };
+  const sizes = (data && data.sizes) || [];
+  const S = sizes.find((x) => x.size === size) || sizes[0];
+  const stat = (label, value, sub, color) => (
+    <div className="rounded-md border border-slate-200 p-2" style={{ flex: 1, minWidth: 0 }}>
+      <div className="text-[10px] text-slate-500 truncate">{label}</div>
+      <div className="text-[17px] font-bold tabular-nums" style={{ color: color || VIZ.ink }}>{value}</div>
+      {sub && <div className="text-[10px] text-slate-500 truncate">{sub}</div>}
+    </div>
+  );
+  return (
+    <div data-stock-forecast="1">
+      <button type="button" onClick={() => setOpen(!open)} className="w-full text-left flex items-baseline gap-2" style={{ background: "none", border: "none", padding: 0 }}>
+        <span className="text-sm font-bold shrink-0 tracking-wide" style={{ color: "#1e293b" }}>在庫の見通し</span>
+        <span className="text-xs text-slate-400 truncate">出荷予定と生産予定から30日先まで</span>
+        <span className="text-[11px] ml-auto shrink-0" style={{ color: NAVY }}>{open ? "たたむ ▲" : "ひらく ▼"}</span>
+      </button>
+      {open && (
+        <Card className="p-3 space-y-3" style={{ marginTop: 12 }}>
+          <div className="flex items-center gap-1 flex-wrap">
+            {sizes.map((x) => (
+              <button key={x.size} type="button" onClick={() => setSize(x.size)} data-forecast-size={x.size}
+                className="text-[12px] px-3 py-1 rounded-md border font-semibold"
+                style={{ borderColor: S && S.size === x.size ? NAVY : "#cbd5e1", background: S && S.size === x.size ? NAVY : "#fff", color: S && S.size === x.size ? "#fff" : "#475569" }}>{x.size}</button>
+            ))}
+            <button type="button" disabled={busy} onClick={() => load(true)} data-forecast-reload="1"
+              className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0" style={{ marginLeft: "auto", color: NAVY }}>{busy ? "読み込み中…" : "読み直す"}</button>
+          </div>
+          {busy && !data && <p className="text-[11px] text-slate-500">読み込み中…</p>}
+          {err && <p className="text-[11px] text-amber-700">{err}</p>}
+          {data && data.error && <p className="text-[11px] text-amber-700">{data.error}</p>}
+          {S && (
+            <div className="space-y-3" data-forecast-body={S.size}>
+              <div className="flex gap-2">
+                {stat("今日 新しく出せる", fmt(Math.max(0, S.今日の出荷可能)) + "本", "引当可能 " + fmt(S.引当可能) + "本", S.今日の出荷可能 > 0 ? "#15803d" : "#b91c1c")}
+                {stat("いちばん少ない日", fmt(S.最少の在庫) + "本", md(S.最少の日))}
+                {stat("30日後の在庫", fmt(S.終わりの在庫) + "本", "生産 " + fmt(S.生産計) + "・出荷 " + fmt(S.出荷計))}
+              </div>
+              {S.足りなくなる日 && (
+                <p className="text-[12px] font-semibold" style={{ color: "#b91c1c" }} data-forecast-short="1">
+                  {md(S.足りなくなる日)} に出荷可能本数がマイナスになります（引当していない注文に、在庫と生産が追いつかない）
+                </p>
+              )}
+              <ForecastChart rows={S.rows} />
+              <button type="button" onClick={() => setTable(!table)} data-forecast-table-toggle="1" className="text-[11px]" style={{ background: "none", border: "none", padding: 0, color: NAVY }}>{table ? "日ごとの表をたたむ ▲" : "日ごとの表を見る ▼"}</button>
+              {table && (
+                <div className="rounded-md border border-slate-200 overflow-hidden" data-forecast-table="1">
+                  <div className="flex text-[10px] font-semibold text-slate-500 bg-slate-50 px-2 py-1.5 tabular-nums">
+                    <span style={{ width: 62 }}>日</span><span style={{ flex: 1, textAlign: "right" }}>生産</span><span style={{ flex: 1, textAlign: "right" }}>出荷</span>
+                    <span style={{ flex: 1, textAlign: "right" }}>在庫</span><span style={{ flex: 1.2, textAlign: "right" }}>出荷可能</span>
+                  </div>
+                  {S.rows.map((r) => (
+                    <div key={r.日付} className="flex text-[11px] px-2 py-1 border-t border-slate-100 tabular-nums" style={{ color: VIZ.ink, background: /\((土|日)\)/.test(md(r.日付)) ? "#f8fafc" : undefined }}>
+                      <span style={{ width: 62 }}>{md(r.日付)}</span>
+                      <span style={{ flex: 1, textAlign: "right", color: r.生産 ? "#15803d" : VIZ.muted }}>{r.生産 ? "+" + fmt(r.生産) : "—"}</span>
+                      <span style={{ flex: 1, textAlign: "right", color: r.出荷 ? "#c2410c" : VIZ.muted }}>{r.出荷 ? "−" + fmt(r.出荷) : "—"}</span>
+                      <span style={{ flex: 1, textAlign: "right" }}>{fmt(r.在庫)}</span>
+                      <span style={{ flex: 1.2, textAlign: "right", fontWeight: 600, color: r.出荷可能 < 0 ? "#b91c1c" : VIZ.ink }}>{fmt(r.出荷可能)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {data && (data.notes || []).map((n, i) => <p key={i} className="text-[10px] text-amber-700">{n}</p>)}
+          {data && !data.error && (
+            <Help label="この見通しの出し方">
+              在庫は基幹の在庫照会CSVの実在庫数に、生産予定を足して注文（受注出荷計画表。引当済も含む）を引いたものです。希望日を過ぎて残っている注文は今日に出る前提です。
+              出荷可能本数は、引当可能数（仕様が空のもの）に生産を足して（基幹に入るのは作った次の平日）、まだ引当していない注文を引いたもの。その日から先でいちばん少ない日の数を出すので、その日に新しく受けても先の注文に食い込みません。
+              生産予定は、今日は当日計画、今月の残りは月の計画から実績を引いた本数を残りの平日に割ったもの、来月からは直近の生産の平均（1日 {Object.keys(data.rate || {}).map((k) => k + " " + fmt(data.rate[k])).join("・")}）です。土日は作らない前提で、祝日は数えていません。
+            </Help>
+          )}
+        </Card>
+      )}
+    </div>
+  );
+}
+
 /* ---------- 出荷前の準備（12/4 落合さん：出荷で「出荷前に在庫が足りるか」） ----------
    1. サイズごと：2週間先までの注文のまだ引当していない本数 と 基幹の引当可能な在庫
    2. 指図書ごと：容器が受検済か・保留が混ざっていないか。開いたときに読む。 */
@@ -1457,8 +1612,8 @@ function ShipProgressTab({ data, staff, worker, onWorker, onStep, onCancel, onAd
   const knownWorker = worker && names.indexOf(worker) >= 0;
 
   // ★ 番号で調べるは進捗とは別に読むので、進捗が読み込み中・エラーでも出す
-  if (!data) return <div className="space-y-4"><TraceBox /><ShipReady /><p className="text-xs text-slate-500 py-2">読み込み中…</p></div>;
-  if (data.error) return <div className="space-y-4"><TraceBox /><ShipReady /><p className="text-xs text-amber-700 py-2">{data.error}</p></div>;
+  if (!data) return <div className="space-y-4"><TraceBox /><ShipReady /><StockForecast /><p className="text-xs text-slate-500 py-2">読み込み中…</p></div>;
+  if (data.error) return <div className="space-y-4"><TraceBox /><ShipReady /><StockForecast /><p className="text-xs text-amber-700 py-2">{data.error}</p></div>;
   const days = data.days || [];
   const n = (v) => Number(v || 0).toLocaleString();
   /* ★ 段階は「指図書 → マーク → ダブルチェック → チェック完了 → 出荷」（10/26 落合さん）。
@@ -1480,6 +1635,7 @@ function ShipProgressTab({ data, staff, worker, onWorker, onStep, onCancel, onAd
       <input ref={camRef} type="file" accept="image/*" capture="environment" onChange={onCamChange} style={{ display: "none" }} data-mark-camera="1" />
       <TraceBox />
       <ShipReady />
+      <StockForecast />
       {/* AIのキー（持ち主だけに出す。入っていなければマークの写真照合は出さない） */}
       {markAi && !markAi.hasKey && markAi.canSetKey && (
         <Card className="p-3">

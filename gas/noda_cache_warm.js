@@ -61,6 +61,7 @@ function warm_jobs_() {
     // ★ 12/5 「今日」の画面がすぐ出るように。重い2つ（計画表を2つ読む・CSVとロットを照らす）は30分おき
     { name: '出荷前の準備',   slow: true,  run: function () { return getShipReady(true); } },
     { name: '注文の動き',     slow: true,  run: function () { return getOrderWatch(true); } },
+    { name: '在庫の見通し',   slow: true,  run: function () { return getStockForecast(true); } },
     { name: '今日',           slow: false, run: function () { return getHomeSummary(true); } }
   ];
 }
