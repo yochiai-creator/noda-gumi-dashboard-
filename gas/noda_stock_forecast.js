@@ -10,8 +10,10 @@
  *   生産       … 容器班別日程計画（その月のPDF。Rev の大きいもの）の日別。工程は「品」（加工より後）の行。
  *                その月のPDFが無い・日別が読めない日は「計画なし」（0で数える）
  *   在庫       … 実在庫 ＋ 生産 − 出荷（毎日つみ上げる）
- *   出荷可能   … その日に新しく出せる本数 ＝ その日から先でいちばん少ない在庫（先の出荷を食わないように）
- *   ★ どれも見込み。生産が計画どおりとは限らない。生産した容器は受検が済むまで出せないことは入れていない。
+ *   出荷可能   … その日に新しく出せる本数 ＝ その日から先でいちばん少ない「出せる在庫」（先の出荷を食わないように）
+ *                ★ 12/7 落合さん「生産の日の翌々日が出荷可能になる」：出せる在庫は、作った日の2日後に増える。
+ *                  昨日つくった分（日程計画の昨日の日別）は実在庫には入っているが、出せるのは明日から。
+ *   ★ どれも見込み。生産が計画どおりとは限らない。
  *
  * 読むだけ。30分キャッシュ（stockForecast）。名前の衝突に注意：内部関数はすべて sfc_ 接頭辞。
  */
@@ -81,20 +83,31 @@ function sfc_table_(today, until, stock, ship, plans) {
   var dates = [];
   for (var d = today; d <= until; d = sfc_add_(d, 1)) dates.push(d);
   return SFC_CONFIG.SIZES.map(function (s) {
-    var inv = (stock && stock[s] && stock[s].実在庫) || 0, start = inv;
-    var rows = dates.map(function (dt) {
+    var dayP = function (dt) {
       var pm = plans && plans[dt.slice(0, 7)], ps = pm && pm[s];
-      var p = ps ? (ps.日別[Number(dt.slice(8, 10)) - 1] || 0) : null;
+      return ps ? (ps.日別[Number(dt.slice(8, 10)) - 1] || 0) : null;
+    };
+    var inv = (stock && stock[s] && stock[s].実在庫) || 0, start = inv;
+    /* ★ 12/7 落合さん「生産の日の翌々日が出荷可能になる」。
+         作った日の2日後から出せる。昨日つくった分は在庫には入っているが、出せるのは明日から */
+    var yest = sfc_add_(today, -1), pend = dayP(yest) || 0;
+    var ready = start - pend;
+    var rows = dates.map(function (dt) {
+      var p = dayP(dt);
       var sh = ship[dt] ? (ship[dt][s] || 0) : null;
+      var made = sfc_add_(dt, -2);
+      var come = made >= today ? (dayP(made) || 0) : made === yest ? pend : 0;
       inv += (p || 0) - (sh || 0);
-      return { 日付: dt, 生産: p, 出荷: sh, 在庫: inv };
+      ready += come - (sh || 0);
+      return { 日付: dt, 生産: p, 出荷: sh, 在庫: inv, 出せる在庫: ready, 出せるようになる: come };
     });
+    // その日に新しく出せる本数 ＝ その日から先でいちばん少ない「出せる在庫」
     var minAhead = Infinity;
-    for (var k = rows.length - 1; k >= 0; k--) { minAhead = Math.min(minAhead, rows[k].在庫); rows[k].出荷可能 = minAhead; }
+    for (var k = rows.length - 1; k >= 0; k--) { minAhead = Math.min(minAhead, rows[k].出せる在庫); rows[k].出荷可能 = minAhead; }
     var low = rows.reduce(function (a, r) { return r.在庫 < a.在庫 ? r : a; }, rows[0]);
     var short = rows.filter(function (r) { return r.在庫 < 0; })[0] || null;
     var sum = function (k) { return rows.reduce(function (a, r) { return a + (r[k] || 0); }, 0); };
-    return { size: s, 実在庫: start, 今日の出荷可能: rows[0].出荷可能, 最少の日: low.日付, 最少の在庫: low.在庫,
+    return { size: s, 実在庫: start, 受検待ち: pend, 今日の出荷可能: rows[0].出荷可能, 最少の日: low.日付, 最少の在庫: low.在庫,
              足りなくなる日: short ? short.日付 : '', 生産計: sum('生産'), 出荷計: sum('出荷'),
              終わりの日: rows[rows.length - 1].日付, 終わりの在庫: rows[rows.length - 1].在庫,
              計画なし: rows.some(function (r) { return r.生産 == null; }), rows: rows };
@@ -103,7 +116,7 @@ function sfc_table_(today, until, stock, ship, plans) {
 
 /* 画面から */
 function getStockForecast(force) {
-  return nc_cached_('stockForecast2', force, 1800, function () {
+  return nc_cached_('stockForecast3', force, 1800, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, until: '', at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 csv: '', csvDay: '', plans: [], sizes: [], notes: [] };
@@ -123,7 +136,8 @@ function getStockForecast(force) {
       if (!shipDays.length) out.notes.push('配車表に今日から先の日がありません');
       // 生産：容器班別日程計画（今日の月と、表の最後の日の月）
       var plans = {};
-      [today.slice(0, 7), out.until.slice(0, 7)].forEach(function (ym) {
+      // 昨日の月も（昨日つくった分は明日から出せる。月初めの日は前の月のPDF）
+      [sfc_add_(today, -1).slice(0, 7), today.slice(0, 7), out.until.slice(0, 7)].forEach(function (ym) {
         if (plans[ym] !== undefined) return;
         var y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7));
         var pf = pplan_latestMonthly_(y, mo);
