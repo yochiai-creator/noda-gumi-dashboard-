@@ -1432,7 +1432,7 @@ function StockForecast() {
           {S && (
             <div className="space-y-3" data-forecast-body={S.size}>
               <div className="flex gap-2">
-                {stat("今日 出せる本数", fmt(Math.max(0, S.今日の出荷可能)) + "本", "在庫 " + fmt(S.実在庫) + "本" + (S.受検待ち ? "（うち受検待ち " + fmt(S.受検待ち) + "）" : ""), S.今日の出荷可能 > 0 ? "#15803d" : "#b91c1c")}
+                {stat("今日 出せる本数", fmt(Math.max(0, S.今日の出荷可能)) + "本", "在庫 " + fmt(S.実在庫) + "本" + (S.受検待ち ? "（うち" + (S.受検予定表 ? "未受検 " : "受検待ち ") + fmt(S.受検待ち) + "）" : ""), S.今日の出荷可能 > 0 ? "#15803d" : "#b91c1c")}
                 {stat("いちばん少ない日", fmt(S.最少の在庫) + "本", md(S.最少の日), S.最少の在庫 < 0 ? "#b91c1c" : null)}
                 {stat(md(S.終わりの日) + "の在庫", fmt(S.終わりの在庫) + "本", "生産 " + fmt(S.生産計) + "・出荷 " + fmt(S.出荷計))}
               </div>
@@ -1443,7 +1443,9 @@ function StockForecast() {
               )}
               <div className="rounded-md border border-slate-200 overflow-hidden" data-forecast-table="1">
                 <div className="flex text-[10px] font-semibold text-slate-500 bg-slate-50 px-2 py-1.5 tabular-nums">
-                  <span style={{ width: 64 }}>日</span><span style={{ flex: 1, textAlign: "right" }}>生産</span><span style={{ flex: 1, textAlign: "right" }}>出荷</span>
+                  <span style={{ width: 58 }}>日</span><span style={{ flex: 1, textAlign: "right" }}>生産</span>
+                  {S.受検予定表 && <span style={{ flex: 1, textAlign: "right" }}>受検</span>}
+                  <span style={{ flex: 1, textAlign: "right" }}>出荷</span>
                   <span style={{ flex: 1, textAlign: "right" }}>在庫</span><span style={{ flex: 1.2, textAlign: "right" }}>出荷可能</span>
                 </div>
                 {S.rows.map((r) => {
@@ -1451,8 +1453,9 @@ function StockForecast() {
                   return (
                     <div key={r.日付} className="flex text-[12px] px-2 py-1.5 border-t border-slate-100 tabular-nums" data-forecast-row={r.日付}
                       style={{ color: VIZ.ink, background: today ? "#eff6ff" : w === 0 || w === 6 ? "#f8fafc" : undefined, fontWeight: today ? 600 : 400 }}>
-                      <span style={{ width: 64, color: w === 0 ? "#b91c1c" : w === 6 ? "#1d4ed8" : undefined }}>{md(r.日付)}</span>
+                      <span style={{ width: 58, color: w === 0 ? "#b91c1c" : w === 6 ? "#1d4ed8" : undefined }}>{md(r.日付)}</span>
                       <span style={{ flex: 1, textAlign: "right", color: r.生産 ? "#15803d" : VIZ.muted }}>{r.生産 == null ? "計画なし" : r.生産 ? "+" + fmt(r.生産) : "—"}</span>
+                      {S.受検予定表 && <span style={{ flex: 1, textAlign: "right", color: r.受検 ? "#0369a1" : VIZ.muted }}>{r.受検 == null ? "なし" : r.受検 ? fmt(r.受検) : "—"}</span>}
                       <span style={{ flex: 1, textAlign: "right", color: r.出荷 ? "#c2410c" : VIZ.muted }}>{r.出荷 ? "−" + fmt(r.出荷) : "—"}</span>
                       <span style={{ flex: 1, textAlign: "right", color: r.在庫 < 0 ? "#b91c1c" : undefined }}>{fmt(r.在庫)}</span>
                       <span style={{ flex: 1.2, textAlign: "right", fontWeight: 700, color: r.出荷可能 < 0 ? "#b91c1c" : "#15803d" }}>{fmt(r.出荷可能)}</span>
@@ -1469,7 +1472,7 @@ function StockForecast() {
             <Help label="この表の出し方">
               在庫は、基幹の在庫照会CSV（{data.csv || "いちばん新しいもの"}）の実在庫数から、毎日「生産」を足して「出荷」を引いたものです。
               出荷は配車表のその日の合計（{md(data.until)}まで）、生産は容器班別日程計画の日別（{(data.plans || []).map((p) => p.ファイル).join("・") || "—"}。「品」の行）です。
-              出荷可能は、その日に新しく出せる本数です。作った容器は作った日の翌々日から出せる（昨日つくった分は明日から）として、その日から先でいちばん少ない「出せる在庫」を出すので、出しても配車表の先の出荷が足りなくなりません。
+              出荷可能は、その日に新しく出せる本数です。作った容器は受検の日から出せるとして（受検予定表{(data.insp || []).length ? "：" + data.insp.map((x) => x.ファイル).join("・") : "が無い月は作った日の翌々日"}。今日の出せる在庫は実在庫から生産ロットの未受検を引いたもの）、その日から先でいちばん少ない「出せる在庫」を出すので、出しても配車表の先の出荷が足りなくなりません。
             </Help>
           )}
         </Card>

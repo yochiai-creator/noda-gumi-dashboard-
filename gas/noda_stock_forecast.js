@@ -13,6 +13,8 @@
  *   出荷可能   … その日に新しく出せる本数 ＝ その日から先でいちばん少ない「出せる在庫」（先の出荷を食わないように）
  *                ★ 12/7 落合さん「生産の日の翌々日が出荷可能になる」：出せる在庫は、作った日の2日後に増える。
  *                  昨日つくった分（日程計画の昨日の日別）は実在庫には入っているが、出せるのは明日から。
+ *                ★ 12/7 受検予定表（「２６年１２月受検予定表 Rev1.xls」）があれば、出せる在庫は受検の日に受検本数だけ増える。
+ *                  今日の出せる在庫は 実在庫 − 生産ロットの未受検。受検予定表が無い月は翌々日のまま。
  *   ★ どれも見込み。生産が計画どおりとは限らない。
  *
  * 読むだけ。30分キャッシュ（stockForecast）。名前の衝突に注意：内部関数はすべて sfc_ 接頭辞。
@@ -79,7 +81,47 @@ function sfc_dispatch_(values, blocks, from, to) {
 }
 
 /* 日ごとの表（純関数）。stock: sfc_kikanStock_、ship: sfc_dispatch_、plans: { 'yyyy-MM': sfc_planDays_ } */
-function sfc_table_(today, until, stock, ship, plans) {
+/* 受検予定表（シートの値）→ サイズごと・日ごとの受検本数（純関数）。
+   ★ 12/7 落合さん：「２６年１２月受検予定表 Rev1.xls」。見出しの行に「1日」「2日」…（稼働日だけ）と「合計」。
+     器種の名前がある行が受検予定（名前の無い行は別の数なので使わない）。50kg は「50kg」の行（軽量・S付）、
+     20kg は「20kg」の行（直付・3部式）を足す。行の合計の欄と日の和が合わない行は使わない。
+   { '50kg': { 1: 1900, 2: 900, … }, '20kg': {…}, 行: [{名前, サイズ, 合計, 合う}] } */
+function sfc_inspParse_(values) {
+  var norm = function (v) {
+    return String(v == null ? '' : v).replace(/[０-９Ａ-Ｚａ-ｚ]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+      .replace(/[\s　]+/g, '');
+  };
+  var num = function (v) { var t = String(v == null ? '' : v).replace(/[,，\s　]/g, ''); return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : null; };
+  var out = { '50kg': {}, '20kg': {}, 行: [] };
+  var head = -1, dayCol = {}, totalCol = -1, firstDay = 99;
+  for (var i = 0; i < values.length && head < 0; i++) {
+    var cols = {};
+    values[i].forEach(function (v, j) { var m = /^(\d{1,2})日$/.exec(norm(v)); if (m) cols[j] = Number(m[1]); });
+    if (Object.keys(cols).length >= 5) {
+      head = i; dayCol = cols;
+      values[i].forEach(function (v, j) { if (/^合計$/.test(norm(v))) totalCol = j; });
+      firstDay = Math.min.apply(null, Object.keys(cols).map(Number));
+    }
+  }
+  if (head < 0) return null;
+  for (var r = head + 1; r < values.length; r++) {
+    var row = values[r], name = '';
+    for (var c = 0; c < firstDay; c++) { var t = norm(row[c]); if (/kg|L/i.test(t) && /[^\d,.-]/.test(t) && !/^\d{2}-\d+$/.test(t)) { name = t; break; } }
+    if (!name || /アンモニア/.test(name)) continue;
+    var size = /50kg/i.test(name) ? '50kg' : /20kg/i.test(name) ? '20kg' : '';
+    if (!size) continue;
+    var sum = 0, per = {};
+    Object.keys(dayCol).forEach(function (j) { var q = num(row[j]); if (q) { per[dayCol[j]] = q; sum += q; } });
+    var total = totalCol >= 0 ? num(row[totalCol]) : null;
+    var ok = total == null || total === sum;
+    out.行.push({ 名前: name, サイズ: size, 合計: total == null ? sum : total, 合う: ok });
+    if (!ok) continue;
+    Object.keys(per).forEach(function (d) { out[size][d] = (out[size][d] || 0) + per[d]; });
+  }
+  return out;
+}
+
+function sfc_table_(today, until, stock, ship, plans, insp, unins) {
   var dates = [];
   for (var d = today; d <= until; d = sfc_add_(d, 1)) dates.push(d);
   return SFC_CONFIG.SIZES.map(function (s) {
@@ -88,18 +130,24 @@ function sfc_table_(today, until, stock, ship, plans) {
       return ps ? (ps.日別[Number(dt.slice(8, 10)) - 1] || 0) : null;
     };
     var inv = (stock && stock[s] && stock[s].実在庫) || 0, start = inv;
-    /* ★ 12/7 落合さん「生産の日の翌々日が出荷可能になる」。
-         作った日の2日後から出せる。昨日つくった分は在庫には入っているが、出せるのは明日から */
-    var yest = sfc_add_(today, -1), pend = dayP(yest) || 0;
+    /* ★ 出せるようになる日
+         ・受検予定表があれば受検の日（12/7 落合さん：受検予定表）。今日の出せる在庫は 実在庫 − 未受検（生産ロット）
+         ・無い月は作った日の翌々日（12/7 落合さん「生産の日の翌々日が出荷可能になる」）。昨日つくった分は明日から */
+    var dayI = function (dt) {
+      var im = insp && insp[dt.slice(0, 7)], is = im && im[s];
+      return is ? (is[Number(dt.slice(8, 10))] || 0) : null;
+    };
+    var useInsp = !!(insp && insp[today.slice(0, 7)] && insp[today.slice(0, 7)][s]);
+    var yest = sfc_add_(today, -1), pend = useInsp ? ((unins && unins[s]) || 0) : (dayP(yest) || 0);
     var ready = start - pend;
     var rows = dates.map(function (dt) {
       var p = dayP(dt);
       var sh = ship[dt] ? (ship[dt][s] || 0) : null;
-      var made = sfc_add_(dt, -2);
-      var come = made >= today ? (dayP(made) || 0) : made === yest ? pend : 0;
+      var made = sfc_add_(dt, -2), iq = dayI(dt);
+      var come = useInsp && iq != null ? iq : (made >= today ? (dayP(made) || 0) : (!useInsp && made === yest) ? pend : 0);
       inv += (p || 0) - (sh || 0);
       ready += come - (sh || 0);
-      return { 日付: dt, 生産: p, 出荷: sh, 在庫: inv, 出せる在庫: ready, 出せるようになる: come };
+      return { 日付: dt, 生産: p, 出荷: sh, 在庫: inv, 出せる在庫: ready, 出せるようになる: come, 受検: iq };
     });
     // その日に新しく出せる本数 ＝ その日から先でいちばん少ない「出せる在庫」
     var minAhead = Infinity;
@@ -107,16 +155,45 @@ function sfc_table_(today, until, stock, ship, plans) {
     var low = rows.reduce(function (a, r) { return r.在庫 < a.在庫 ? r : a; }, rows[0]);
     var short = rows.filter(function (r) { return r.在庫 < 0; })[0] || null;
     var sum = function (k) { return rows.reduce(function (a, r) { return a + (r[k] || 0); }, 0); };
-    return { size: s, 実在庫: start, 受検待ち: pend, 今日の出荷可能: rows[0].出荷可能, 最少の日: low.日付, 最少の在庫: low.在庫,
+    return { size: s, 実在庫: start, 受検待ち: pend, 受検予定表: useInsp, 今日の出荷可能: rows[0].出荷可能, 最少の日: low.日付, 最少の在庫: low.在庫,
              足りなくなる日: short ? short.日付 : '', 生産計: sum('生産'), 出荷計: sum('出荷'),
              終わりの日: rows[rows.length - 1].日付, 終わりの在庫: rows[rows.length - 1].在庫,
              計画なし: rows.some(function (r) { return r.生産 == null; }), rows: rows };
   });
 }
 
+/* その月の受検予定表（ファイル名に「２６年１２月」と「受検予定表」。Rev の大きいもの）。マイドライブも共有ドライブも探す */
+function sfc_inspFile_(year, month) {
+  var want = pplan_kanjiMonth_(year, month), best = null, bestScore = -1;
+  var it = DriveApp.searchFiles("title contains '受検予定表' and trashed = false");
+  while (it.hasNext()) {
+    var f = it.next(), name = f.getName();
+    if (name.indexOf(want) < 0 || !/\.xlsx?$/i.test(name)) continue;
+    var rev = /Rev\s*(\d+)/i.exec(name), score = (rev ? 100 + Number(rev[1]) : 0) * 1e13 + f.getLastUpdated().getTime() / 1000;
+    if (score > bestScore) { bestScore = score; best = f; }
+  }
+  return best;
+}
+
+/* 受検予定表を読む（Excel をスプレッドシートに変えて1枚目を読む。一時ファイルは必ず消す）。同じファイルなら6時間は読み直さない */
+function sfc_inspRead_(file) {
+  var key = 'inspPlan_' + file.getId() + '_' + file.getLastUpdated().getTime();
+  var hit = nc_peek_(key);
+  if (hit) return hit;
+  var conv = Drive.Files.create({ name: 'tmp_受検予定表', mimeType: MimeType.GOOGLE_SHEETS }, file.getBlob(), { supportsAllDrives: true });
+  try {
+    var values = SpreadsheetApp.openById(conv.id).getSheets()[0].getDataRange().getDisplayValues();
+    var p = sfc_inspParse_(values);
+    if (p) nc_put_(key, p, 21600);
+    return p;
+  } finally {
+    try { Drive.Files.remove(conv.id); } catch (e) { /* 消せなくても読めている */ }
+  }
+}
+
 /* 画面から */
 function getStockForecast(force) {
-  return nc_cached_('stockForecast3', force, 1800, function () {
+  return nc_cached_('stockForecast4', force, 1800, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, until: '', at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 csv: '', csvDay: '', plans: [], sizes: [], notes: [] };
@@ -147,7 +224,31 @@ function getStockForecast(force) {
                          読めた: SFC_CONFIG.SIZES.filter(function (s) { return plans[ym][s]; }) });
         SFC_CONFIG.SIZES.forEach(function (s) { if (!plans[ym][s]) out.notes.push(pf.name + ' の ' + s + ' の日別が読めませんでした'); });
       });
-      out.sizes = sfc_table_(today, out.until, stock, ship, plans);
+      // 受検予定表（今日の月と、表の最後の日の月）と、生産ロットの未受検の本数
+      var insp = {}, unins = { '50kg': 0, '20kg': 0 };
+      out.insp = [];
+      [today.slice(0, 7), out.until.slice(0, 7)].forEach(function (ym) {
+        if (insp[ym] !== undefined) return;
+        insp[ym] = null;
+        try {
+          var jf = sfc_inspFile_(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)));
+          if (!jf) { out.notes.push(Number(ym.slice(5, 7)) + '月の受検予定表が見つかりません（その月は作った日の翌々日で数えます）'); return; }
+          var pj = sfc_inspRead_(jf);
+          if (!pj) { out.notes.push(jf.getName() + ' の日付の見出しが読めませんでした'); return; }
+          insp[ym] = pj;
+          out.insp.push({ 月: ym, ファイル: jf.getName(), 行: pj.行 });
+          pj.行.forEach(function (r) { if (!r.合う) out.notes.push(jf.getName() + ' の「' + r.名前 + '」は日の和が合計と合わないので使っていません'); });
+        } catch (eJ) { out.notes.push('受検予定表が読めませんでした: ' + String(eJ && eJ.message || eJ)); }
+      });
+      try {
+        lot_readAll_().forEach(function (l) {
+          if (l.状態 !== '未受検' || !unins.hasOwnProperty(l.サイズ)) return;
+          var n = recon_lotSpans_(l).reduce(function (a, sp) { return a + sp[1] - sp[0] + 1; }, 0);
+          unins[l.サイズ] += n;
+        });
+      } catch (eL) { out.notes.push('生産ロットが読めませんでした（未受検を引けません）'); }
+      out.未受検 = unins;
+      out.sizes = sfc_table_(today, out.until, stock, ship, plans, insp, unins);
     } catch (e) {
       out.error = String(e && e.message || e);
     }
