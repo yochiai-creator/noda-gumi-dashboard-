@@ -10,7 +10,8 @@
  *   生産       … 容器班別日程計画（その月のPDF。Rev の大きいもの）の日別。工程は「品」（加工より後）の行。
  *                その月のPDFが無い・日別が読めない日は「計画なし」（0で数える）
  *   在庫       … 実在庫 ＋ 生産 − 出荷（毎日つみ上げる）
- *   出荷可能   … その日の出せる在庫（受検が済んだ在庫 − その日までの出荷）。★ 12/8 から先の出荷は引かない
+ *   出荷可能   … その日の出せる在庫（受検が済んだ在庫 − その日までの出荷）− 引当済（指図書で、その日より後に出荷するもの）。
+ *                ★ 12/8 落合さん「その日の出せる在庫を見たい」「引き当て済みは引いて」
  *                ★ 12/7 落合さん「生産の日の翌々日が出荷可能になる」：出せる在庫は、作った日の2日後に増える。
  *                  昨日つくった分（日程計画の昨日の日別）は実在庫には入っているが、出せるのは明日から。
  *                ★ 12/7 受検予定表（「２６年１２月受検予定表 Rev1.xls」）があれば、出せる在庫は受検の日に受検本数だけ増える。
@@ -132,7 +133,28 @@ function sfc_inspParse_(values) {
   return out;
 }
 
-function sfc_table_(today, until, stock, ship, plans, insp, unins) {
+/* 指図書の引当（純関数）。ranges: shipact_index_().ranges → { 'yyyy-MM-dd': { '50kg': n, '20kg': n } }。
+   出荷希望日が今日より後のものだけ。同じ容器番号が何枚にも載っていたら早い日に1回だけ数える */
+function sfc_alloc_(ranges, today) {
+  var first = {};
+  (ranges || []).forEach(function (r) {
+    if (!r || !r.prefix || r.a == null || r.b == null || !r.date || r.date <= today) return;
+    var size = String(r.size || '');
+    if (SFC_CONFIG.SIZES.indexOf(size) < 0) return;
+    for (var n = r.a; n <= r.b; n++) {
+      var k = String(r.prefix).toUpperCase() + '|' + n;
+      if (!first[k] || first[k].date > r.date) first[k] = { date: r.date, size: size };
+    }
+  });
+  var out = {};
+  Object.keys(first).forEach(function (k) {
+    var e = first[k], o = out[e.date] = out[e.date] || {};
+    o[e.size] = (o[e.size] || 0) + 1;
+  });
+  return out;
+}
+
+function sfc_table_(today, until, stock, ship, plans, insp, unins, alloc) {
   var dates = [];
   for (var d = today; d <= until; d = sfc_add_(d, 1)) dates.push(d);
   return SFC_CONFIG.SIZES.map(function (s) {
@@ -166,10 +188,17 @@ function sfc_table_(today, until, stock, ship, plans, insp, unins) {
          出荷可能＝その日の出せる在庫（受検が済んだ在庫から、その日までの出荷を引いたもの）。先の出荷は引かない。
          （前は「その日から先でいちばん少ない出せる在庫」だった。先に不足する日があると前の日も全部その数になっていた） */
     rows.forEach(function (r) { r.出荷可能 = r.出せる在庫; });
+    /* ★ 12/8 落合さん「引き当て済みは引いて」：指図書で引当済みで、その日より後に出荷するぶんを引く。
+         その日までに出荷するぶんは配車表の出荷で在庫から出ているので引かない（二重に引かない） */
+    var allocDays = Object.keys(alloc || {}).sort();
+    rows.forEach(function (r) {
+      r.引当済 = allocDays.reduce(function (a, d) { return d > r.日付 ? a + ((alloc[d] && alloc[d][s]) || 0) : a; }, 0);
+      r.出荷可能 = r.出せる在庫 - r.引当済;
+    });
     var low = rows.reduce(function (a, r) { return r.在庫 < a.在庫 ? r : a; }, rows[0]);
     var short = rows.filter(function (r) { return r.在庫 < 0; })[0] || null;
     var sum = function (k) { return rows.reduce(function (a, r) { return a + (r[k] || 0); }, 0); };
-    return { size: s, 実在庫: start, 受検待ち: pend, 受検予定表: useInsp, 今日の出荷可能: rows[0].出荷可能, 最少の日: low.日付, 最少の在庫: low.在庫,
+    return { size: s, 実在庫: start, 受検待ち: pend, 引当済: rows[0].引当済, 受検予定表: useInsp, 今日の出荷可能: rows[0].出荷可能, 最少の日: low.日付, 最少の在庫: low.在庫,
              足りなくなる日: short ? short.日付 : '', 生産計: sum('生産'), 出荷計: sum('出荷'),
              終わりの日: rows[rows.length - 1].日付, 終わりの在庫: rows[rows.length - 1].在庫,
              計画なし: rows.some(function (r) { return r.生産 == null; }), rows: rows };
@@ -220,7 +249,7 @@ function sfc_diag_(name, text) {
 
 /* 画面から */
 function getStockForecast(force) {
-  return nc_cached_('stockForecast5', force, 1800, function () {
+  return nc_cached_('stockForecast6', force, 1800, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, until: '', at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 csv: '', csvDay: '', plans: [], sizes: [], notes: [] };
@@ -280,7 +309,9 @@ function getStockForecast(force) {
         });
       } catch (eL) { out.notes.push('生産ロットが読めませんでした（未受検を引けません）'); }
       out.未受検 = unins;
-      out.sizes = sfc_table_(today, out.until, stock, ship, plans, insp, unins);
+      var alloc = {};
+      try { alloc = sfc_alloc_(shipact_index_().ranges || [], today); } catch (eA) { out.notes.push('指図書が読めませんでした（引当済を引けません）'); }
+      out.sizes = sfc_table_(today, out.until, stock, ship, plans, insp, unins, alloc);
     } catch (e) {
       out.error = String(e && e.message || e);
     }
