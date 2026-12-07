@@ -1381,13 +1381,14 @@ function ForecastChart({ rows }) {
 }
 
 const WD_JA = ["日", "月", "火", "水", "木", "金", "土"];
+/* ★ 12/7 2回目（落合さん「違う」→ 出荷は配車表、生産は容器班別日程計画の日別、日ごとの表が主） */
 function StockForecast() {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [size, setSize] = useState("50kg");
-  const [table, setTable] = useState(false);
+  const [chart, setChart] = useState(false);
   const load = (force) => {
     if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
     setBusy(true); setErr("");
@@ -1396,7 +1397,8 @@ function StockForecast() {
   };
   useEffect(() => { if (open && !data && !busy) load(false); }, [open]);
   const fmt = (n) => (n == null ? "—" : Number(n).toLocaleString());
-  const md = (d) => { const x = String(d || ""); if (!x) return "—"; const w = new Date(Date.UTC(+x.slice(0, 4), +x.slice(5, 7) - 1, +x.slice(8, 10))).getUTCDay(); return Number(x.slice(5, 7)) + "/" + Number(x.slice(8, 10)) + "(" + WD_JA[w] + ")"; };
+  const wd = (x) => new Date(Date.UTC(+x.slice(0, 4), +x.slice(5, 7) - 1, +x.slice(8, 10))).getUTCDay();
+  const md = (d) => { const x = String(d || ""); if (!x) return "—"; return Number(x.slice(5, 7)) + "/" + Number(x.slice(8, 10)) + "(" + WD_JA[wd(x)] + ")"; };
   const sizes = (data && data.sizes) || [];
   const S = sizes.find((x) => x.size === size) || sizes[0];
   const stat = (label, value, sub, color) => (
@@ -1410,7 +1412,7 @@ function StockForecast() {
     <div data-stock-forecast="1">
       <button type="button" onClick={() => setOpen(!open)} className="w-full text-left flex items-baseline gap-2" style={{ background: "none", border: "none", padding: 0 }}>
         <span className="text-sm font-bold shrink-0 tracking-wide" style={{ color: "#1e293b" }}>在庫の見通し</span>
-        <span className="text-xs text-slate-400 truncate">出荷予定と生産予定から30日先まで</span>
+        <span className="text-xs text-slate-400 truncate">配車表と日程計画から、日ごとの在庫と出荷可能本数</span>
         <span className="text-[11px] ml-auto shrink-0" style={{ color: NAVY }}>{open ? "たたむ ▲" : "ひらく ▼"}</span>
       </button>
       {open && (
@@ -1424,48 +1426,51 @@ function StockForecast() {
             <button type="button" disabled={busy} onClick={() => load(true)} data-forecast-reload="1"
               className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0" style={{ marginLeft: "auto", color: NAVY }}>{busy ? "読み込み中…" : "読み直す"}</button>
           </div>
-          {busy && !data && <p className="text-[11px] text-slate-500">読み込み中…</p>}
+          {busy && !data && <p className="text-[11px] text-slate-500">読み込み中…（日程計画のPDFを読むので少しかかります）</p>}
           {err && <p className="text-[11px] text-amber-700">{err}</p>}
           {data && data.error && <p className="text-[11px] text-amber-700">{data.error}</p>}
           {S && (
             <div className="space-y-3" data-forecast-body={S.size}>
               <div className="flex gap-2">
-                {stat("今日 新しく出せる", fmt(Math.max(0, S.今日の出荷可能)) + "本", "引当可能 " + fmt(S.引当可能) + "本", S.今日の出荷可能 > 0 ? "#15803d" : "#b91c1c")}
-                {stat("いちばん少ない日", fmt(S.最少の在庫) + "本", md(S.最少の日))}
-                {stat("30日後の在庫", fmt(S.終わりの在庫) + "本", "生産 " + fmt(S.生産計) + "・出荷 " + fmt(S.出荷計))}
+                {stat("今日 出せる本数", fmt(Math.max(0, S.今日の出荷可能)) + "本", "在庫 " + fmt(S.実在庫) + "本から", S.今日の出荷可能 > 0 ? "#15803d" : "#b91c1c")}
+                {stat("いちばん少ない日", fmt(S.最少の在庫) + "本", md(S.最少の日), S.最少の在庫 < 0 ? "#b91c1c" : null)}
+                {stat(md(S.終わりの日) + "の在庫", fmt(S.終わりの在庫) + "本", "生産 " + fmt(S.生産計) + "・出荷 " + fmt(S.出荷計))}
               </div>
               {S.足りなくなる日 && (
                 <p className="text-[12px] font-semibold" style={{ color: "#b91c1c" }} data-forecast-short="1">
-                  {md(S.足りなくなる日)} に出荷可能本数がマイナスになります（引当していない注文に、在庫と生産が追いつかない）
+                  {md(S.足りなくなる日)} に在庫がマイナスになります（配車表の出荷に、在庫と生産が追いつかない）
                 </p>
               )}
-              <ForecastChart rows={S.rows} />
-              <button type="button" onClick={() => setTable(!table)} data-forecast-table-toggle="1" className="text-[11px]" style={{ background: "none", border: "none", padding: 0, color: NAVY }}>{table ? "日ごとの表をたたむ ▲" : "日ごとの表を見る ▼"}</button>
-              {table && (
-                <div className="rounded-md border border-slate-200 overflow-hidden" data-forecast-table="1">
-                  <div className="flex text-[10px] font-semibold text-slate-500 bg-slate-50 px-2 py-1.5 tabular-nums">
-                    <span style={{ width: 62 }}>日</span><span style={{ flex: 1, textAlign: "right" }}>生産</span><span style={{ flex: 1, textAlign: "right" }}>出荷</span>
-                    <span style={{ flex: 1, textAlign: "right" }}>在庫</span><span style={{ flex: 1.2, textAlign: "right" }}>出荷可能</span>
-                  </div>
-                  {S.rows.map((r) => (
-                    <div key={r.日付} className="flex text-[11px] px-2 py-1 border-t border-slate-100 tabular-nums" style={{ color: VIZ.ink, background: /\((土|日)\)/.test(md(r.日付)) ? "#f8fafc" : undefined }}>
-                      <span style={{ width: 62 }}>{md(r.日付)}</span>
-                      <span style={{ flex: 1, textAlign: "right", color: r.生産 ? "#15803d" : VIZ.muted }}>{r.生産 ? "+" + fmt(r.生産) : "—"}</span>
-                      <span style={{ flex: 1, textAlign: "right", color: r.出荷 ? "#c2410c" : VIZ.muted }}>{r.出荷 ? "−" + fmt(r.出荷) : "—"}</span>
-                      <span style={{ flex: 1, textAlign: "right" }}>{fmt(r.在庫)}</span>
-                      <span style={{ flex: 1.2, textAlign: "right", fontWeight: 600, color: r.出荷可能 < 0 ? "#b91c1c" : VIZ.ink }}>{fmt(r.出荷可能)}</span>
-                    </div>
-                  ))}
+              <div className="rounded-md border border-slate-200 overflow-hidden" data-forecast-table="1">
+                <div className="flex text-[10px] font-semibold text-slate-500 bg-slate-50 px-2 py-1.5 tabular-nums">
+                  <span style={{ width: 64 }}>日</span><span style={{ flex: 1, textAlign: "right" }}>生産</span><span style={{ flex: 1, textAlign: "right" }}>出荷</span>
+                  <span style={{ flex: 1, textAlign: "right" }}>在庫</span><span style={{ flex: 1.2, textAlign: "right" }}>出荷可能</span>
                 </div>
-              )}
+                {S.rows.map((r) => {
+                  const w = wd(r.日付), today = data && r.日付 === data.today;
+                  return (
+                    <div key={r.日付} className="flex text-[12px] px-2 py-1.5 border-t border-slate-100 tabular-nums" data-forecast-row={r.日付}
+                      style={{ color: VIZ.ink, background: today ? "#eff6ff" : w === 0 || w === 6 ? "#f8fafc" : undefined, fontWeight: today ? 600 : 400 }}>
+                      <span style={{ width: 64, color: w === 0 ? "#b91c1c" : w === 6 ? "#1d4ed8" : undefined }}>{md(r.日付)}</span>
+                      <span style={{ flex: 1, textAlign: "right", color: r.生産 ? "#15803d" : VIZ.muted }}>{r.生産 == null ? "計画なし" : r.生産 ? "+" + fmt(r.生産) : "—"}</span>
+                      <span style={{ flex: 1, textAlign: "right", color: r.出荷 ? "#c2410c" : VIZ.muted }}>{r.出荷 ? "−" + fmt(r.出荷) : "—"}</span>
+                      <span style={{ flex: 1, textAlign: "right", color: r.在庫 < 0 ? "#b91c1c" : undefined }}>{fmt(r.在庫)}</span>
+                      <span style={{ flex: 1.2, textAlign: "right", fontWeight: 700, color: r.出荷可能 < 0 ? "#b91c1c" : "#15803d" }}>{fmt(r.出荷可能)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              <button type="button" onClick={() => setChart(!chart)} data-forecast-chart-toggle="1" className="text-[11px]" style={{ background: "none", border: "none", padding: 0, color: NAVY }}>{chart ? "グラフをたたむ ▲" : "グラフで見る ▼"}</button>
+              {chart && <ForecastChart rows={S.rows} />}
             </div>
           )}
           {data && (data.notes || []).map((n, i) => <p key={i} className="text-[10px] text-amber-700">{n}</p>)}
           {data && !data.error && (
-            <Help label="この見通しの出し方">
-              在庫は基幹の在庫照会CSVの実在庫数に、生産予定を足して注文（受注出荷計画表。引当済も含む）を引いたものです。希望日を過ぎて残っている注文は今日に出る前提です。
-              出荷可能本数は、引当可能数（仕様が空のもの）に生産を足して（基幹に入るのは作った次の平日）、まだ引当していない注文を引いたもの。その日から先でいちばん少ない日の数を出すので、その日に新しく受けても先の注文に食い込みません。
-              生産予定は、今日は当日計画、今月の残りは月の計画から実績を引いた本数を残りの平日に割ったもの、来月からは直近の生産の平均（1日 {Object.keys(data.rate || {}).map((k) => k + " " + fmt(data.rate[k])).join("・")}）です。土日は作らない前提で、祝日は数えていません。
+            <Help label="この表の出し方">
+              在庫は、基幹の在庫照会CSV（{data.csv || "いちばん新しいもの"}）の実在庫数から、毎日「生産」を足して「出荷」を引いたものです。
+              出荷は配車表のその日の合計（{md(data.until)}まで）、生産は容器班別日程計画の日別（{(data.plans || []).map((p) => p.ファイル).join("・") || "—"}。「品」の行）です。
+              出荷可能は、その日に新しく出せる本数です。その日から先でいちばん少ない在庫を出すので、出しても配車表の先の出荷が足りなくなりません。
+              生産した容器が受検を終えるまで出せないことは入れていません。
             </Help>
           )}
         </Card>

@@ -3,26 +3,24 @@
  * ------------------------------------------------------------------
  * ★ 12/7 落合さん「出荷予定と生産予定を見て在庫推移と出荷可能本数がわかる様にしたい」。
  *
- * ★ 何から何を出すか（サイズごと、今日から30日）
- *   今の在庫   … 基幹の在庫照会CSV（いちばん新しいもの）。実在庫数（全部）と引当可能数（仕様が空のものだけ）
- *   出荷予定   … 受注出荷計画表の注文（まだ出荷していないもの）。出荷希望日に出る。希望日を過ぎて残っている注文は今日に出る
- *   生産予定   … 今日は当日計画（処理の本数）。今月の残りは「月計 − 今月の生産実績」を、残りの平日に同じだけ割る。
- *                来月からは、直近の生産実績（作った日の平均）。30kg は月の計画が無いので直近の平均だけ
- *   在庫の見通し … 実在庫 ＋ 生産 − 出荷（注文は全部。引当済も含む）
- *   出荷可能本数 … 引当可能 ＋ 生産（基幹に入るのは作った次の平日）− まだ引当していない注文。
- *                  その日に新しく受けて出せる本数は、その日から先でいちばん少ない日の数（先の注文を食わないように）
- *   ★ どれも見込み。生産は計画どおりとは限らない、土日・休みの日は平日で数えるだけ（祝日は知らない）。
+ * ★ 12/7 2回目（落合さん「違う」→ 出荷予定は配車表、生産予定は容器班別日程計画の日別、日ごとの表で）。
+ *   サイズは配車表と日程計画にある 50kg・20kg。今日から配車表に日付がある最後の日まで（30日まで）。
+ *   今の在庫   … 基幹の在庫照会CSV（いちばん新しいもの）の実在庫数
+ *   出荷       … 配車表のその日の合計（20k・50k の本数の列の「合計」の行）
+ *   生産       … 容器班別日程計画（その月のPDF。Rev の大きいもの）の日別。工程は「品」（加工より後）の行。
+ *                その月のPDFが無い・日別が読めない日は「計画なし」（0で数える）
+ *   在庫       … 実在庫 ＋ 生産 − 出荷（毎日つみ上げる）
+ *   出荷可能   … その日に新しく出せる本数 ＝ その日から先でいちばん少ない在庫（先の出荷を食わないように）
+ *   ★ どれも見込み。生産が計画どおりとは限らない。生産した容器は受検が済むまで出せないことは入れていない。
  *
  * 読むだけ。30分キャッシュ（stockForecast）。名前の衝突に注意：内部関数はすべて sfc_ 接頭辞。
  */
 
-var SFC_CONFIG = { DAYS: 30, SIZES: ['50kg', '20kg', '30kg'], RATE_DAYS: 15 };
+var SFC_CONFIG = { DAYS: 30, SIZES: ['50kg', '20kg'] };
 
 function sfc_day_(s) { var p = String(s).split('-').map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2])); }
 function sfc_key_(d) { return d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2); }
 function sfc_add_(s, n) { var d = sfc_day_(s); d.setUTCDate(d.getUTCDate() + n); return sfc_key_(d); }
-function sfc_isWork_(s) { var w = sfc_day_(s).getUTCDay(); return w !== 0 && w !== 6; }
-function sfc_nextWork_(s) { var d = sfc_add_(s, 1); while (!sfc_isWork_(d)) d = sfc_add_(d, 1); return d; }
 
 /* 在庫照会CSVの行 → サイズごとの実在庫・引当可能（純関数）。1行目は見出し */
 function sfc_kikanStock_(values) {
@@ -40,118 +38,102 @@ function sfc_kikanStock_(values) {
   return out;
 }
 
-/* 直近の生産の速さ（作った日の平均。純関数）。days: getProdActuals の days */
-function sfc_rate_(days, today) {
+/* 容器班別日程計画の本文 → サイズごとの日別（純関数）。dim はその月の日数。
+   ★ 「【50k品】」の後ろにある「50kg ＋」の行を読む（加工の行より後の工程）。無ければ最初の行。
+     日別の合計が月計と合うときだけ使う（pplan_readPlanRow_ と同じ）。日別[0] が1日。 */
+function sfc_planDays_(text, dim) {
+  var t = String(text || '').replace(/[\r\n]+/g, ' ');
+  var sum = function (a) { return a.reduce(function (x, y) { return x + y; }, 0); };
   var out = {};
-  SFC_CONFIG.SIZES.forEach(function (s) {
-    var hits = (days || []).filter(function (d) { return d.日付 < today && (Number(d[s]) || 0) > 0; }).slice(-SFC_CONFIG.RATE_DAYS);
-    out[s] = hits.length ? Math.round(hits.reduce(function (a, d) { return a + Number(d[s]); }, 0) / hits.length) : 0;
+  SFC_CONFIG.SIZES.forEach(function (size) {
+    var mk = new RegExp('【\\s*' + size.replace('kg', 'k') + '\\s*品\\s*】').exec(t);
+    var from = function (pos) {
+      var re = new RegExp(size + '[^＋+]{0,12}[＋+]', 'g');
+      re.lastIndex = pos;
+      var m;
+      while ((m = re.exec(t)) !== null) {
+        var hit = pplan_readPlanRow_(t.substring(m.index + m[0].length), dim, sum);
+        if (hit && hit.日別) return hit;
+      }
+      return null;
+    };
+    var hit = (mk ? from(mk.index) : null), step = '品';
+    if (!hit) { hit = from(0); step = '加工'; }
+    out[size] = hit ? { 月計: hit.月計, 日別: hit.日別.slice(0, dim), 工程: step } : null;
   });
   return out;
 }
 
-/* 生産予定（純関数）。{ 'yyyy-MM-dd': { '50kg': n, … } }
-   plan: { size: { 月計, 実績, 今日 } }（今日は当日計画。無ければ null）、rate: { size: 1日あたり } */
-function sfc_production_(today, days, plan, rate) {
-  var dates = [];
-  for (var i = 0; i < days; i++) dates.push(sfc_add_(today, i));
-  var out = {};
-  dates.forEach(function (d) { out[d] = {}; });
-  var ym = today.slice(0, 7);
-  SFC_CONFIG.SIZES.forEach(function (s) {
-    var p = plan && plan[s];
-    var monthWork = dates.filter(function (d) { return d.slice(0, 7) === ym && sfc_isWork_(d); });
-    if (p && p.月計) {
-      var left = Math.max(0, (p.月計 || 0) - (p.実績 || 0));
-      var todayQ = sfc_isWork_(today) && p.今日 != null ? Math.min(p.今日, left) : null;
-      var rest = monthWork.filter(function (d) { return todayQ == null || d !== today; });
-      var remain = left - (todayQ || 0);
-      if (todayQ != null) out[today][s] = todayQ;
-      rest.forEach(function (d, k) {
-        // 割り切れない分は前の日から1本ずつ
-        var base = Math.floor(remain / rest.length), extra = k < remain - base * rest.length ? 1 : 0;
-        out[d][s] = base + extra;
-      });
-    } else {
-      monthWork.forEach(function (d) { out[d][s] = rate[s] || 0; });
-    }
-    dates.forEach(function (d) {
-      if (d.slice(0, 7) !== ym && sfc_isWork_(d)) out[d][s] = rate[s] || 0;
+/* 配車表の値 → 日ごとの出荷（純関数）。{ 'yyyy-MM-dd': { '20kg': n, '50kg': n } }。blocks は dgrid_findBlocks_ */
+function sfc_dispatch_(values, blocks, from, to) {
+  var out = {}, row = values[DISPATCH_CONFIG.ROW_GOUKEI] || [];
+  (blocks || []).forEach(function (b) {
+    (b.days || []).forEach(function (d) {
+      if (!d.date || d.date < from || d.date > to || d.q20col == null) return;
+      out[d.date] = { '20kg': dgrid_qty_(row[d.q20col]) || 0, '50kg': dgrid_qty_(row[d.q50col]) || 0 };
     });
   });
   return out;
 }
 
-/* 見通し（純関数）。
-   stock: sfc_kikanStock_、orders: 受注出荷計画表 [{date:'26/12/10', name, qty, assigned}]、prod: sfc_production_ */
-function sfc_forecast_(today, days, stock, orders, prod) {
+/* 日ごとの表（純関数）。stock: sfc_kikanStock_、ship: sfc_dispatch_、plans: { 'yyyy-MM': sfc_planDays_ } */
+function sfc_table_(today, until, stock, ship, plans) {
   var dates = [];
-  for (var i = 0; i < days; i++) dates.push(sfc_add_(today, i));
-  var last = dates[dates.length - 1];
-  var ship = {}, free = {};
-  (orders || []).forEach(function (o) {
-    var size = srdy_size_(o.name), d = srdy_date_(o.date);
-    if (SFC_CONFIG.SIZES.indexOf(size) < 0 || !d || d > last) return;
-    if (d < today) d = today;   // 希望日を過ぎて残っている注文は今日に出る
-    var q = Number(o.qty) || 0, un = Math.max(0, q - (Number(o.assigned) || 0));
-    var k = d + '|' + size;
-    ship[k] = (ship[k] || 0) + q;
-    free[k] = (free[k] || 0) + un;
-  });
+  for (var d = today; d <= until; d = sfc_add_(d, 1)) dates.push(d);
   return SFC_CONFIG.SIZES.map(function (s) {
-    var st = (stock && stock[s]) || { 実在庫: 0, 引当可能: 0, 仕様つき: 0 };
-    var inv = st.実在庫, atp = st.引当可能, avail = {};
-    // 生産は作った次の平日に基幹に入る（引当できるようになる）
-    dates.forEach(function (d) { var q = (prod[d] && prod[d][s]) || 0; if (q) { var a = sfc_nextWork_(d); avail[a] = (avail[a] || 0) + q; } });
-    var rows = dates.map(function (d) {
-      var p = (prod[d] && prod[d][s]) || 0, out = ship[d + '|' + s] || 0, un = free[d + '|' + s] || 0;
-      inv += p - out;
-      atp += (avail[d] || 0) - un;
-      return { 日付: d, 生産: p, 出荷: out, 未引当: un, 在庫: inv, 引当可能: atp };
+    var inv = (stock && stock[s] && stock[s].実在庫) || 0, start = inv;
+    var rows = dates.map(function (dt) {
+      var pm = plans && plans[dt.slice(0, 7)], ps = pm && pm[s];
+      var p = ps ? (ps.日別[Number(dt.slice(8, 10)) - 1] || 0) : null;
+      var sh = ship[dt] ? (ship[dt][s] || 0) : null;
+      inv += (p || 0) - (sh || 0);
+      return { 日付: dt, 生産: p, 出荷: sh, 在庫: inv };
     });
-    // その日に新しく出せる本数 ＝ その日から先でいちばん少ない引当可能
     var minAhead = Infinity;
-    for (var k = rows.length - 1; k >= 0; k--) { minAhead = Math.min(minAhead, rows[k].引当可能); rows[k].出荷可能 = minAhead; }
+    for (var k = rows.length - 1; k >= 0; k--) { minAhead = Math.min(minAhead, rows[k].在庫); rows[k].出荷可能 = minAhead; }
     var low = rows.reduce(function (a, r) { return r.在庫 < a.在庫 ? r : a; }, rows[0]);
-    var short = rows.filter(function (r) { return r.引当可能 < 0; })[0] || null;
-    var sum = function (k) { return rows.reduce(function (a, r) { return a + r[k]; }, 0); };
-    return { size: s, 実在庫: st.実在庫, 引当可能: st.引当可能, 仕様つき: st.仕様つき,
-             今日の出荷可能: rows[0].出荷可能, 最少の日: low.日付, 最少の在庫: low.在庫,
+    var short = rows.filter(function (r) { return r.在庫 < 0; })[0] || null;
+    var sum = function (k) { return rows.reduce(function (a, r) { return a + (r[k] || 0); }, 0); };
+    return { size: s, 実在庫: start, 今日の出荷可能: rows[0].出荷可能, 最少の日: low.日付, 最少の在庫: low.在庫,
              足りなくなる日: short ? short.日付 : '', 生産計: sum('生産'), 出荷計: sum('出荷'),
-             終わりの在庫: rows[rows.length - 1].在庫, rows: rows };
-  }).filter(function (x) { return x.実在庫 || x.出荷計 || x.生産計; });
+             終わりの日: rows[rows.length - 1].日付, 終わりの在庫: rows[rows.length - 1].在庫,
+             計画なし: rows.some(function (r) { return r.生産 == null; }), rows: rows };
+  });
 }
 
 /* 画面から */
 function getStockForecast(force) {
-  return nc_cached_('stockForecast', force, 1800, function () {
+  return nc_cached_('stockForecast2', force, 1800, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
-    var out = { error: null, today: today, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
-                csv: '', planFile: '', rate: {}, plan: {}, sizes: [], notes: [] };
+    var out = { error: null, today: today, until: '', at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
+                csv: '', csvDay: '', plans: [], sizes: [], notes: [] };
     try {
       var f = inv_getLatestCsv_(INV_CONFIG.FOLDER_ID);
       out.csv = f.getName();
+      var dk = inv_fileDateKey_(out.csv);
+      out.csvDay = dk ? String(dk).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : '';
       var stock = sfc_kikanStock_(inv_readCsv_(f));
-      var op = getOrderPlanDashboardData(false) || {};
-      out.planFile = op.file || '';
-      if (op.error) out.notes.push('受注出荷計画表: ' + op.error);
-      var plan = {}, act = null;
-      try { act = getProdActuals(40); } catch (e1) { out.notes.push('生産の実績が読めませんでした'); }
-      out.rate = sfc_rate_(act && act.days, today);
-      try {
-        var pp = getProdPlanData(false), mon = (act && act.month) || {};
-        ((pp && pp.monthly && pp.monthly.行) || []).forEach(function (r) {
-          plan[r.サイズ] = { 月計: Number(r.月計) || 0, 実績: Number(mon[r.サイズ]) || 0, 今日: null };
-        });
-        var dl = pp && pp.daily;
-        if (dl && dl.今日 && dl.工場) dl.工場.forEach(function (p) {
-          var s = p.工場 === '50k' ? '50kg' : p.工場 === '20k' ? '20kg' : '';
-          if (s && plan[s]) plan[s].今日 = Number(p.計画数) || 0;
-        });
-      } catch (e2) { out.notes.push('生産計画が読めませんでした（直近の平均で見ます）'); }
-      out.plan = plan;
-      out.sizes = sfc_forecast_(today, SFC_CONFIG.DAYS, stock, op.orders || [],
-                                sfc_production_(today, SFC_CONFIG.DAYS, plan, out.rate));
+      // 出荷：配車表
+      var src = dgrid_getSourceSheet_();
+      if (!src.sheet) throw new Error('配車表が読めません');
+      var values = src.sheet.getDataRange().getValues();
+      var ship = sfc_dispatch_(values, dgrid_findBlocks_(values), today, sfc_add_(today, SFC_CONFIG.DAYS - 1));
+      var shipDays = Object.keys(ship).sort();
+      out.until = shipDays.length ? shipDays[shipDays.length - 1] : sfc_add_(today, 13);
+      if (!shipDays.length) out.notes.push('配車表に今日から先の日がありません');
+      // 生産：容器班別日程計画（今日の月と、表の最後の日の月）
+      var plans = {};
+      [today.slice(0, 7), out.until.slice(0, 7)].forEach(function (ym) {
+        if (plans[ym] !== undefined) return;
+        var y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7));
+        var pf = pplan_latestMonthly_(y, mo);
+        if (!pf) { plans[ym] = null; out.notes.push(mo + '月の容器班別日程計画がまだありません（その月の生産は「計画なし」）'); return; }
+        plans[ym] = sfc_planDays_(pplan_monthlyText_(pf.file), new Date(y, mo, 0).getDate());
+        out.plans.push({ 月: ym, ファイル: pf.name,
+                         読めた: SFC_CONFIG.SIZES.filter(function (s) { return plans[ym][s]; }) });
+        SFC_CONFIG.SIZES.forEach(function (s) { if (!plans[ym][s]) out.notes.push(pf.name + ' の ' + s + ' の日別が読めませんでした'); });
+      });
+      out.sizes = sfc_table_(today, out.until, stock, ship, plans);
     } catch (e) {
       out.error = String(e && e.message || e);
     }
