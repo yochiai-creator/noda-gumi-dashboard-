@@ -302,18 +302,33 @@ function pplan_parseMonthly_(text, daysInMonth) {
 /* 「＋」の直後から、カンマ付きの数（＝月計）に当たるまで数を拾う。 */
 function pplan_readPlanRow_(rest, dim, sum) {
   var tk = /(\d{1,3}(?:,\d{3})+)|(\d+)/g;
-  var nums = [], total = null, m;
+  var nums = [], totals = [], m;
   while ((m = tk.exec(rest)) !== null) {
-    if (m[1]) { total = Number(m[1].replace(/,/g, '')); break; }
+    if (m[1]) {
+      totals.push(Number(m[1].replace(/,/g, '')));
+      // ★ 12/7 月計が2つ続くことがある（Rev で増産したとき「16,000 19,600」＝元の計画と変えた計画）。続くカンマ付きの数も拾う
+      var next = /^\s*(\d{1,3}(?:,\d{3})+)/.exec(rest.substring(tk.lastIndex));
+      while (next) {
+        totals.push(Number(next[1].replace(/,/g, '')));
+        tk.lastIndex += next[0].length;
+        next = /^\s*(\d{1,3}(?:,\d{3})+)/.exec(rest.substring(tk.lastIndex));
+      }
+      break;
+    }
     nums.push(Number(m[2]));
     if (nums.length > 70) break;   // 月計に当たらないまま流れた＝別の行
   }
-  if (total == null || nums.length < 3) return null;
+  if (!totals.length || nums.length < 3) return null;
 
   var days = nums.slice(1);        // 先頭は前月からの繰り越し
   var head = days.slice(0, dim);
-  var pick = sum(head) === total ? head : (sum(days) === total ? days : null);
-  return { 月計: total, 日別: pick, 日別が読めた: pick != null };
+  // 日別の和と合う月計を採る。どれとも合わなければ最後（変えたあとの計画）
+  var total = totals[totals.length - 1], pick = null;
+  for (var i = totals.length - 1; i >= 0 && !pick; i--) {
+    if (sum(head) === totals[i]) { total = totals[i]; pick = head; }
+    else if (sum(days) === totals[i]) { total = totals[i]; pick = days; }
+  }
+  return { 月計: total, 日別: pick, 日別が読めた: pick != null, 元の月計: totals.length > 1 ? totals[0] : null };
 }
 
 /* その月のPDFのうち、Rev番号が一番大きいもの。無ければ「仮」を使う。 */

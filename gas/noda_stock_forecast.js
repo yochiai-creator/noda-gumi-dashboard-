@@ -158,6 +158,8 @@ function sfc_table_(today, until, stock, ship, plans, insp, unins) {
       var come = useInsp && iq != null ? iq : (made >= today ? (dayP(made) || 0) : (!useInsp && made === yest) ? pend : 0);
       inv += (p || 0) - (sh || 0);
       ready += come - (sh || 0);
+      // 出せる在庫は在庫より多くならない（数がそろわないときの見え方を守る）
+      if (ready > inv) ready = inv;
       return { 日付: dt, 生産: p, 出荷: sh, 在庫: inv, 出せる在庫: ready, 出せるようになる: come, 受検: iq };
     });
     // その日に新しく出せる本数 ＝ その日から先でいちばん少ない「出せる在庫」
