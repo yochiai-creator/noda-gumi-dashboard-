@@ -315,6 +315,9 @@ function harvestDailyData() {
     out.cMaster = { error: String(err) };
     Logger.log('機種マスタの取込で例外: ' + String(err));
   }
+  // ★ 12/7 受検予定表をメールの添付から 【生産】>001_容器工場>年>受検予定表 に保存（noda_insp_save.js）
+  try { out.inspPlans = saveInspectionPlans(); }
+  catch (err) { out.inspPlans = { error: String(err) }; Logger.log('受検予定表の保存で例外: ' + String(err)); }
   /* ★ 12/5 基幹の在庫の出入り（在庫照会CSVを前の日と比べて、消えた番号・増えた番号を貯める）。
        CSVは2週間ほどで消えるので毎晩やる。月ごとの出荷の突き合わせに使う（noda_kikan_flow.js）。 */
   if (left() > 60 * 1000) {
