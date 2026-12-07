@@ -3074,7 +3074,12 @@ function StockForecast() {
     },
     "data-forecast-short": "1"
   }, md(S.足りなくなる日), " \u306B\u5728\u5EAB\u304C\u30DE\u30A4\u30CA\u30B9\u306B\u306A\u308A\u307E\u3059\uFF08\u914D\u8ECA\u8868\u306E\u51FA\u8377\u306B\u3001\u5728\u5EAB\u3068\u751F\u7523\u304C\u8FFD\u3044\u3064\u304B\u306A\u3044\uFF09"), S.予算の出荷計 > 0 && /*#__PURE__*/React.createElement("div", {
-    className: "text-[11px] text-slate-600 space-y-0.5",
+    className: "text-[11px] text-slate-600",
+    style: {
+      display: "flex",
+      flexDirection: "column",
+      gap: 2
+    },
     "data-forecast-budget-note": "1"
   }, /*#__PURE__*/React.createElement("p", null, "\u300C\u4E88\u300D\u306E\u4ED8\u3044\u305F\u51FA\u8377\u306F\u3001\u914D\u8ECA\u8868\u304C\u307E\u3060\u66F8\u3051\u3066\u3044\u306A\u3044\u65E5\u306B\u5165\u308C\u305F\u4E88\u7B97\u9054\u6210\u306E\u7406\u8AD6\u5024\u3067\u3059\uFF08", data.予算の元 || "予算", data.配車表まで ? "。配車表は " + md(data.配車表まで) + " まで" : "", "\uFF09\u3002"), Object.keys(data.予算の計算 || {}).sort().map(ym => {
     const c = data.予算の計算[ym] && data.予算の計算[ym][S.size];

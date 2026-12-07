@@ -1447,7 +1447,7 @@ function StockForecast() {
                 </p>
               )}
               {S.予算の出荷計 > 0 && (
-                <div className="text-[11px] text-slate-600 space-y-0.5" data-forecast-budget-note="1">
+                <div className="text-[11px] text-slate-600" style={{ display: "flex", flexDirection: "column", gap: 2 }} data-forecast-budget-note="1">
                   <p>「予」の付いた出荷は、配車表がまだ書けていない日に入れた予算達成の理論値です（{data.予算の元 || "予算"}{data.配車表まで ? "。配車表は " + md(data.配車表まで) + " まで" : ""}）。</p>
                   {Object.keys(data.予算の計算 || {}).sort().map((ym) => {
                     const c = data.予算の計算[ym] && data.予算の計算[ym][S.size];
