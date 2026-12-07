@@ -10,7 +10,7 @@
  *   生産       … 容器班別日程計画（その月のPDF。Rev の大きいもの）の日別。工程は「品」（加工より後）の行。
  *                その月のPDFが無い・日別が読めない日は「計画なし」（0で数える）
  *   在庫       … 実在庫 ＋ 生産 − 出荷（毎日つみ上げる）
- *   出荷可能   … その日に新しく出せる本数 ＝ その日から先でいちばん少ない「出せる在庫」（先の出荷を食わないように）
+ *   出荷可能   … その日の出せる在庫（受検が済んだ在庫 − その日までの出荷）。★ 12/8 から先の出荷は引かない
  *                ★ 12/7 落合さん「生産の日の翌々日が出荷可能になる」：出せる在庫は、作った日の2日後に増える。
  *                  昨日つくった分（日程計画の昨日の日別）は実在庫には入っているが、出せるのは明日から。
  *                ★ 12/7 受検予定表（「２６年１２月受検予定表 Rev1.xls」）があれば、出せる在庫は受検の日に受検本数だけ増える。
@@ -162,9 +162,10 @@ function sfc_table_(today, until, stock, ship, plans, insp, unins) {
       if (ready > inv) ready = inv;
       return { 日付: dt, 生産: p, 出荷: sh, 在庫: inv, 出せる在庫: ready, 出せるようになる: come, 受検: iq };
     });
-    // その日に新しく出せる本数 ＝ その日から先でいちばん少ない「出せる在庫」
-    var minAhead = Infinity;
-    for (var k = rows.length - 1; k >= 0; k--) { minAhead = Math.min(minAhead, rows[k].出せる在庫); rows[k].出荷可能 = minAhead; }
+    /* ★ 12/8 落合さん「出荷可能本数がおかしい」→「その日の出せる在庫を見たい」：
+         出荷可能＝その日の出せる在庫（受検が済んだ在庫から、その日までの出荷を引いたもの）。先の出荷は引かない。
+         （前は「その日から先でいちばん少ない出せる在庫」だった。先に不足する日があると前の日も全部その数になっていた） */
+    rows.forEach(function (r) { r.出荷可能 = r.出せる在庫; });
     var low = rows.reduce(function (a, r) { return r.在庫 < a.在庫 ? r : a; }, rows[0]);
     var short = rows.filter(function (r) { return r.在庫 < 0; })[0] || null;
     var sum = function (k) { return rows.reduce(function (a, r) { return a + (r[k] || 0); }, 0); };
