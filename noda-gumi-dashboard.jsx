@@ -1447,9 +1447,18 @@ function StockForecast() {
                 </p>
               )}
               {S.予算の出荷計 > 0 && (
-                <p className="text-[11px] text-slate-600" data-forecast-budget-note="1">
-                  「予」の付いた出荷は、配車表がまだ書けていない週に入れた予算の日割りです（{data.予算の元 || "予算"}・理論値{data.配車表まで ? "。配車表は " + md(data.配車表まで) + " まで" : ""}）。
-                </p>
+                <div className="text-[11px] text-slate-600 space-y-0.5" data-forecast-budget-note="1">
+                  <p>「予」の付いた出荷は、配車表がまだ書けていない日に入れた予算達成の理論値です（{data.予算の元 || "予算"}{data.配車表まで ? "。配車表は " + md(data.配車表まで) + " まで" : ""}）。</p>
+                  {Object.keys(data.予算の計算 || {}).sort().map((ym) => {
+                    const c = data.予算の計算[ym] && data.予算の計算[ym][S.size];
+                    if (!c || !c.日数) return null;
+                    return (
+                      <p key={ym} className="tabular-nums" data-forecast-budget-month={ym}>
+                        {Number(ym.slice(5, 7))}月：予算 {fmt(c.予算)} − 出荷済 {fmt(c.出荷済)} − 配車表 {fmt(c.配車表)} ＝ 残り {fmt(c.残り)} → {c.日数}日で <b style={{ color: VIZ.ink }}>1日 {fmt(c.一日)}本</b>
+                      </p>
+                    );
+                  })}
+                </div>
               )}
               <div className="rounded-md border border-slate-200 overflow-hidden" data-forecast-table="1">
                 <div className="flex text-[10px] font-semibold text-slate-500 bg-slate-50 px-2 py-1.5 tabular-nums">
@@ -1481,7 +1490,7 @@ function StockForecast() {
           {data && !data.error && (
             <Help label="この表の出し方">
               在庫は、受検が済んだ容器だけです。アプリの置場の本数（{data.在庫の元 || "野外置場"}）から未受検を引き、毎日「受検」（受検予定表が無い月は作った日の翌々日）を足して「出荷」を引いたものです。
-              出荷は配車表のその日の合計です。配車表がまだ書けていない週（50kg・20kg とも出荷が0の週）は、{data.予算の元 || "予算"}の月の本数を月〜金（年末年始・祝日を除く）で日割りして入れています（「予」）。生産は容器班別日程計画の日別（{(data.plans || []).map((p) => p.ファイル).join("・") || "—"}。「品」の行）です。
+              出荷は配車表のその日の合計です。配車表がまだ書けていない週（50kg・20kg とも出荷が0の週）は、予算を達成するための理論値を入れています（「予」）。理論値＝（{data.予算の元 || "予算"}の月の本数 − 今月の出荷済（指図書）− 配車表に書いてある分）÷ 書けていない週の出荷日（月〜金。年末年始・祝日を除く）。生産は容器班別日程計画の日別（{(data.plans || []).map((p) => p.ファイル).join("・") || "—"}。「品」の行）です。
               出荷可能は、その日に出せる在庫です。在庫のうち受検が済んだ容器から、その日までの配車表の出荷と、指図書で引当済み（その日より後に出荷するもの）を引いたものです。作った容器は受検の日から出せるとして数えます（受検予定表{(data.insp || []).length ? "：" + data.insp.map((x) => x.ファイル).join("・") : "が無い月は作った日の翌々日"}。今日の出せる在庫は置場の本数から生産ロットの未受検を引いたもの）。
             </Help>
           )}
