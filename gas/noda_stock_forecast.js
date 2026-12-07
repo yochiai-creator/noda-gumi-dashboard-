@@ -126,7 +126,7 @@ function sfc_weekWritten_(ship, mon) {
 function sfc_monday_(dt) { var w = sfc_day_(dt).getUTCDay(); return sfc_add_(dt, -((w + 6) % 7)); }
 
 /* ★ 12/8 落合さん「予算達成する為の理論値入れて」：月の予算を達成するのに、配車表がまだの日に1日何本出せばよいか（純関数）。
-     残り ＝ 予算 − 出荷済（今日より前。指図書の出荷希望日）− 配車表（今日から月末まで、書けている日）
+     残り ＝ 予算 − 出荷済（今月の今日より前。配車表の合計）− 配車表（今日から月末まで、書けている日）
      1日 ＝ 残り ÷ 日数（今日から月末までの出荷日のうち、配車表が書けていない週の日。月〜金・年末年始と祝日を除く）
      月は今日から until まで。done: { 'yyyy-MM': { '50kg': n, '20kg': n } }
    → { 'yyyy-MM': { '50kg': { 予算, 出荷済, 配車表, 残り, 日数, 一日 }, … } } */
@@ -351,7 +351,7 @@ function sfc_diag_(name, text) {
 
 /* 画面から */
 function getStockForecast(force) {
-  return nc_cached_('stockForecast11', force, 1800, function () {
+  return nc_cached_('stockForecast12', force, 1800, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, until: '', at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 csv: '', csvDay: '', plans: [], sizes: [], notes: [] };
@@ -373,8 +373,12 @@ function getStockForecast(force) {
       if (!shipDays.length) out.notes.push('配車表に今日から先の日がありません');
       // ★ 12/8 配車表が書けていない週は予算の日割り（理論値）。表は30日先まで
       out.until = sfc_add_(today, SFC_CONFIG.DAYS - 1);
-      var done = {};
-      try { done = sfc_shipped_(shipact_index_().byDate || {}, today); } catch (eS) { out.notes.push('指図書が読めませんでした（今月の出荷済を0で計算）'); }
+      /* ★ 12/8 落合さん「配車の出荷済み本数引いたら？」：今月の出荷済は配車表の今日より前の日の合計（前は指図書の出荷希望日） */
+      var done = {}, past = sfc_dispatch_(values, dgrid_findBlocks_(values), today.slice(0, 7) + '-01', sfc_add_(today, -1));
+      Object.keys(past).forEach(function (dt) {
+        var m = done[dt.slice(0, 7)] = done[dt.slice(0, 7)] || {};
+        SFC_CONFIG.SIZES.forEach(function (s) { m[s] = (m[s] || 0) + (past[dt][s] || 0); });
+      });
       out.予算の計算 = sfc_budgetCalc_(ship, today, out.until, SFC_CONFIG.BUDGET, done);
       ship = sfc_fillBudget_(ship, today, out.until, SFC_CONFIG.BUDGET, done);
       out.予算の元 = SFC_CONFIG.BUDGET_SRC;
