@@ -142,6 +142,13 @@ function sfc_alloc_(ranges, today) {
     if (!r || !r.prefix || r.a == null || r.b == null || !r.date || r.date <= today) return;
     var size = String(r.size || '');
     if (SFC_CONFIG.SIZES.indexOf(size) < 0) return;
+    /* ★ 12/8 落合さん（20kg 12/8 の出荷可能が −6,199）：指図書の番号の範囲がおかしく読まれたもの
+         （26-61012 は 10本なのに HXR 391〜9400）は、範囲でなく指図書の本数で数える */
+    var qty = Number(r.qty) || 0;
+    if (qty > 0 && r.b - r.a + 1 > qty) {
+      first['本数|' + r.no + '|' + r.prefix + '|' + r.a + '|' + r.b] = { date: r.date, size: size, n: qty };
+      return;
+    }
     for (var n = r.a; n <= r.b; n++) {
       var k = String(r.prefix).toUpperCase() + '|' + n;
       if (!first[k] || first[k].date > r.date) first[k] = { date: r.date, size: size };
@@ -150,7 +157,7 @@ function sfc_alloc_(ranges, today) {
   var out = {};
   Object.keys(first).forEach(function (k) {
     var e = first[k], o = out[e.date] = out[e.date] || {};
-    o[e.size] = (o[e.size] || 0) + 1;
+    o[e.size] = (o[e.size] || 0) + (e.n || 1);
   });
   return out;
 }
@@ -250,7 +257,7 @@ function sfc_diag_(name, text) {
 
 /* 画面から */
 function getStockForecast(force) {
-  return nc_cached_('stockForecast8', force, 1800, function () {
+  return nc_cached_('stockForecast9', force, 1800, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, until: '', at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 csv: '', csvDay: '', plans: [], sizes: [], notes: [] };
