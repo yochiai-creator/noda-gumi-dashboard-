@@ -5,7 +5,7 @@
  *
  * ★ 12/7 2回目（落合さん「違う」→ 出荷予定は配車表、生産予定は容器班別日程計画の日別、日ごとの表で）。
  *   サイズは配車表と日程計画にある 50kg・20kg。今日から配車表に日付がある最後の日まで（30日まで）。
- *   今の在庫   … 基幹の在庫照会CSV（いちばん新しいもの）の実在庫数
+ *   今の在庫   … アプリの置場の本数（野外置場の屋外・屋内＋入込場のそのほかの区画）。★ 在庫照会CSVの実在庫数は空だった
  *   出荷       … 配車表のその日の合計（20k・50k の本数の列の「合計」の行）
  *   生産       … 容器班別日程計画（その月のPDF。Rev の大きいもの）の日別。工程は「品」（加工より後）の行。
  *                その月のPDFが無い・日別が読めない日は「計画なし」（0で数える）
@@ -39,6 +39,17 @@ function sfc_kikanStock_(values) {
     out[size].実在庫 += num(r[10]);
     if (spec) out[size].仕様つき += num(r[12]); else out[size].引当可能 += num(r[12]);
   });
+  return out;
+}
+
+/* 置場の本数 → サイズごとの在庫（純関数）。recs: yardReadAllRecords_()、other: yardin_readOther_() */
+function sfc_yardStock_(recs, other) {
+  var out = { '50kg': { 実在庫: 0 }, '20kg': { 実在庫: 0 } };
+  (recs || []).forEach(function (r) {
+    out['50kg'].実在庫 += Number(r.a50) || 0;
+    out['20kg'].実在庫 += Number(r.a20) || 0;
+  });
+  if (other) { out['50kg'].実在庫 += Number(other.a50) || 0; out['20kg'].実在庫 += Number(other.a20) || 0; }
   return out;
 }
 
@@ -191,9 +202,22 @@ function sfc_inspRead_(file) {
   }
 }
 
+/* 日別が読めなかったとき、PDFから起こした本文をシート「診断_日程計画」に残す（読み方を直すため。上書き） */
+function sfc_diag_(name, text) {
+  try {
+    var ss = yardGetSpreadsheet_(), sh = ss.getSheetByName('診断_日程計画') || ss.insertSheet('診断_日程計画');
+    sh.clear();
+    var t = String(text || ''), rows = [[name, Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm')]];
+    for (var i = 0; i < t.length && rows.length < 60; i += 1500) rows.push([t.substring(i, i + 1500), '']);
+    var rg = sh.getRange(1, 1, rows.length, 2);
+    rg.setNumberFormat('@');
+    rg.setValues(rows);
+  } catch (e) { Logger.log('診断を残せませんでした: ' + e); }
+}
+
 /* 画面から */
 function getStockForecast(force) {
-  return nc_cached_('stockForecast4', force, 1800, function () {
+  return nc_cached_('stockForecast5', force, 1800, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, until: '', at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 csv: '', csvDay: '', plans: [], sizes: [], notes: [] };
@@ -202,7 +226,10 @@ function getStockForecast(force) {
       out.csv = f.getName();
       var dk = inv_fileDateKey_(out.csv);
       out.csvDay = dk ? String(dk).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : '';
-      var stock = sfc_kikanStock_(inv_readCsv_(f));
+      /* ★ 12/7 在庫照会CSVは実在庫数が空（引当可能数だけ）だったので、始まりの在庫はアプリの置場の本数にする
+           （野外置場の全部の置場＝屋外・屋内（入込場と連動）＋ヤードマップのそのほかの区画）。 */
+      var stock = sfc_yardStock_(yardReadAllRecords_(), typeof yardin_readOther_ === 'function' ? yardin_readOther_() : null);
+      out.在庫の元 = '野外置場（屋外・屋内）＋入込場のそのほかの区画';
       // 出荷：配車表
       var src = dgrid_getSourceSheet_();
       if (!src.sheet) throw new Error('配車表が読めません');
@@ -219,7 +246,9 @@ function getStockForecast(force) {
         var y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7));
         var pf = pplan_latestMonthly_(y, mo);
         if (!pf) { plans[ym] = null; out.notes.push(mo + '月の容器班別日程計画がまだありません（その月の生産は「計画なし」）'); return; }
-        plans[ym] = sfc_planDays_(pplan_monthlyText_(pf.file), new Date(y, mo, 0).getDate());
+        var ptext = pplan_monthlyText_(pf.file);
+        plans[ym] = sfc_planDays_(ptext, new Date(y, mo, 0).getDate());
+        if (!plans[ym]['50kg'] || !plans[ym]['20kg']) sfc_diag_(pf.name, ptext);
         out.plans.push({ 月: ym, ファイル: pf.name,
                          読めた: SFC_CONFIG.SIZES.filter(function (s) { return plans[ym][s]; }) });
         SFC_CONFIG.SIZES.forEach(function (s) { if (!plans[ym][s]) out.notes.push(pf.name + ' の ' + s + ' の日別が読めませんでした'); });
