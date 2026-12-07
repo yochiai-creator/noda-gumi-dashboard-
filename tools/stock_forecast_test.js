@@ -163,8 +163,11 @@ console.log('■ 受検予定表（12月 Rev1 と同じ並び）');
   const b50 = big.find((x) => x.size === '50kg');
   chk('★今日出せる本数・いちばん少ない日・最後の日の在庫', new RegExp('今日 出せる本数\\s+' + Math.max(0, b50.今日の出荷可能).toLocaleString() + '本').test(t) && /いちばん少ない日/.test(t) && new RegExp('12/22\\(火\\)の在庫\\s+' + b50.終わりの在庫.toLocaleString() + '本').test(t), t.slice(0, 400));
   const tb = await page.evaluate(() => document.querySelector('[data-forecast-table]').innerText);
-  chk('★配車表が書けていない週は予算達成の理論値（「予」と計算の内訳）', /12\/21\(月\)\s+\+1,700\s+−2,555予/.test(t) && /「予」の付いた出荷は、配車表がまだ書けていない日に入れた予算達成の理論値です（下期予算（8\/12）。配車表は 12\/15\(火\) まで）/.test(t) &&
+  chk('★配車表が書けていない週は予算達成の理論値（「予」と計算の内訳）', /12\/21\(月\)\s+\+1,700\s+−2,555\s/.test(t) && !/予\s/.test(t) && /紫の出荷は予定です。配車表がまだ書けていない週の平日に、予算達成の理論値を日割りで入れています（下期予算（8\/12）。配車表は 12\/15\(火\) まで）/.test(t) &&
     /12月：予算 19,031 − 出荷済 0 − 配車表 3,700 ＝ 残り 15,331 → 6日で 1日 2,555本/.test(t), t.slice(0, 900));
+  const bc = await page.evaluate(() => [...document.querySelectorAll('[data-forecast-row] [data-forecast-budget]')].map((e) => getComputedStyle(e).color));
+  const nc = await page.evaluate(() => getComputedStyle(document.querySelector('[data-forecast-row="2026-12-07"] span:nth-child(3)')).color);
+  chk('★予定（理論値）は字の色を変える（紫）・配車表の出荷はそのまま', bc.length > 0 && bc.every((c) => c === 'rgb(124, 58, 237)') && nc !== 'rgb(124, 58, 237)', [bc, nc]);
   chk('★月の生産（日程計画）も出す（50キロ生産2万）', /12月の生産 19,600本（日程計画・50kg）/.test(t) && /今日から 生産/.test(t), t.slice(0, 500));
   chk('★日ごとの表がはじめから出る（生産＋・出荷−・在庫・出荷可能）', /12\/7\(月\)\s+—\s+−300\s+4,700/.test(tb) && /12\/8\(火\)\s+\+1,700\s+−900\s+3,800/.test(tb) && /12\/12\(土\)\s+—\s+—/.test(tb), tb.slice(0, 300));
   chk('グラフははじめはたたむ', await page.locator('[data-forecast-chart]').count() === 0);
