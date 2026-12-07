@@ -9,7 +9,8 @@
  *   出荷       … 配車表のその日の合計（20k・50k の本数の列の「合計」の行）
  *   生産       … 容器班別日程計画（その月のPDF。Rev の大きいもの）の日別。工程は「品」（加工より後）の行。
  *                その月のPDFが無い・日別が読めない日は「計画なし」（0で数える）
- *   在庫       … 実在庫 ＋ 生産 − 出荷（毎日つみ上げる）
+ *   在庫       … 受検が済んだ容器だけ：置場の本数 − 未受検 ＋ 受検（無い月は作った日の翌々日）− 出荷（毎日つみ上げる）
+ *                ★ 12/8 落合さん「在庫は未受検引いて」（前は 置場＋生産−出荷 で未受検も入っていた）
  *   出荷可能   … その日の出せる在庫（受検が済んだ在庫 − その日までの出荷）− 引当済（指図書で、その日より後に出荷するもの）。
  *                ★ 12/8 落合さん「その日の出せる在庫を見たい」「引き当て済みは引いて」
  *                ★ 12/7 落合さん「生産の日の翌々日が出荷可能になる」：出せる在庫は、作った日の2日後に増える。
@@ -172,17 +173,17 @@ function sfc_table_(today, until, stock, ship, plans, insp, unins, alloc) {
     };
     var useInsp = !!(insp && insp[today.slice(0, 7)] && insp[today.slice(0, 7)][s]);
     var yest = sfc_add_(today, -1), pend = useInsp ? ((unins && unins[s]) || 0) : (dayP(yest) || 0);
-    var ready = start - pend;
+    /* ★ 12/8 落合さん「在庫は未受検引いて」：在庫の列も受検が済んだ容器だけ。
+         始まり＝置場の本数 − 未受検（受検待ち）。毎日 ＋受検（受検予定表が無い月は作った日の翌々日）− 出荷。
+         （前は 在庫＝置場＋生産−出荷 で、未受検も入っていた）。出せる在庫は在庫と同じ */
+    inv = start - pend;
     var rows = dates.map(function (dt) {
       var p = dayP(dt);
       var sh = ship[dt] ? (ship[dt][s] || 0) : null;
       var made = sfc_add_(dt, -2), iq = dayI(dt);
       var come = useInsp && iq != null ? iq : (made >= today ? (dayP(made) || 0) : (!useInsp && made === yest) ? pend : 0);
-      inv += (p || 0) - (sh || 0);
-      ready += come - (sh || 0);
-      // 出せる在庫は在庫より多くならない（数がそろわないときの見え方を守る）
-      if (ready > inv) ready = inv;
-      return { 日付: dt, 生産: p, 出荷: sh, 在庫: inv, 出せる在庫: ready, 出せるようになる: come, 受検: iq };
+      inv += come - (sh || 0);
+      return { 日付: dt, 生産: p, 出荷: sh, 在庫: inv, 出せる在庫: inv, 出せるようになる: come, 受検: iq };
     });
     /* ★ 12/8 落合さん「出荷可能本数がおかしい」→「その日の出せる在庫を見たい」：
          出荷可能＝その日の出せる在庫（受検が済んだ在庫から、その日までの出荷を引いたもの）。先の出荷は引かない。
@@ -249,7 +250,7 @@ function sfc_diag_(name, text) {
 
 /* 画面から */
 function getStockForecast(force) {
-  return nc_cached_('stockForecast6', force, 1800, function () {
+  return nc_cached_('stockForecast7', force, 1800, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, until: '', at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 csv: '', csvDay: '', plans: [], sizes: [], notes: [] };
