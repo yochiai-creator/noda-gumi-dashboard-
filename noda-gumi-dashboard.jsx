@@ -2021,7 +2021,7 @@ function BigOrders({ list }) {
    アプリを開いたら最初に出る画面。今日の出荷と、気をつけること（ほかのタブの数字を集めたもの）を1画面で。
    どの行もタップすると、くわしいタブへ。番号で調べるもここで使える。 */
 const HOME_LEVEL = { red: ["#fee2e2", "#b91c1c", "!"], amber: ["#fef3c7", "#b45309", "!"], info: ["#ede9fe", "#6d28d9", "i"] };
-const HOME_TAB_NAME = { orders: "受注", ship: "出荷", yard: "在庫・置場", yardcap: "在庫・置場", stock: "在庫・置場", dispatch: "出荷", arm: "出荷", actuals: "生産・実績", prod: "生産・実績" };
+const HOME_TAB_NAME = { orders: "受注", ship: "出荷", yard: "在庫", yardcap: "在庫", stock: "在庫", dispatch: "出荷", arm: "出荷", actuals: "生産", prod: "生産" };
 function HomeTab({ data, onGo, onRefresh }) {
   const fmt = (n) => (n == null ? "—" : Number(n).toLocaleString());
   const ship = (data && data.ship) || {};
@@ -6395,12 +6395,13 @@ export default function App() {
 
   /* ★ 12/8 落合さん「全体的タブだったり中身だったり整理出来る？」→ 8つを5つに。
        前のタブの名前（#yardcap など）は新しいタブへ読み替える */
+  // ★ 12/8 落合さん「今日、受注、出荷、在庫、生産にして」→ 並びと名前を短く
   const tabs = [
     { id: "home", label: "今日" },
-    { id: "ship", label: "出荷" },
-    { id: "stock", label: "在庫・置場" },
     { id: "orders", label: "受注" },
-    { id: "prod", label: "生産・実績" },
+    { id: "ship", label: "出荷" },
+    { id: "stock", label: "在庫" },
+    { id: "prod", label: "生産" },
   ];
 
   // force が true のときはキャッシュを無視して取り直す（更新ボタン・編集直後用）。
@@ -7016,9 +7017,9 @@ export default function App() {
   const tabHeaders = {
     home: { title: "今日", subtitle: dateLabel },
     ship: { title: "出荷", subtitle: dateLabel },
-    stock: { title: "在庫・置場", subtitle: dateLabel },
+    stock: { title: "在庫", subtitle: dateLabel },
     orders: { title: "受注", subtitle: dateLabel },
-    prod: { title: "生産・実績", subtitle: dateLabel },
+    prod: { title: "生産", subtitle: dateLabel },
   };
   const currentHeader = tabHeaders[tab] || tabHeaders.home;
 

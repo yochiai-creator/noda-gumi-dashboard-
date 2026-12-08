@@ -135,7 +135,8 @@ const REPLY = {
     else { fail++; console.log('  ★NG ', name, extra === undefined ? '' : JSON.stringify(extra)); } };
 
   const tab = page.locator('[data-tab="stock"]');
-  chk('「在庫・置場」タブがある（12/8 野外置場とヤード・現場をまとめた）', await tab.count() > 0 && (await tab.innerText()) === '在庫・置場');
+  chk('「在庫」タブがある（12/8 野外置場とヤード・現場をまとめた）', await tab.count() > 0 && (await tab.innerText()) === '在庫');
+  chk('★タブの並びは 今日・受注・出荷・在庫・生産', (await page.locator('[data-tab]').allInnerTexts()).join('・') === '今日・受注・出荷・在庫・生産', await page.locator('[data-tab]').allInnerTexts());
   await tab.click();
   await page.waitForTimeout(300); await page.$eval('[data-sub="yard"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(1200);
