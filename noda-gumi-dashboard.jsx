@@ -1448,7 +1448,7 @@ function StockForecast() {
               )}
               {S.予算の出荷計 > 0 && (
                 <div className="text-[11px] text-slate-600" style={{ display: "flex", flexDirection: "column", gap: 2 }} data-forecast-budget-note="1">
-                  <p><b style={{ color: "#7c3aed" }}>紫の出荷</b>は予定です。配車表が空いた平日に、予算達成の理論値を日割りで入れています（{data.予算の元 || "予算"}{data.配車表まで ? "。配車表は " + md(data.配車表まで) + " まで" : ""}）。</p>
+                  <p><b style={{ color: "#7c3aed" }}>紫の「予」の出荷</b>は予定です。配車表が空いた平日に、予算達成の理論値を日割りで入れています（{data.予算の元 || "予算"}{data.配車表まで ? "。配車表は " + md(data.配車表まで) + " まで" : ""}）。</p>
                   {Object.keys(data.予算の計算 || {}).sort().map((ym) => {
                     const c = data.予算の計算[ym] && data.予算の計算[ym][S.size];
                     if (!c || !c.日数) return null;
@@ -1475,7 +1475,7 @@ function StockForecast() {
                       <span style={{ width: 58, color: w === 0 ? "#b91c1c" : w === 6 ? "#1d4ed8" : undefined }}>{md(r.日付)}</span>
                       <span style={{ flex: 1, textAlign: "right", color: r.生産 ? "#15803d" : VIZ.muted }}>{r.生産 == null ? "計画なし" : r.生産 ? "+" + fmt(r.生産) : "—"}</span>
                       {S.受検予定表 && <span style={{ flex: 1, textAlign: "right", color: r.受検 ? "#0369a1" : VIZ.muted }}>{r.受検 == null ? "なし" : r.受検 ? fmt(r.受検) : "—"}</span>}
-                      <span style={{ flex: 1, textAlign: "right", color: r.出荷 ? (r.予算 ? "#7c3aed" : "#c2410c") : VIZ.muted }} data-forecast-budget={r.予算 ? "1" : undefined}>{r.出荷 ? "−" + fmt(r.出荷) : "—"}</span>
+                      <span style={{ flex: 1, textAlign: "right", color: r.出荷 ? (r.予算 ? "#7c3aed" : "#c2410c") : VIZ.muted }} data-forecast-budget={r.予算 ? "1" : undefined}>{r.出荷 ? "−" + fmt(r.出荷) + (r.予算 ? "予" : "") : "—"}</span>
                       <span style={{ flex: 1, textAlign: "right", color: r.在庫 < 0 ? "#b91c1c" : undefined }}>{fmt(r.在庫)}</span>
                       <span style={{ flex: 1.2, textAlign: "right", fontWeight: 700, color: r.出荷可能 < 0 ? "#b91c1c" : "#15803d" }}>{fmt(r.出荷可能)}</span>
                     </div>
@@ -1490,7 +1490,7 @@ function StockForecast() {
           {data && !data.error && (
             <Help label="この表の出し方">
               在庫は、受検が済んだ容器だけです。アプリの置場の本数（{data.在庫の元 || "野外置場"}）から未受検を引き、毎日「受検」（受検予定表が無い月は作った日の翌々日）を足して「出荷」を引いたものです。
-              出荷は配車表のその日の合計です。配車表が空いた平日（明日から。そのサイズの出荷が0の日。年末年始・祝日を除く）には、予算を達成するための理論値を日割りで入れています（紫の字）。理論値＝（{data.予算の元 || "予算"}の月の本数 − 今月の出荷済（配車表の今日より前の日）− 配車表に書いてある分）÷ 空いた日の数。生産は容器班別日程計画の日別（{(data.plans || []).map((p) => p.ファイル).join("・") || "—"}。「品」の行）です。
+              出荷は配車表のその日の合計です。配車表が空いた平日（明日から。そのサイズの出荷が0の日。年末年始・祝日を除く）には、予算を達成するための理論値を日割りで入れています（紫の字・「予」）。理論値＝（{data.予算の元 || "予算"}の月の本数 − 今月の出荷済（配車表の今日より前の日）− 配車表に書いてある分）÷ 空いた日の数。生産は容器班別日程計画の日別（{(data.plans || []).map((p) => p.ファイル).join("・") || "—"}。「品」の行）です。
               出荷可能は、その日に出せる在庫です。在庫のうち受検が済んだ容器から、その日までの配車表の出荷と、指図書で引当済み（その日より後に出荷するもの）を引いたものです。作った容器は受検の日から出せるとして数えます（受検予定表{(data.insp || []).length ? "：" + data.insp.map((x) => x.ファイル).join("・") : "が無い月は作った日の翌々日"}。今日の出せる在庫は置場の本数から生産ロットの未受検を引いたもの）。
             </Help>
           )}
