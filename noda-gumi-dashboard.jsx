@@ -1638,8 +1638,8 @@ function ShipProgressTab({ data, staff, worker, onWorker, onStep, onCancel, onAd
   const knownWorker = worker && names.indexOf(worker) >= 0;
 
   // ★ 番号で調べるは進捗とは別に読むので、進捗が読み込み中・エラーでも出す
-  if (!data) return <div className="space-y-4"><TraceBox /><ShipReady /><StockForecast /><p className="text-xs text-slate-500 py-2">読み込み中…</p></div>;
-  if (data.error) return <div className="space-y-4"><TraceBox /><ShipReady /><StockForecast /><p className="text-xs text-amber-700 py-2">{data.error}</p></div>;
+  if (!data) return <div className="space-y-4"><ShipReady /><p className="text-xs text-slate-500 py-2">読み込み中…</p></div>;
+  if (data.error) return <div className="space-y-4"><ShipReady /><p className="text-xs text-amber-700 py-2" style={{ overflowWrap: "anywhere" }}>{data.error}</p></div>;
   const days = data.days || [];
   const n = (v) => Number(v || 0).toLocaleString();
   /* ★ 段階は「指図書 → マーク → ダブルチェック → チェック完了 → 出荷」（10/26 落合さん）。
@@ -1659,9 +1659,7 @@ function ShipProgressTab({ data, staff, worker, onWorker, onStep, onCancel, onAd
         </div>
       )}
       <input ref={camRef} type="file" accept="image/*" capture="environment" onChange={onCamChange} style={{ display: "none" }} data-mark-camera="1" />
-      <TraceBox />
       <ShipReady />
-      <StockForecast />
       {/* AIのキー（持ち主だけに出す。入っていなければマークの写真照合は出さない） */}
       {markAi && !markAi.hasKey && markAi.canSetKey && (
         <Card className="p-3">
@@ -2020,7 +2018,7 @@ function BigOrders({ list }) {
    アプリを開いたら最初に出る画面。今日の出荷と、気をつけること（ほかのタブの数字を集めたもの）を1画面で。
    どの行もタップすると、くわしいタブへ。番号で調べるもここで使える。 */
 const HOME_LEVEL = { red: ["#fee2e2", "#b91c1c", "!"], amber: ["#fef3c7", "#b45309", "!"], info: ["#ede9fe", "#6d28d9", "i"] };
-const HOME_TAB_NAME = { orders: "受注・指図書", ship: "出荷の進捗", yard: "ヤード・現場", yardcap: "野外置場", dispatch: "配車・当日出荷", arm: "アーム出荷予定", actuals: "実績・推移" };
+const HOME_TAB_NAME = { orders: "受注", ship: "出荷", yard: "在庫・置場", yardcap: "在庫・置場", stock: "在庫・置場", dispatch: "出荷", arm: "出荷", actuals: "生産・実績", prod: "生産・実績" };
 function HomeTab({ data, onGo, onRefresh }) {
   const fmt = (n) => (n == null ? "—" : Number(n).toLocaleString());
   const ship = (data && data.ship) || {};
@@ -2806,7 +2804,7 @@ function YardMap({ yardLive, onRefresh }) {
         </div>
         <div className="flex gap-1 ml-auto">
           {[["map", "マップ"], ["list", "一覧"]].map(([v, label]) => (
-            <button key={v} onClick={() => setView(v)}
+            <button key={v} data-view={v} onClick={() => setView(v)}
               className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${view === v ? "text-white" : "text-slate-500 bg-slate-100"}`}
               style={view === v ? { background: NAVY } : undefined}>
               {label}
@@ -5423,7 +5421,7 @@ function StockMoveCard({ locations, staff, worker, onWorker, moves, onMove, onCa
           <option value="">— 名前を選ぶ —</option>
           {names.map((nm) => <option key={nm} value={nm}>{nm}</option>)}
         </select>
-        {names.length === 0 && <span className="text-[11px] text-slate-500">名前は「出荷の進捗」の「名前を足す」で入れられます</span>}
+        {names.length === 0 && <span className="text-[11px] text-slate-500">名前は「出荷」タブの「名前を足す」で入れられます</span>}
       </div>
 
       <div className="flex gap-1.5 flex-wrap">
@@ -5532,7 +5530,65 @@ function StockMoveCard({ locations, staff, worker, onWorker, moves, onMove, onCa
   );
 }
 
-function YardCapacityTab({ summary, data, daily, log, lotData, types, url, onSave, onRefresh,
+/* ★ 12/8 タブ整理：野外置場タブにあった「生産計画」「在庫の推移（日ごと）」を部品にして、生産・実績タブで使う */
+function ProdPlanSection({ plan, prodActual }) {
+  return (
+    <>
+      {/* ---- 今日と今月どれだけ作るか ---- */}
+      <Card className="p-3">
+        <Collapsible tone="card" title="生産計画" defaultOpen={false}
+          note="当日は処理（最終工程）の本数。置場に入ってくるぶん"
+          closedNote={plan && plan.daily && plan.daily.合計
+            ? "当日 " + vizComma(plan.daily.合計) + " 本" : ""}>
+          <ProdPlanCard plan={plan} actual={prodActual} />
+        </Collapsible>
+      </Card>
+
+    </>
+  );
+}
+
+function YardDailyTrendCard({ daily }) {
+  const [pick, setPick] = useState(null);
+  const days = (daily && daily.days) || [];
+  const bounds = days.length > 0 ? vizMonthBounds(days, "日付") : [];
+  return (
+    <>
+      {/* ---- 在庫の推移（日次） ---- */}
+      <Card className="p-3">
+        <Collapsible tone="card" title="在庫の推移（置場・日ごと）" defaultOpen={false}
+          note={days.length > 0 ? days[0].日付 + "〜" : "1日1回ぶんを貯めています"}
+          closedNote={days.length > 0 ? days.length + "日ぶん" : ""}>
+          {days.length === 0 ? (
+            <p className="text-xs text-slate-500 py-2">
+              まだ推移が貯まっていません。毎晩1日ぶんずつ貯まります。
+            </p>
+          ) : days.length === 1 ? (
+            <p className="text-xs text-slate-500 py-2">
+              {days[0].日付} の1日ぶんだけです（合計 {vizComma(days[0].合計)} 本）。
+              2日目からグラフになります。
+            </p>
+          ) : (
+            <div>
+              <InventoryTrendMini label="合計" color={VIZ.s1} dataKey="合計" days={days}
+                bounds={bounds} pick={pick} setPick={setPick} />
+              <InventoryTrendMini label="50kg" color={VIZ.s1} dataKey="50kg" days={days}
+                bounds={bounds} pick={pick} setPick={setPick} />
+              <InventoryTrendMini label="20kg" color={VIZ.s2} dataKey="20kg" days={days}
+                bounds={bounds} pick={pick} setPick={setPick} showX />
+              <p className="text-[10px] mt-1" style={{ color: VIZ.muted }}>
+                ★ 縦軸は0から始めていません（0からだと線が平らになって増減が読めないため）。
+              </p>
+            </div>
+          )}
+        </Collapsible>
+      </Card>
+
+    </>
+  );
+}
+
+function YardCapacityTab({ hideProd, summary, data, daily, log, lotData, types, url, onSave, onRefresh,
                           onAddLot, onInspectLot, onStockInLot, onCancelLot, onPlaceLot, onPlaceBaraLots, onHoldLot, plan, prodActual, saving,
                           staff, worker, onWorker, moves, onMove, onCancelMove, moveSaving, moveMsg }) {
   const [keyword, setKeyword] = useState("");
@@ -5860,45 +5916,8 @@ function YardCapacityTab({ summary, data, daily, log, lotData, types, url, onSav
         </Collapsible>
       </Card>
 
-      {/* ---- 今日と今月どれだけ作るか ---- */}
-      <Card className="p-3">
-        <Collapsible tone="card" title="生産計画" defaultOpen={false}
-          note="当日は処理（最終工程）の本数。置場に入ってくるぶん"
-          closedNote={plan && plan.daily && plan.daily.合計
-            ? "当日 " + vizComma(plan.daily.合計) + " 本" : ""}>
-          <ProdPlanCard plan={plan} actual={prodActual} />
-        </Collapsible>
-      </Card>
-
-      {/* ---- 在庫の推移（日次） ---- */}
-      <Card className="p-3">
-        <Collapsible tone="card" title="在庫の推移" defaultOpen={false}
-          note={days.length > 0 ? days[0].日付 + "〜" : "1日1回ぶんを貯めています"}
-          closedNote={days.length > 0 ? days.length + "日ぶん" : ""}>
-          {days.length === 0 ? (
-            <p className="text-xs text-slate-500 py-2">
-              まだ推移が貯まっていません。毎晩1日ぶんずつ貯まります。
-            </p>
-          ) : days.length === 1 ? (
-            <p className="text-xs text-slate-500 py-2">
-              {days[0].日付} の1日ぶんだけです（合計 {vizComma(days[0].合計)} 本）。
-              2日目からグラフになります。
-            </p>
-          ) : (
-            <div>
-              <InventoryTrendMini label="合計" color={VIZ.s1} dataKey="合計" days={days}
-                bounds={bounds} pick={pick} setPick={setPick} />
-              <InventoryTrendMini label="50kg" color={VIZ.s1} dataKey="50kg" days={days}
-                bounds={bounds} pick={pick} setPick={setPick} />
-              <InventoryTrendMini label="20kg" color={VIZ.s2} dataKey="20kg" days={days}
-                bounds={bounds} pick={pick} setPick={setPick} showX />
-              <p className="text-[10px] mt-1" style={{ color: VIZ.muted }}>
-                ★ 縦軸は0から始めていません（0からだと線が平らになって増減が読めないため）。
-              </p>
-            </div>
-          )}
-        </Collapsible>
-      </Card>
+      {!hideProd && <ProdPlanSection plan={plan} prodActual={prodActual} />}
+      {!hideProd && <YardDailyTrendCard daily={daily} />}
 
       {/* ---- 変更履歴（全体） ---- */}
       <Card className="p-3">
@@ -6241,12 +6260,36 @@ function snapSave_(live, yardLive) {
   } catch (e) { /* 保存できなくても困らない */ }
 }
 
+/* ★ 12/8 タブ整理：出荷タブの中の小さな数字の並び（配車の週・アーム。前はタブの上の大きなタイル） */
+function MiniKpis({ kind, title, items }) {
+  return (
+    <div data-mini-kpi={kind} style={{ marginBottom: -12 }}>
+      <div className="text-[11px] font-semibold text-slate-500 mb-1">{title}</div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(" + Math.min(4, (items || []).length) + ", minmax(0, 1fr))", gap: 6 }}>
+        {(items || []).map((k, i) => (
+          <div key={i} className="rounded-md border border-slate-200 bg-white px-2 py-1.5" style={{ minWidth: 0 }}>
+            <div className="text-[10px] text-slate-500 leading-tight" style={{ overflowWrap: "anywhere" }}>{k.label}</div>
+            <div className="flex items-baseline" style={{ gap: 2 }}>
+              <span className="text-base font-bold tabular-nums text-slate-900">{k.value}</span>
+              <span className="text-[10px] text-slate-400">{k.unit}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ★ 12/8 タブ整理。前のタブ → 新しいタブ（アドレスの #… や「今日」からの飛び先）
+const TAB_ALIAS = { home: "home", ship: "ship", stock: "stock", orders: "orders", prod: "prod",
+  dispatch: "ship", arm: "ship", yard: "stock", yardcap: "stock", actuals: "prod" };
+
 export default function App() {
   // ★ 12/5 開いたら「今日」から。アドレスの末尾に「#orders」などを付けると、そのタブから開く
   const [tab, setTab] = useState(() => {
     try {
       const h = String(window.location.hash || "").replace(/^#/, "");
-      if (["home", "orders", "ship", "yard", "yardcap", "dispatch", "arm", "actuals"].indexOf(h) >= 0) return h;
+      if (TAB_ALIAS[h]) return TAB_ALIAS[h];
     } catch (e) { /* 読めなくても「今日」から */ }
     return "home";
   });
@@ -6296,15 +6339,14 @@ export default function App() {
     });
   };
 
+  /* ★ 12/8 落合さん「全体的タブだったり中身だったり整理出来る？」→ 8つを5つに。
+       前のタブの名前（#yardcap など）は新しいタブへ読み替える */
   const tabs = [
     { id: "home", label: "今日" },
-    { id: "orders", label: "受注・指図書" },
-    { id: "ship", label: "出荷の進捗" },
-    { id: "yard",   label: "ヤード・現場" },
-    { id: "yardcap", label: "野外置場" },
-    { id: "dispatch", label: "配車・当日出荷" },
-    { id: "arm", label: "アーム出荷予定" },
-    { id: "actuals", label: "実績・推移" },
+    { id: "ship", label: "出荷" },
+    { id: "stock", label: "在庫・置場" },
+    { id: "orders", label: "受注" },
+    { id: "prod", label: "生産・実績" },
   ];
 
   // force が true のときはキャッシュを無視して取り直す（更新ボタン・編集直後用）。
@@ -6698,7 +6740,7 @@ export default function App() {
        できていないのに直ったように見える状態を作ってしまう（配車表と同じ考え）。 */
   // 実績・推移タブを開いたら、生産の実績（重量転記アプリ）を取る。野外置場タブで取っていればそれを使う
   useEffect(() => {
-    if (tab !== "actuals" || !isGasEnv || (live.prodActual && !live.prodActual.error)) return;
+    if (tab !== "prod" || !isGasEnv || (live.prodActual && !live.prodActual.error)) return;
     // ★ 呼べなくても（関数が無い・古い版など）画面全体を止めない。このカードだけエラーにする
     try {
       google.script.run
@@ -6751,7 +6793,7 @@ export default function App() {
   /* タブを開いたとき、取ってから1分以上たっていれば裏で取り直す。
      前回のデータは出したままにして、そろったら差し替える。 */
   useEffect(() => {
-    if (tab === "yardcap" && (!yardTabAt || Date.now() - yardTabAt > 60 * 1000)) fetchYardTab();
+    if ((tab === "stock" || tab === "prod") && (!yardTabAt || Date.now() - yardTabAt > 60 * 1000)) fetchYardTab();
     // 出荷の進捗はほかの端末でも押されるので、開くたびに30秒以上たっていれば取り直す
     if (tab === "ship" && (!shipAt || Date.now() - shipAt > 30 * 1000)) fetchShip(false);
     if (tab === "home" && (!homeAt || Date.now() - homeAt > 60 * 1000)) fetchHome(false);
@@ -6919,16 +6961,12 @@ export default function App() {
   // タブごとのヘッダー見出し・KPIカードを組み立てる
   const tabHeaders = {
     home: { title: "今日", subtitle: dateLabel },
-    orders: { title: "受注・指図書", subtitle: dateLabel },
-    yard: { title: "ヤード・現場", subtitle: dateLabel },
-    dispatch: { title: "配車・当日出荷", subtitle: dispatchWeekLabel ? dispatchWeekLabel + " の週" : dgLoading ? "週を読み込み中…" : dispatchDateLabel + " 時点" },
-    arm: { title: "アーム出荷予定", subtitle: armNext ? "次の出荷 " + armNext.label + "(" + armNext.weekday + ")" : "直近1か月" },
-    yardcap: { title: "野外置場", subtitle: dateLabel },
-    ship: { title: "出荷の進捗", subtitle: dateLabel },
-    // ★ 抜けていて、実績・推移タブの見出しが「受注・指図書」になっていた
-    actuals: { title: "実績・推移", subtitle: dateLabel },
+    ship: { title: "出荷", subtitle: dateLabel },
+    stock: { title: "在庫・置場", subtitle: dateLabel },
+    orders: { title: "受注", subtitle: dateLabel },
+    prod: { title: "生産・実績", subtitle: dateLabel },
   };
-  const currentHeader = tabHeaders[tab] || tabHeaders.orders;
+  const currentHeader = tabHeaders[tab] || tabHeaders.home;
 
 
   /* あと何本入れられるか。空き区画の数 × 1区画の容量で数える。
@@ -6983,7 +7021,7 @@ export default function App() {
     // 実績・推移タブ。ほかのタブと同じ大きな数字のタイルを出す。
     // ★ 在庫は残高なので累計を出さない（4月〜9月の月末在庫を足しても意味が無い）。
     //   代わりに「最新の残高」と「年度はじめから何本増えたか」を出す。
-    actuals: (() => {
+    prod: (() => {
       const mc = live.monthly;
       const ms = mc && mc.months ? mc.months : [];
       const cur = ms.length > 0 ? ms[ms.length - 1] : null;
@@ -7055,7 +7093,7 @@ export default function App() {
         { label: "次の出荷日でまだのもの", value: next ? n(np) : "—", unit: "本", icon: AlertTriangle, tone: np > 0 ? "warn" : "ok" },
       ];
     })(),
-    yardcap: (() => {
+    stock: (() => {
       const y = live.yardCap;
       const n = (v) => (v == null ? "—" : Number(v).toLocaleString());
       // 満杯(100%以上)が1つでもあれば赤、80%以上だけなら黄。
@@ -7072,7 +7110,7 @@ export default function App() {
       ];
     })(),
   };
-  const currentKpis = tabKpis[tab] || tabKpis.orders;
+  const currentKpis = tabKpis[tab] || tabKpis.home;
 
   // GAS環境で、まだ実データが揃っていない間は、古い数字を見せずに読み込み中の画面を出す
   if (isGasEnv && !initialLoadDone) {
@@ -7148,8 +7186,9 @@ export default function App() {
               return (
                 <button
                   key={tb.id}
+                  data-tab={tb.id}
                   onClick={() => setTab(tb.id)}
-                  className={`px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
+                  className={`px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
                     active ? "text-white" : "text-slate-500 hover:text-slate-800 bg-white border border-slate-200"
                   }`}
                   style={active ? { background: NAVY } : undefined}
@@ -7160,34 +7199,53 @@ export default function App() {
             })}
           </div>
 
-          {tab === "home" && <HomeTab data={live.home} onGo={(t) => { setTab(t); window.scrollTo(0, 0); }} onRefresh={() => fetchHome(true)} />}
-          {tab === "orders" && <OrdersTab orders={shippingOrders} total={shippingTotal} today={shippingToday} planBySize={planBySize} planRecent={planRecent} planOrders={live.orderPlan ? (live.orderPlan.orders || null) : null} monthLabel={shippingMonthLabel} />}
-          {tab === "yard" && <YardTab inventory={inventory} invTotal={invTotal} byYear={invByYear} oldest={invOldest} yardLive={yardLive} onRefresh={() => fetchLiveData(true)} bySize={invBySize} />}
-          {tab === "actuals" && <ActualsTab invTrend={live.invTrend} monthly={live.monthly} armMonthly={live.armMonthly} prodActual={live.prodActual} onRefresh={() => fetchLiveData(true)} />}
-          {tab === "dispatch" && <DispatchTab
-            grid={live.dispGrid} onSaveCell={saveDispatchCell} onWeek={changeGridWeek} saving={gridSaving} />}
-          {tab === "arm" && <ArmTab plan={live.armPlan} />}
-          {tab === "ship" && <ShipProgressTab data={live.shipProg} staff={live.workStaff} worker={worker}
-            onWorker={chooseWorker} onStep={stepUi} onCancel={cancelShipUi} onAddStaff={addStaffUi}
-            saving={shipSaving} msg={shipMsg} onMsg={flashShip}
-            markAi={markAi} onPhoto={photoUi} markResults={markResults} onSetKey={setKeyUi}
-            onCloseResult={(k) => setMarkResults((m) => { const n = { ...m }; delete n[k]; return n; })}
-            busy={shipBusy} onRefresh={() => fetchShip(true)} log={live.workLog} onLoadLog={fetchWorkLog} />}
-          {/* ★ 前回のデータを出したまま取り直しているあいだは、そうと書く */}
-          {tab === "yardcap" && yardTabPending > 0 && live.yardTab && (
-            <p className="text-[11px] text-center py-1 rounded-md" style={{ background: "#fef3c7", color: "#92400e" }}>
-              最新を読み込んでいます…（置場の数字は直前のものです）
-            </p>
+          {tab === "home" && <HomeTab data={live.home} onGo={(t) => { setTab(TAB_ALIAS[t] || t); window.scrollTo(0, 0); }} onRefresh={() => fetchHome(true)} />}
+          {/* ★ 出荷：出荷の進捗（今日の作業）→ 配車表 → アーム */}
+          {tab === "ship" && (
+            <div className="space-y-6" data-tab-ship="1">
+              <ShipProgressTab data={live.shipProg} staff={live.workStaff} worker={worker}
+                onWorker={chooseWorker} onStep={stepUi} onCancel={cancelShipUi} onAddStaff={addStaffUi}
+                saving={shipSaving} msg={shipMsg} onMsg={flashShip}
+                markAi={markAi} onPhoto={photoUi} markResults={markResults} onSetKey={setKeyUi}
+                onCloseResult={(k) => setMarkResults((m) => { const n = { ...m }; delete n[k]; return n; })}
+                busy={shipBusy} onRefresh={() => fetchShip(true)} log={live.workLog} onLoadLog={fetchWorkLog} />
+              <MiniKpis kind="dispatch" title={dgLoading ? "配車表：週を読み込み中…" : "配車表 " + (dispatchWeekLabel ? dispatchWeekLabel + " の週" : "")} items={tabKpis.dispatch} />
+              <div data-dispatch-root="1"><DispatchTab grid={live.dispGrid} onSaveCell={saveDispatchCell} onWeek={changeGridWeek} saving={gridSaving} /></div>
+              <MiniKpis kind="arm" title="アーム" items={tabKpis.arm} />
+              <ArmTab plan={live.armPlan} />
+            </div>
           )}
-          {tab === "yardcap" && <YardCapacityTab summary={live.yardCap} data={live.yardTab}
-            daily={live.yardDaily} log={live.yardLog} lotData={live.lots} types={live.cTypes}
-            url={live.yardCapUrl}
-            onSave={saveYardCount} onRefresh={fetchYardTab}
-            onAddLot={addLot} onInspectLot={inspectLot} onStockInLot={stockInLot}
-            onCancelLot={cancelLot} onHoldLot={holdLot} onPlaceLot={placeLot} onPlaceBaraLots={placeBaraLots} plan={live.plan} prodActual={live.prodActual}
-            saving={yardSaving}
-            staff={live.workStaff} worker={worker} onWorker={chooseWorker}
-            moves={live.stockMoves} onMove={moveUi} onCancelMove={cancelMoveUi} moveSaving={moveSaving} moveMsg={moveMsg} />}
+          {/* ★ 在庫・置場：在庫の見通し → 野外置場 → 構内（ヤード） */}
+          {tab === "stock" && (
+            <div className="space-y-6" data-tab-stock="1">
+              <StockForecast />
+              {yardTabPending > 0 && live.yardTab && (
+                <p className="text-[11px] text-center py-1 rounded-md" style={{ background: "#fef3c7", color: "#92400e" }}>
+                  最新を読み込んでいます…（置場の数字は直前のものです）
+                </p>
+              )}
+              <YardCapacityTab hideProd summary={live.yardCap} data={live.yardTab}
+                daily={live.yardDaily} log={live.yardLog} lotData={live.lots} types={live.cTypes}
+                url={live.yardCapUrl}
+                onSave={saveYardCount} onRefresh={fetchYardTab}
+                onAddLot={addLot} onInspectLot={inspectLot} onStockInLot={stockInLot}
+                onCancelLot={cancelLot} onHoldLot={holdLot} onPlaceLot={placeLot} onPlaceBaraLots={placeBaraLots} plan={live.plan} prodActual={live.prodActual}
+                saving={yardSaving}
+                staff={live.workStaff} worker={worker} onWorker={chooseWorker}
+                moves={live.stockMoves} onMove={moveUi} onCancelMove={cancelMoveUi} moveSaving={moveSaving} moveMsg={moveMsg} />
+              <MiniKpis kind="yard" title="構内（ヤード）・基幹の在庫" items={tabKpis.yard} />
+              <YardTab inventory={inventory} invTotal={invTotal} byYear={invByYear} oldest={invOldest} yardLive={yardLive} onRefresh={() => fetchLiveData(true)} bySize={invBySize} />
+            </div>
+          )}
+          {tab === "orders" && <OrdersTab orders={shippingOrders} total={shippingTotal} today={shippingToday} planBySize={planBySize} planRecent={planRecent} planOrders={live.orderPlan ? (live.orderPlan.orders || null) : null} monthLabel={shippingMonthLabel} />}
+          {/* ★ 生産・実績：生産計画 → 生産の推移・月別 → 在庫の推移（置場・日ごと） */}
+          {tab === "prod" && (
+            <div className="space-y-4" data-tab-prod="1">
+              <ProdPlanSection plan={live.plan} prodActual={live.prodActual} />
+              <ActualsTab invTrend={live.invTrend} monthly={live.monthly} armMonthly={live.armMonthly} prodActual={live.prodActual} onRefresh={() => fetchLiveData(true)} />
+              <YardDailyTrendCard daily={live.yardDaily} />
+            </div>
+          )}
         </div>
 
       </main>

@@ -52,7 +52,7 @@ const locs = recs.map(s.yardtab_shape_);
   fs.writeFileSync(SP + '/move_page.html', html);
   await page.goto('file://' + SP + '/move_page.html');
   await page.waitForTimeout(1500);
-  await page.locator('button', { hasText: '野外置場' }).first().click();
+  await page.click('[data-tab=\"stock"]');
   await page.waitForTimeout(1200);
   const txt = async () => page.evaluate(() => document.body.innerText);
   const msg = async () => page.evaluate(() => { const m = document.querySelector('[data-move-msg]'); return m ? m.innerText : ''; });

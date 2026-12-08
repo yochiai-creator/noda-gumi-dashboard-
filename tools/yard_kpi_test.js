@@ -83,14 +83,14 @@ const REPLY = {
   fs.writeFileSync(tmp, html);
   await page.goto('file://' + tmp, { waitUntil: 'networkidle' });
   await page.waitForTimeout(2200);
-  await page.locator('button', { hasText: 'ヤード・現場' }).first().click();
+  await page.click('[data-tab=\"stock"]');
   await page.waitForTimeout(1200);
 
   let pass = 0, fail = 0;
   const chk = (name, cond, extra) => { if (cond) { pass++; console.log('  OK  ', name); }
     else { fail++; console.log('  ★NG ', name, extra === undefined ? '' : JSON.stringify(extra)); } };
 
-  const kpi = await page.evaluate(() => [...document.querySelectorAll('main > div.nd-kpis > div')]
+  const kpi = await page.evaluate(() => [...document.querySelectorAll('[data-mini-kpi="yard"] > div > div')]
     .map((c) => c.innerText.replace(/\n+/g, ' ')));
   console.log('   KPI:', JSON.stringify(kpi));
   chk('ヤードのKPIが5枚ある', kpi.length === 5, kpi.length);

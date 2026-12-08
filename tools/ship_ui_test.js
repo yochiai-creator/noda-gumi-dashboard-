@@ -78,14 +78,14 @@ const PROG = {
   fs.writeFileSync(SP + '/ship_page.html', html);
   await page.goto('file://' + SP + '/ship_page.html');
   await page.waitForTimeout(1500);
-  await page.locator('button', { hasText: '出荷の進捗' }).first().click();
+  await page.click('[data-tab=\"ship"]');
   await page.waitForTimeout(800);
   const row = (k) => page.locator('[data-ship-row="' + k + '"]');
   const txt = async () => page.evaluate(() => document.body.innerText);
 
   console.log('■ タブ・KPI・一覧');
   let t = await txt();
-  chk('★タブの見出し', /出荷の進捗/.test(await page.evaluate(() => document.querySelector('h1').textContent)));
+  chk('★タブの見出し', /^出荷$/.test(await page.evaluate(() => document.querySelector('h1').textContent)));
   chk('★写真照合の関数がサーバに無くても、一覧は出て📷もキーの欄も出ない', /26-60846\(1\)/.test(t) && !/AI（Gemini）のキー/.test(t) && await page.locator('button', { hasText: '📷 マーク' }).count() === 0 && !/エラー|Error/.test(t.slice(0, 1500)), t.slice(0, 300));
   chk('★KPIは本数：今日 4本・今日でまだ 4本・次の出荷日 10/30 5本・まだ 5本',
     /今日の出荷\s*4\s*本/.test(t) && /今日でまだのもの\s*4\s*本/.test(t) && /次の出荷日 10\/30\(金\)\s*5\s*本/.test(t) && /次の出荷日でまだのもの\s*5\s*本/.test(t) && !/枚/.test(t.slice(0, 500)), t.slice(0, 500));

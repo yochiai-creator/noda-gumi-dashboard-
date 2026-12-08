@@ -118,7 +118,7 @@ chk('棚卸は在庫の動きの一覧に出る', sb.WSTOCK_CONFIG.LOG_KINDS.ind
   fs.writeFileSync(SP + '/stocktake_page.html', html);
   await page.goto('file://' + SP + '/stocktake_page.html');
   await page.waitForTimeout(1500);
-  await page.locator('button', { hasText: 'ヤード・現場' }).first().click();
+  await page.click('[data-tab=\"stock"]');
   await page.waitForTimeout(800);
   console.log('■ 画面');
   chk('★ヤード・現場に「棚卸」（開くまで読まない）', await page.locator('[data-stocktake]').count() === 1 && (await page.evaluate(() => window.__calls.length)) === 0);

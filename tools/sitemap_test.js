@@ -55,7 +55,7 @@ console.log('■ サーバ：地図の位置と建屋の手直しも返す');
   fs.writeFileSync(SP + '/sitemap_page.html', html);
   await page.goto('file://' + SP + '/sitemap_page.html');
   await page.waitForTimeout(1500);
-  await page.locator('button', { hasText: '野外置場' }).first().click();
+  await page.click('[data-tab=\"stock"]');
   await page.waitForTimeout(1200);
 
   console.log('■ 画面：敷地図');
@@ -96,7 +96,7 @@ console.log('■ サーバ：地図の位置と建屋の手直しも返す');
 
   // ＋で拡大
   const vb0 = await page.evaluate(() => [...document.querySelectorAll('svg')].find((x) => (x.getAttribute('viewBox') || '').indexOf('-300 -300') === 0 || x.getAttribute('preserveAspectRatio') === 'xMidYMid meet').getAttribute('viewBox'));
-  await page.getByRole('button', { name: '＋', exact: true }).click();
+  await page.locator('[data-card="map"]').getByRole('button', { name: '＋', exact: true }).click();
   await page.waitForTimeout(200);
   const vb1 = await page.evaluate(() => [...document.querySelectorAll('svg')].find((x) => x.getAttribute('preserveAspectRatio') === 'xMidYMid meet').getAttribute('viewBox'));
   chk('★＋で拡大（見える範囲が狭くなる）', Number(vb1.split(' ')[2]) < Number(vb0.split(' ')[2]), [vb0, vb1]);

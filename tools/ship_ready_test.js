@@ -65,7 +65,7 @@ chk('同じ範囲の版違いは1回だけ数える', g10.本数 === 100 && g10.
   fs.writeFileSync(SP + '/ready_page.html', html);
   await page.goto('file://' + SP + '/ready_page.html');
   await page.waitForTimeout(1500);
-  await page.locator('button', { hasText: '出荷の進捗' }).first().click();
+  await page.click('[data-tab=\"ship"]');
   await page.waitForTimeout(800);
   console.log('■ 画面');
   chk('★出荷の進捗に「出荷前の準備」（開くまで読まない）', await page.locator('[data-ship-ready]').count() === 1 && (await page.evaluate(() => window.__calls.length)) === 0);

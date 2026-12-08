@@ -160,7 +160,7 @@ const REPLY = {
   fs.writeFileSync(tmp, html);
   await page.goto('file://' + tmp, { waitUntil: 'networkidle' });
   await page.waitForTimeout(2000);
-  await page.locator('button', { hasText: '配車・当日出荷' }).first().click();
+  await page.click('[data-tab=\"ship"]');
   await page.waitForTimeout(1200);
 
   let pass = 0, fail = 0;
@@ -215,7 +215,7 @@ const REPLY = {
     dest.length > 0 && dest.every((d) => d.幅 >= 280), dest.map((d) => d.幅));
 
   // 日を選ぶチップの幅がそろっているか（「（本日）」で1つだけ広くなっていた）
-  const chips = await page.evaluate(() => [...document.querySelectorAll('button')]
+  const chips = await page.evaluate(() => [...document.querySelector('[data-dispatch-root]').querySelectorAll('button')]
     .filter((x) => /^\d+\/\d+/.test(x.innerText.trim()) && x.getBoundingClientRect().width > 0)
     .map((x) => Math.round(x.getBoundingClientRect().width)));
   chk('日のチップの幅がそろっている（差10px以内）',
@@ -386,7 +386,7 @@ const REPLY = {
 
   /* ---------- 金曜が2列（土着・月着）に分かれている日 ---------- */
   console.log('■ 金曜の2列を1日にまとめる');
-  const chipTexts = await page.evaluate(() => [...document.querySelectorAll('button')]
+  const chipTexts = await page.evaluate(() => [...document.querySelector('[data-dispatch-root]').querySelectorAll('button')]
     .filter((x) => /^\d+\/\d+/.test(x.innerText.trim()) && x.getBoundingClientRect().width > 0)
     .map((x) => x.innerText.replace(/\n/g, '/')));
   console.log('   チップ:', JSON.stringify(chipTexts));
@@ -418,7 +418,7 @@ const REPLY = {
   /* ---------- 上のKPIと下の表が一致するか ---------- */
   console.log('■ 上のKPIと下の表の連動');
   const kpiWeek = await page.evaluate(() => {
-    const cards = [...document.querySelectorAll('main > div.nd-kpis > div')].map((c) => c.innerText.replace(/\n+/g, ' '));
+    const cards = [...document.querySelectorAll('[data-mini-kpi="dispatch"] > div > div')].map((c) => c.innerText.replace(/\n+/g, ' '));
     /* ★ カードの先頭に週のラベル（9/7〜9/12）が入るので、素の「最初の数字」を
          拾うと 9 を取ってしまう。ラベルより後ろだけを見る。 */
     const find = (k) => {
@@ -560,14 +560,14 @@ const REPLY = {
     clip: { x: box.x - 8, y: box.y - 44, width: box.width + 16, height: box.height + 52 } });
   /* ---------- アーム出荷予定（独立したタブ） ---------- */
   console.log('■ アーム出荷予定');
-  await page.locator('button', { hasText: 'アーム出荷予定' }).first().click();
+  await page.click('[data-tab=\"ship"]');
   await page.waitForTimeout(500);
   const armHead = await page.evaluate(() => ({
     見出し: (document.querySelector('h1') || {}).textContent,
-    本文: document.body.innerText.slice(0, 400).replace(/\n/g, ' | '),
+    本文: (document.querySelector('[data-mini-kpi="arm"]') || { innerText: '' }).innerText.replace(/\n/g, ' | '),
   }));
   console.log('   アームタブ:', JSON.stringify(armHead));
-  chk('★配車の横にアームのタブがある', /アーム出荷予定/.test(String(armHead.見出し)), armHead.見出し);
+  chk('★出荷タブの中にアーム（配車の下）', armHead.見出し === '出荷' && /アーム/.test(armHead.本文), armHead);
   chk('★KPIに次の出荷日と台数が出る',
     /次の出荷 9\/14\(月\) \| 3 \| 台/.test(armHead.本文), armHead.本文);
   chk('★今月の実績が出る（9月 出荷 95台）',
@@ -579,13 +579,13 @@ const REPLY = {
     !/13ton \| \d+ \| 台/.test(armHead.本文) && !/うち 13ton/.test(armHead.本文), armHead.本文);
   // KPIはタブの並び（受注・指図書…）より前。日の見出しの「台」と混ぜない
   chk('KPIは3つ',
-    (armHead.本文.slice(0, armHead.本文.indexOf('受注・指図書')).match(/\| 台/g) || []).length === 3,
+    (armHead.本文.match(/\| 台/g) || []).length === 3,
     armHead.本文.slice(0, 200));
   chk('★前月（8月）の数字は出さない', !/8月 出荷/.test(armHead.本文), armHead.本文);
   chk('★「7日以内」は出さない', !/7日以内/.test(armHead.本文), armHead.本文);
   chk('★「直近1か月」はKPIに出さない', !/直近1か月 \|/.test(armHead.本文), armHead.本文);
 
-  const armCard = page.locator('button', { hasText: /アーム出荷予定/ }).nth(1);
+  const armCard = page.locator('button', { hasText: /アーム出荷予定/ }).first();
   chk('配車タブにアームの欄がある', await armCard.count() > 0);
   const armOpen = (await armCard.textContent()).trim();
   console.log('   カード見出し:', JSON.stringify(armOpen));
@@ -637,7 +637,7 @@ const REPLY = {
 
   /* ---------- アームの月別出荷（実績・推移タブ） ---------- */
   console.log('■ アーム 月別出荷');
-  await page.locator('button', { hasText: '実績・推移' }).first().click();
+  await page.click('[data-tab=\"prod"]');
   await page.waitForTimeout(600);
   const armM = await page.evaluate(() => {
     const card = [...document.querySelectorAll('div.rounded-lg')]
@@ -674,7 +674,7 @@ const REPLY = {
   /* ---- 週の切り替え ---- */
   // ★ 週を変えるたびに force を立てると、そのたびにシート全体と出荷実績の
   //   索引を読み直すことになり、切り替えが毎回重かった。
-  await page.locator('button', { hasText: '配車・当日出荷' }).first().click();
+  await page.click('[data-tab=\"ship"]');
   await page.waitForTimeout(600);
   await page.evaluate(() => { window.__calls = []; });
   const nextWeek = page.locator('main button', { hasText: '次の週' }).first();

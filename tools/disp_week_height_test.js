@@ -91,7 +91,7 @@ const REPLY = {
   fs.writeFileSync(tmp, html);
   await page.goto('file://' + tmp, { waitUntil: 'networkidle' });
   await page.waitForTimeout(2000);
-  await page.locator('button', { hasText: '配車・当日出荷' }).first().click();
+  await page.click('[data-tab=\"ship"]');
   await page.waitForTimeout(900);
   await page.locator('button', { hasText: /^週$/ }).first().click();
   await page.waitForTimeout(700);

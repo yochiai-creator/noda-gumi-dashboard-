@@ -25,9 +25,9 @@ async function run(planDays, srvAll, planError) {
   fs.writeFileSync(SP + '/arm_kpi_page.html', html);
   await page.goto('file://' + SP + '/arm_kpi_page.html');
   await page.waitForTimeout(1500);
-  await page.locator('button', { hasText: 'アーム出荷予定' }).first().click();
+  await page.click('[data-tab=\"ship"]');
   await page.waitForTimeout(500);
-  const t = await page.evaluate(() => document.body.innerText.slice(0, 500).replace(/\n/g, ' | '));
+  const t = await page.evaluate(() => (document.querySelector('[data-mini-kpi="arm"]') || document.body).innerText.replace(/\n/g, ' | '));
   await b.close();
   return { t, errs };
 }

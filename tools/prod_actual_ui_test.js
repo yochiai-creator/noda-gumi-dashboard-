@@ -77,7 +77,8 @@ const locs = recs.map(s.yardtab_shape_);
   fs.writeFileSync(SP + '/prodact_page.html', html);
   await page.goto('file://' + SP + '/prodact_page.html');
   await page.waitForTimeout(1500);
-  await page.locator('button', { hasText: '野外置場' }).first().click();
+  // ★ 12/8 タブ整理：生産計画は「生産・実績」タブ（ロットは「在庫・置場」）
+  await page.click('[data-tab="prod"]');
   await page.waitForTimeout(1200);
 
   // ★ 12/5 から生産計画はたたんで始まり、長い説明は「使い方」の中。見るために開く
@@ -97,6 +98,11 @@ const locs = recs.map(s.yardtab_shape_);
   chk('★何の数か・いつ取り込んだか', /実績は重量転記アプリで量った本数（欠番・底黒は数えない）。11\/02 10:05 取込/.test(t), t.slice(t.indexOf('実績は'), t.indexOf('実績は') + 80));
   chk('置場の無いサイズ（8kg等）は別に添える', /ほかに置場の無いサイズ 100本/.test(t));
 
+  await page.click('[data-tab="stock"]');
+  await page.waitForTimeout(1200);
+  await page.evaluate(() => { [...document.querySelectorAll('[data-help] button')].forEach((b) => b.click()); });
+  await page.waitForTimeout(200);
+  t = await txt();
   console.log('■ 自動でできたロット');
   chk('★「重量転記から」の印', await page.locator('[data-lot-auto]').count() === 3);
   chk('★手で登録は「重量転記を通らないもの」だけと書く', /手で登録（重量転記を通らないもの）/.test(t) && /入力を終えると、100本ごとのロット（生産・未受検）になります/.test(t));
@@ -132,7 +138,7 @@ const locs = recs.map(s.yardtab_shape_);
   chk('★保留にする（理由を聞く。既定は品質不良）・保留を解く（空で送る）', JSON.stringify(ch) === JSON.stringify([['hold', 'L20261102-001', '品質不良'], ['hold', 'L20261112-085', '']]), ch);
 
   console.log('■ 実績・推移タブに生産の推移');
-  await page.locator('button', { hasText: '実績・推移' }).first().click();
+  await page.click('[data-tab=\"prod"]');
   await page.waitForTimeout(700);
   t = await txt();
   chk('★生産の推移のカード', /生産の推移/.test(t) && await page.locator('[data-prod-chart] svg rect').count() > 3);

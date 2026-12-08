@@ -54,7 +54,7 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
   fs.writeFileSync(SP + '/ow_page.html', html);
   await page.goto('file://' + SP + '/ow_page.html');
   await page.waitForTimeout(1500);
-  await page.locator('button', { hasText: '受注・指図書' }).first().click();
+  await page.click('[data-tab=\"orders"]');
   await page.waitForTimeout(800);
   console.log('■ 画面');
   let t = await page.evaluate(() => (document.querySelector('[data-order-watch]') || {}).innerText || '');

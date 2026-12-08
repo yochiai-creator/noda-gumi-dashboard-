@@ -75,7 +75,7 @@ console.log('■ サーバ：渡してよいファイル');
   fs.writeFileSync(SP + '/pdf_page.html', html);
   await page.goto('file://' + SP + '/pdf_page.html');
   await page.waitForTimeout(1500);
-  await page.locator('button', { hasText: '出荷の進捗' }).first().click();
+  await page.click('[data-tab=\"ship"]');
   await page.waitForTimeout(800);
 
   console.log('■ 画面：アプリの中で開く');
@@ -103,7 +103,7 @@ console.log('■ サーバ：渡してよいファイル');
   chk('★＋で拡大して、横にもずらせる', z.css > 500 && z.scroll, z);
   await page.locator('button', { hasText: '閉じる' }).click();
   await page.waitForTimeout(300);
-  chk('閉じれば元の画面', await page.locator('[data-pdf-viewer]').count() === 0 && /出荷の進捗/.test(await page.evaluate(() => document.body.innerText)));
+  chk('閉じれば元の画面', await page.locator('[data-pdf-viewer]').count() === 0 && /^出荷/.test(await page.evaluate(() => document.querySelector('h1').textContent)));
 
   console.log('■ 開けないとき');
   await page.locator('a[href*="PDFNG00000"]').first().click();
@@ -118,7 +118,7 @@ console.log('■ サーバ：渡してよいファイル');
   await page.waitForTimeout(6500);
   let st2 = await page.evaluate(() => ({ calls: window.__st.calls, lib: !!window.pdfjsLib }));
   chk('★2回目にアプリを開いたら、PDF.js は iPhone の中にしまったものを使う（サーバから受け取らない）・開いて少ししたら裏で用意しておく', st2.lib && st2.calls.indexOf('lib') < 0, st2);
-  await page.locator('button', { hasText: '出荷の進捗' }).first().click();
+  await page.click('[data-tab=\"ship"]');
   await page.waitForTimeout(500);
   const t0 = Date.now();
   await page.locator('a[href*="PDFOK00000"]').first().click();

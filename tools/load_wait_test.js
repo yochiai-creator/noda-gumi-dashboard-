@@ -58,7 +58,7 @@ const chk = (name, cond, extra) => { if (cond) { pass++; console.log('  OK  ', n
   const mid = await page.evaluate(() => ({
     slow: window.__slowDone,
     text: document.body.innerText.slice(0, 60).replace(/\n/g, ' '),
-    tabs: document.body.innerText.indexOf('受注・指図書') !== -1,
+    tabs: document.body.innerText.indexOf('生産・実績') !== -1,
   }));
   console.log('   途中:', JSON.stringify(mid));
   chk('（前提）遅い1件はまだ返っていない', mid.slow === false, mid);
@@ -68,7 +68,7 @@ const chk = (name, cond, extra) => { if (cond) { pass++; console.log('  OK  ', n
   await page.waitForTimeout(1500);  // 全部そろった
   const after = await page.evaluate(() => ({
     slow: window.__slowDone,
-    tabs: document.body.innerText.indexOf('受注・指図書') !== -1,
+    tabs: document.body.innerText.indexOf('生産・実績') !== -1,
     /* 起動時の仮データ（8月の値）。「202」のように短い数字は 2026年 にも
        当たってしまうので、紛れの無いものだけを見る。 */
     古い在庫合計: document.body.innerText.indexOf('6,111') !== -1,

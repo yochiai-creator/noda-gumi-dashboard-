@@ -29,7 +29,7 @@ async function open(b, hold) {
   fs.writeFileSync(SP + '/dwk_page.html', html);
   await page.goto('file://' + SP + '/dwk_page.html');
   await page.waitForTimeout(1500);
-  await page.locator('button', { hasText: '配車・当日出荷' }).first().click();
+  await page.click('[data-tab=\"ship"]');
   await page.waitForTimeout(800);
   return { page, errs };
 }
@@ -38,7 +38,7 @@ async function open(b, hold) {
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   console.log('■ 前後の週を先に読んでおく');
   let { page, errs } = await open(b, false);
-  const kpi = () => page.evaluate(() => document.body.innerText.slice(0, 300).replace(/\n/g, ' | '));
+  const kpi = () => page.evaluate(() => (document.querySelector('[data-mini-kpi="dispatch"]') || document.body).innerText.replace(/\n/g, ' | '));
   const pre = await page.evaluate(() => window.__calls.slice());
   chk('★今週を読んだら次の週・前の週も先に読む', pre.indexOf(1) >= 0 && pre.indexOf(-1) >= 0, pre);
   await page.locator('button', { hasText: '次の週' }).first().click();

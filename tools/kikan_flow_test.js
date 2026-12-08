@@ -61,7 +61,7 @@ chk('基幹の記録の期間', M.from === '2026-11-26' && M.to === '2026-12-01'
   fs.writeFileSync(SP + '/kship_page.html', html);
   await page.goto('file://' + SP + '/kship_page.html');
   await page.waitForTimeout(1500);
-  await page.locator('button', { hasText: '実績・推移' }).first().click();
+  await page.click('[data-tab=\"prod"]');
   await page.waitForTimeout(800);
   console.log('■ 画面');
   chk('★実績・推移に「月ごとの出荷（基幹と突き合わせ）」（開くまで読まない）', await page.locator('[data-kikan-ship]').count() === 1 && (await page.evaluate(() => window.__calls.length)) === 0);

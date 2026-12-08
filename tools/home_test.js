@@ -49,13 +49,13 @@ chk('出荷：今日と次の出荷日', sh.today.本数 === 300 && sh.today.ま
   const t = await page.evaluate(() => document.body.innerText);
   chk('★開いたら「今日」（見出しと最初のタブ）', /^今日/.test(await page.evaluate(() => document.querySelector('h1').textContent)) && await page.locator('[data-home]').count() === 1, t.slice(0, 120));
   chk('★KPI：今日の出荷・まだ・次の出荷日・気をつけること', /今日の出荷\s+300\s+本/.test(t) && /今日でまだのもの\s+100\s+本/.test(t) && /次の出荷日 12\/8\s+500\s+本/.test(t) && /気をつけること\s+6\s+件/.test(t), t.slice(0, 400));
-  chk('★気をつけることの行', /希望日を過ぎた注文 3件（260本）・うち引当が足りない 1件\s+受注・指図書で見る/.test(t) && /30kg の在庫が 12\/8から 40本 足りない/.test(t), t);
+  chk('★気をつけることの行', /希望日を過ぎた注文 3件（260本）・うち引当が足りない 1件\s+受注で見る/.test(t) && /30kg の在庫が 12\/8から 40本 足りない/.test(t), t);
   chk('出荷：今日 300本（まだ100本）・次の出荷日・アーム・生産', /今日　12\/5\(金\)\s+300\s+本\s+まだ 100本/.test(t) && /次の出荷日　12\/8\(月\)\s+500\s+本\s+準備できています/.test(t) && /次の出荷 12\/7\(月\) 21台/.test(t) && /未受検 100本・受検済 80本/.test(t), t);
   chk('番号で調べるもある', await page.locator('[data-home] [data-trace]').count() === 1);
   chk('開発者向けの注意書きは出さない', !/GAS環境で開くと/.test(t));
   await page.click('[data-home-go="orders"]');
   await page.waitForTimeout(500);
-  chk('★タップでくわしいタブへ', /^受注・指図書/.test(await page.evaluate(() => document.querySelector('h1').textContent)));
+  chk('★タップでくわしいタブへ', /^受注/.test(await page.evaluate(() => document.querySelector('h1').textContent)));
   await page.locator('button', { hasText: '今日' }).first().click();
   await page.waitForTimeout(300);
   await page.click('[data-home-reload]'); await page.waitForTimeout(200);

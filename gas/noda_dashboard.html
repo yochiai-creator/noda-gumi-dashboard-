@@ -3531,13 +3531,16 @@ function ShipProgressTab({
   // ★ 番号で調べるは進捗とは別に読むので、進捗が読み込み中・エラーでも出す
   if (!data) return /*#__PURE__*/React.createElement("div", {
     className: "space-y-4"
-  }, /*#__PURE__*/React.createElement(TraceBox, null), /*#__PURE__*/React.createElement(ShipReady, null), /*#__PURE__*/React.createElement(StockForecast, null), /*#__PURE__*/React.createElement("p", {
+  }, /*#__PURE__*/React.createElement(ShipReady, null), /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-slate-500 py-2"
   }, "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026"));
   if (data.error) return /*#__PURE__*/React.createElement("div", {
     className: "space-y-4"
-  }, /*#__PURE__*/React.createElement(TraceBox, null), /*#__PURE__*/React.createElement(ShipReady, null), /*#__PURE__*/React.createElement(StockForecast, null), /*#__PURE__*/React.createElement("p", {
-    className: "text-xs text-amber-700 py-2"
+  }, /*#__PURE__*/React.createElement(ShipReady, null), /*#__PURE__*/React.createElement("p", {
+    className: "text-xs text-amber-700 py-2",
+    style: {
+      overflowWrap: "anywhere"
+    }
   }, data.error));
   const days = data.days || [];
   const n = v => Number(v || 0).toLocaleString();
@@ -3576,7 +3579,7 @@ function ShipProgressTab({
       display: "none"
     },
     "data-mark-camera": "1"
-  }), /*#__PURE__*/React.createElement(TraceBox, null), /*#__PURE__*/React.createElement(ShipReady, null), /*#__PURE__*/React.createElement(StockForecast, null), markAi && !markAi.hasKey && markAi.canSetKey && /*#__PURE__*/React.createElement(Card, {
+  }), /*#__PURE__*/React.createElement(ShipReady, null), markAi && !markAi.hasKey && markAi.canSetKey && /*#__PURE__*/React.createElement(Card, {
     className: "p-3"
   }, /*#__PURE__*/React.createElement("div", {
     className: "text-xs font-semibold mb-1",
@@ -4160,13 +4163,15 @@ const HOME_LEVEL = {
   info: ["#ede9fe", "#6d28d9", "i"]
 };
 const HOME_TAB_NAME = {
-  orders: "受注・指図書",
-  ship: "出荷の進捗",
-  yard: "ヤード・現場",
-  yardcap: "野外置場",
-  dispatch: "配車・当日出荷",
-  arm: "アーム出荷予定",
-  actuals: "実績・推移"
+  orders: "受注",
+  ship: "出荷",
+  yard: "在庫・置場",
+  yardcap: "在庫・置場",
+  stock: "在庫・置場",
+  dispatch: "出荷",
+  arm: "出荷",
+  actuals: "生産・実績",
+  prod: "生産・実績"
 };
 function HomeTab({
   data,
@@ -6561,6 +6566,7 @@ function YardMap({
     className: "flex gap-1 ml-auto"
   }, [["map", "マップ"], ["list", "一覧"]].map(([v, label]) => /*#__PURE__*/React.createElement("button", {
     key: v,
+    "data-view": v,
     onClick: () => setView(v),
     className: `px-3 py-1 rounded-md text-xs font-semibold transition-colors ${view === v ? "text-white" : "text-slate-500 bg-slate-100"}`,
     style: view === v ? {
@@ -10753,7 +10759,7 @@ function StockMoveCard({
     value: nm
   }, nm))), names.length === 0 && /*#__PURE__*/React.createElement("span", {
     className: "text-[11px] text-slate-500"
-  }, "\u540D\u524D\u306F\u300C\u51FA\u8377\u306E\u9032\u6357\u300D\u306E\u300C\u540D\u524D\u3092\u8DB3\u3059\u300D\u3067\u5165\u308C\u3089\u308C\u307E\u3059")), /*#__PURE__*/React.createElement("div", {
+  }, "\u540D\u524D\u306F\u300C\u51FA\u8377\u300D\u30BF\u30D6\u306E\u300C\u540D\u524D\u3092\u8DB3\u3059\u300D\u3067\u5165\u308C\u3089\u308C\u307E\u3059")), /*#__PURE__*/React.createElement("div", {
     className: "flex gap-1.5 flex-wrap"
   }, MOVE_KINDS.map(([k, lab]) => /*#__PURE__*/React.createElement("button", {
     key: k,
@@ -10969,7 +10975,77 @@ function StockMoveCard({
     }, "\u53D6\u6D88"))));
   }))));
 }
+
+/* ★ 12/8 タブ整理：野外置場タブにあった「生産計画」「在庫の推移（日ごと）」を部品にして、生産・実績タブで使う */
+function ProdPlanSection({
+  plan,
+  prodActual
+}) {
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(Card, {
+    className: "p-3"
+  }, /*#__PURE__*/React.createElement(Collapsible, {
+    tone: "card",
+    title: "\u751F\u7523\u8A08\u753B",
+    defaultOpen: false,
+    note: "\u5F53\u65E5\u306F\u51E6\u7406\uFF08\u6700\u7D42\u5DE5\u7A0B\uFF09\u306E\u672C\u6570\u3002\u7F6E\u5834\u306B\u5165\u3063\u3066\u304F\u308B\u3076\u3093",
+    closedNote: plan && plan.daily && plan.daily.合計 ? "当日 " + vizComma(plan.daily.合計) + " 本" : ""
+  }, /*#__PURE__*/React.createElement(ProdPlanCard, {
+    plan: plan,
+    actual: prodActual
+  }))));
+}
+function YardDailyTrendCard({
+  daily
+}) {
+  const [pick, setPick] = useState(null);
+  const days = daily && daily.days || [];
+  const bounds = days.length > 0 ? vizMonthBounds(days, "日付") : [];
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(Card, {
+    className: "p-3"
+  }, /*#__PURE__*/React.createElement(Collapsible, {
+    tone: "card",
+    title: "\u5728\u5EAB\u306E\u63A8\u79FB\uFF08\u7F6E\u5834\u30FB\u65E5\u3054\u3068\uFF09",
+    defaultOpen: false,
+    note: days.length > 0 ? days[0].日付 + "〜" : "1日1回ぶんを貯めています",
+    closedNote: days.length > 0 ? days.length + "日ぶん" : ""
+  }, days.length === 0 ? /*#__PURE__*/React.createElement("p", {
+    className: "text-xs text-slate-500 py-2"
+  }, "\u307E\u3060\u63A8\u79FB\u304C\u8CAF\u307E\u3063\u3066\u3044\u307E\u305B\u3093\u3002\u6BCE\u66691\u65E5\u3076\u3093\u305A\u3064\u8CAF\u307E\u308A\u307E\u3059\u3002") : days.length === 1 ? /*#__PURE__*/React.createElement("p", {
+    className: "text-xs text-slate-500 py-2"
+  }, days[0].日付, " \u306E1\u65E5\u3076\u3093\u3060\u3051\u3067\u3059\uFF08\u5408\u8A08 ", vizComma(days[0].合計), " \u672C\uFF09\u3002 2\u65E5\u76EE\u304B\u3089\u30B0\u30E9\u30D5\u306B\u306A\u308A\u307E\u3059\u3002") : /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(InventoryTrendMini, {
+    label: "\u5408\u8A08",
+    color: VIZ.s1,
+    dataKey: "\u5408\u8A08",
+    days: days,
+    bounds: bounds,
+    pick: pick,
+    setPick: setPick
+  }), /*#__PURE__*/React.createElement(InventoryTrendMini, {
+    label: "50kg",
+    color: VIZ.s1,
+    dataKey: "50kg",
+    days: days,
+    bounds: bounds,
+    pick: pick,
+    setPick: setPick
+  }), /*#__PURE__*/React.createElement(InventoryTrendMini, {
+    label: "20kg",
+    color: VIZ.s2,
+    dataKey: "20kg",
+    days: days,
+    bounds: bounds,
+    pick: pick,
+    setPick: setPick,
+    showX: true
+  }), /*#__PURE__*/React.createElement("p", {
+    className: "text-[10px] mt-1",
+    style: {
+      color: VIZ.muted
+    }
+  }, "\u2605 \u7E26\u8EF8\u306F0\u304B\u3089\u59CB\u3081\u3066\u3044\u307E\u305B\u3093\uFF080\u304B\u3089\u3060\u3068\u7DDA\u304C\u5E73\u3089\u306B\u306A\u3063\u3066\u5897\u6E1B\u304C\u8AAD\u3081\u306A\u3044\u305F\u3081\uFF09\u3002")))));
+}
 function YardCapacityTab({
+  hideProd,
   summary,
   data,
   daily,
@@ -11475,60 +11551,12 @@ function YardCapacityTab({
         }
       }, "\u5165\u8FBC\u5834\u3078\u6301\u3061\u51FA\u3057")));
     })()));
-  })))), /*#__PURE__*/React.createElement(Card, {
-    className: "p-3"
-  }, /*#__PURE__*/React.createElement(Collapsible, {
-    tone: "card",
-    title: "\u751F\u7523\u8A08\u753B",
-    defaultOpen: false,
-    note: "\u5F53\u65E5\u306F\u51E6\u7406\uFF08\u6700\u7D42\u5DE5\u7A0B\uFF09\u306E\u672C\u6570\u3002\u7F6E\u5834\u306B\u5165\u3063\u3066\u304F\u308B\u3076\u3093",
-    closedNote: plan && plan.daily && plan.daily.合計 ? "当日 " + vizComma(plan.daily.合計) + " 本" : ""
-  }, /*#__PURE__*/React.createElement(ProdPlanCard, {
+  })))), !hideProd && /*#__PURE__*/React.createElement(ProdPlanSection, {
     plan: plan,
-    actual: prodActual
-  }))), /*#__PURE__*/React.createElement(Card, {
-    className: "p-3"
-  }, /*#__PURE__*/React.createElement(Collapsible, {
-    tone: "card",
-    title: "\u5728\u5EAB\u306E\u63A8\u79FB",
-    defaultOpen: false,
-    note: days.length > 0 ? days[0].日付 + "〜" : "1日1回ぶんを貯めています",
-    closedNote: days.length > 0 ? days.length + "日ぶん" : ""
-  }, days.length === 0 ? /*#__PURE__*/React.createElement("p", {
-    className: "text-xs text-slate-500 py-2"
-  }, "\u307E\u3060\u63A8\u79FB\u304C\u8CAF\u307E\u3063\u3066\u3044\u307E\u305B\u3093\u3002\u6BCE\u66691\u65E5\u3076\u3093\u305A\u3064\u8CAF\u307E\u308A\u307E\u3059\u3002") : days.length === 1 ? /*#__PURE__*/React.createElement("p", {
-    className: "text-xs text-slate-500 py-2"
-  }, days[0].日付, " \u306E1\u65E5\u3076\u3093\u3060\u3051\u3067\u3059\uFF08\u5408\u8A08 ", vizComma(days[0].合計), " \u672C\uFF09\u3002 2\u65E5\u76EE\u304B\u3089\u30B0\u30E9\u30D5\u306B\u306A\u308A\u307E\u3059\u3002") : /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(InventoryTrendMini, {
-    label: "\u5408\u8A08",
-    color: VIZ.s1,
-    dataKey: "\u5408\u8A08",
-    days: days,
-    bounds: bounds,
-    pick: pick,
-    setPick: setPick
-  }), /*#__PURE__*/React.createElement(InventoryTrendMini, {
-    label: "50kg",
-    color: VIZ.s1,
-    dataKey: "50kg",
-    days: days,
-    bounds: bounds,
-    pick: pick,
-    setPick: setPick
-  }), /*#__PURE__*/React.createElement(InventoryTrendMini, {
-    label: "20kg",
-    color: VIZ.s2,
-    dataKey: "20kg",
-    days: days,
-    bounds: bounds,
-    pick: pick,
-    setPick: setPick,
-    showX: true
-  }), /*#__PURE__*/React.createElement("p", {
-    className: "text-[10px] mt-1",
-    style: {
-      color: VIZ.muted
-    }
-  }, "\u2605 \u7E26\u8EF8\u306F0\u304B\u3089\u59CB\u3081\u3066\u3044\u307E\u305B\u3093\uFF080\u304B\u3089\u3060\u3068\u7DDA\u304C\u5E73\u3089\u306B\u306A\u3063\u3066\u5897\u6E1B\u304C\u8AAD\u3081\u306A\u3044\u305F\u3081\uFF09\u3002")))), /*#__PURE__*/React.createElement(Card, {
+    prodActual: prodActual
+  }), !hideProd && /*#__PURE__*/React.createElement(YardDailyTrendCard, {
+    daily: daily
+  }), /*#__PURE__*/React.createElement(Card, {
     className: "p-3"
   }, /*#__PURE__*/React.createElement(Collapsible, {
     tone: "card",
@@ -12060,12 +12088,68 @@ function snapSave_(live, yardLive) {
     }));
   } catch (e) {/* 保存できなくても困らない */}
 }
+
+/* ★ 12/8 タブ整理：出荷タブの中の小さな数字の並び（配車の週・アーム。前はタブの上の大きなタイル） */
+function MiniKpis({
+  kind,
+  title,
+  items
+}) {
+  return /*#__PURE__*/React.createElement("div", {
+    "data-mini-kpi": kind,
+    style: {
+      marginBottom: -12
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "text-[11px] font-semibold text-slate-500 mb-1"
+  }, title), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "grid",
+      gridTemplateColumns: "repeat(" + Math.min(4, (items || []).length) + ", minmax(0, 1fr))",
+      gap: 6
+    }
+  }, (items || []).map((k, i) => /*#__PURE__*/React.createElement("div", {
+    key: i,
+    className: "rounded-md border border-slate-200 bg-white px-2 py-1.5",
+    style: {
+      minWidth: 0
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "text-[10px] text-slate-500 leading-tight",
+    style: {
+      overflowWrap: "anywhere"
+    }
+  }, k.label), /*#__PURE__*/React.createElement("div", {
+    className: "flex items-baseline",
+    style: {
+      gap: 2
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-base font-bold tabular-nums text-slate-900"
+  }, k.value), /*#__PURE__*/React.createElement("span", {
+    className: "text-[10px] text-slate-400"
+  }, k.unit))))));
+}
+
+// ★ 12/8 タブ整理。前のタブ → 新しいタブ（アドレスの #… や「今日」からの飛び先）
+const TAB_ALIAS = {
+  home: "home",
+  ship: "ship",
+  stock: "stock",
+  orders: "orders",
+  prod: "prod",
+  dispatch: "ship",
+  arm: "ship",
+  yard: "stock",
+  yardcap: "stock",
+  actuals: "prod"
+};
 function App() {
   // ★ 12/5 開いたら「今日」から。アドレスの末尾に「#orders」などを付けると、そのタブから開く
   const [tab, setTab] = useState(() => {
     try {
       const h = String(window.location.hash || "").replace(/^#/, "");
-      if (["home", "orders", "ship", "yard", "yardcap", "dispatch", "arm", "actuals"].indexOf(h) >= 0) return h;
+      if (TAB_ALIAS[h]) return TAB_ALIAS[h];
     } catch (e) {/* 読めなくても「今日」から */}
     return "home";
   });
@@ -12139,30 +12223,24 @@ function App() {
       return next;
     });
   };
+
+  /* ★ 12/8 落合さん「全体的タブだったり中身だったり整理出来る？」→ 8つを5つに。
+       前のタブの名前（#yardcap など）は新しいタブへ読み替える */
   const tabs = [{
     id: "home",
     label: "今日"
   }, {
-    id: "orders",
-    label: "受注・指図書"
-  }, {
     id: "ship",
-    label: "出荷の進捗"
+    label: "出荷"
   }, {
-    id: "yard",
-    label: "ヤード・現場"
+    id: "stock",
+    label: "在庫・置場"
   }, {
-    id: "yardcap",
-    label: "野外置場"
+    id: "orders",
+    label: "受注"
   }, {
-    id: "dispatch",
-    label: "配車・当日出荷"
-  }, {
-    id: "arm",
-    label: "アーム出荷予定"
-  }, {
-    id: "actuals",
-    label: "実績・推移"
+    id: "prod",
+    label: "生産・実績"
   }];
 
   // force が true のときはキャッシュを無視して取り直す（更新ボタン・編集直後用）。
@@ -12783,7 +12861,7 @@ function App() {
        できていないのに直ったように見える状態を作ってしまう（配車表と同じ考え）。 */
   // 実績・推移タブを開いたら、生産の実績（重量転記アプリ）を取る。野外置場タブで取っていればそれを使う
   useEffect(() => {
-    if (tab !== "actuals" || !isGasEnv || live.prodActual && !live.prodActual.error) return;
+    if (tab !== "prod" || !isGasEnv || live.prodActual && !live.prodActual.error) return;
     // ★ 呼べなくても（関数が無い・古い版など）画面全体を止めない。このカードだけエラーにする
     try {
       google.script.run.withSuccessHandler(d => setLive(prev => ({
@@ -12846,7 +12924,7 @@ function App() {
   /* タブを開いたとき、取ってから1分以上たっていれば裏で取り直す。
      前回のデータは出したままにして、そろったら差し替える。 */
   useEffect(() => {
-    if (tab === "yardcap" && (!yardTabAt || Date.now() - yardTabAt > 60 * 1000)) fetchYardTab();
+    if ((tab === "stock" || tab === "prod") && (!yardTabAt || Date.now() - yardTabAt > 60 * 1000)) fetchYardTab();
     // 出荷の進捗はほかの端末でも押されるので、開くたびに30秒以上たっていれば取り直す
     if (tab === "ship" && (!shipAt || Date.now() - shipAt > 30 * 1000)) fetchShip(false);
     if (tab === "home" && (!homeAt || Date.now() - homeAt > 60 * 1000)) fetchHome(false);
@@ -13039,37 +13117,24 @@ function App() {
       title: "今日",
       subtitle: dateLabel
     },
-    orders: {
-      title: "受注・指図書",
-      subtitle: dateLabel
-    },
-    yard: {
-      title: "ヤード・現場",
-      subtitle: dateLabel
-    },
-    dispatch: {
-      title: "配車・当日出荷",
-      subtitle: dispatchWeekLabel ? dispatchWeekLabel + " の週" : dgLoading ? "週を読み込み中…" : dispatchDateLabel + " 時点"
-    },
-    arm: {
-      title: "アーム出荷予定",
-      subtitle: armNext ? "次の出荷 " + armNext.label + "(" + armNext.weekday + ")" : "直近1か月"
-    },
-    yardcap: {
-      title: "野外置場",
-      subtitle: dateLabel
-    },
     ship: {
-      title: "出荷の進捗",
+      title: "出荷",
       subtitle: dateLabel
     },
-    // ★ 抜けていて、実績・推移タブの見出しが「受注・指図書」になっていた
-    actuals: {
-      title: "実績・推移",
+    stock: {
+      title: "在庫・置場",
+      subtitle: dateLabel
+    },
+    orders: {
+      title: "受注",
+      subtitle: dateLabel
+    },
+    prod: {
+      title: "生産・実績",
       subtitle: dateLabel
     }
   };
-  const currentHeader = tabHeaders[tab] || tabHeaders.orders;
+  const currentHeader = tabHeaders[tab] || tabHeaders.home;
 
   /* あと何本入れられるか。空き区画の数 × 1区画の容量で数える。
      ★ 区画ごとの cnt は「今入っている本数」なので容量には使えない。
@@ -13178,7 +13243,7 @@ function App() {
     // 実績・推移タブ。ほかのタブと同じ大きな数字のタイルを出す。
     // ★ 在庫は残高なので累計を出さない（4月〜9月の月末在庫を足しても意味が無い）。
     //   代わりに「最新の残高」と「年度はじめから何本増えたか」を出す。
-    actuals: (() => {
+    prod: (() => {
       const mc = live.monthly;
       const ms = mc && mc.months ? mc.months : [];
       const cur = ms.length > 0 ? ms[ms.length - 1] : null;
@@ -13314,7 +13379,7 @@ function App() {
         tone: np > 0 ? "warn" : "ok"
       }];
     })(),
-    yardcap: (() => {
+    stock: (() => {
       const y = live.yardCap;
       const n = v => v == null ? "—" : Number(v).toLocaleString();
       // 満杯(100%以上)が1つでもあれば赤、80%以上だけなら黄。
@@ -13346,7 +13411,7 @@ function App() {
       }];
     })()
   };
-  const currentKpis = tabKpis[tab] || tabKpis.orders;
+  const currentKpis = tabKpis[tab] || tabKpis.home;
 
   // GAS環境で、まだ実データが揃っていない間は、古い数字を見せずに読み込み中の画面を出す
   if (isGasEnv && !initialLoadDone) {
@@ -13448,8 +13513,9 @@ function App() {
     const active = tab === tb.id;
     return /*#__PURE__*/React.createElement("button", {
       key: tb.id,
+      "data-tab": tb.id,
       onClick: () => setTab(tb.id),
-      className: `px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${active ? "text-white" : "text-slate-500 hover:text-slate-800 bg-white border border-slate-200"}`,
+      className: `px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${active ? "text-white" : "text-slate-500 hover:text-slate-800 bg-white border border-slate-200"}`,
       style: active ? {
         background: NAVY
       } : undefined
@@ -13457,40 +13523,14 @@ function App() {
   })), tab === "home" && /*#__PURE__*/React.createElement(HomeTab, {
     data: live.home,
     onGo: t => {
-      setTab(t);
+      setTab(TAB_ALIAS[t] || t);
       window.scrollTo(0, 0);
     },
     onRefresh: () => fetchHome(true)
-  }), tab === "orders" && /*#__PURE__*/React.createElement(OrdersTab, {
-    orders: shippingOrders,
-    total: shippingTotal,
-    today: shippingToday,
-    planBySize: planBySize,
-    planRecent: planRecent,
-    planOrders: live.orderPlan ? live.orderPlan.orders || null : null,
-    monthLabel: shippingMonthLabel
-  }), tab === "yard" && /*#__PURE__*/React.createElement(YardTab, {
-    inventory: inventory,
-    invTotal: invTotal,
-    byYear: invByYear,
-    oldest: invOldest,
-    yardLive: yardLive,
-    onRefresh: () => fetchLiveData(true),
-    bySize: invBySize
-  }), tab === "actuals" && /*#__PURE__*/React.createElement(ActualsTab, {
-    invTrend: live.invTrend,
-    monthly: live.monthly,
-    armMonthly: live.armMonthly,
-    prodActual: live.prodActual,
-    onRefresh: () => fetchLiveData(true)
-  }), tab === "dispatch" && /*#__PURE__*/React.createElement(DispatchTab, {
-    grid: live.dispGrid,
-    onSaveCell: saveDispatchCell,
-    onWeek: changeGridWeek,
-    saving: gridSaving
-  }), tab === "arm" && /*#__PURE__*/React.createElement(ArmTab, {
-    plan: live.armPlan
-  }), tab === "ship" && /*#__PURE__*/React.createElement(ShipProgressTab, {
+  }), tab === "ship" && /*#__PURE__*/React.createElement("div", {
+    className: "space-y-6",
+    "data-tab-ship": "1"
+  }, /*#__PURE__*/React.createElement(ShipProgressTab, {
     data: live.shipProg,
     staff: live.workStaff,
     worker: worker,
@@ -13516,13 +13556,34 @@ function App() {
     onRefresh: () => fetchShip(true),
     log: live.workLog,
     onLoadLog: fetchWorkLog
-  }), tab === "yardcap" && yardTabPending > 0 && live.yardTab && /*#__PURE__*/React.createElement("p", {
+  }), /*#__PURE__*/React.createElement(MiniKpis, {
+    kind: "dispatch",
+    title: dgLoading ? "配車表：週を読み込み中…" : "配車表 " + (dispatchWeekLabel ? dispatchWeekLabel + " の週" : ""),
+    items: tabKpis.dispatch
+  }), /*#__PURE__*/React.createElement("div", {
+    "data-dispatch-root": "1"
+  }, /*#__PURE__*/React.createElement(DispatchTab, {
+    grid: live.dispGrid,
+    onSaveCell: saveDispatchCell,
+    onWeek: changeGridWeek,
+    saving: gridSaving
+  })), /*#__PURE__*/React.createElement(MiniKpis, {
+    kind: "arm",
+    title: "\u30A2\u30FC\u30E0",
+    items: tabKpis.arm
+  }), /*#__PURE__*/React.createElement(ArmTab, {
+    plan: live.armPlan
+  })), tab === "stock" && /*#__PURE__*/React.createElement("div", {
+    className: "space-y-6",
+    "data-tab-stock": "1"
+  }, /*#__PURE__*/React.createElement(StockForecast, null), yardTabPending > 0 && live.yardTab && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-center py-1 rounded-md",
     style: {
       background: "#fef3c7",
       color: "#92400e"
     }
-  }, "\u6700\u65B0\u3092\u8AAD\u307F\u8FBC\u3093\u3067\u3044\u307E\u3059\u2026\uFF08\u7F6E\u5834\u306E\u6570\u5B57\u306F\u76F4\u524D\u306E\u3082\u306E\u3067\u3059\uFF09"), tab === "yardcap" && /*#__PURE__*/React.createElement(YardCapacityTab, {
+  }, "\u6700\u65B0\u3092\u8AAD\u307F\u8FBC\u3093\u3067\u3044\u307E\u3059\u2026\uFF08\u7F6E\u5834\u306E\u6570\u5B57\u306F\u76F4\u524D\u306E\u3082\u306E\u3067\u3059\uFF09"), /*#__PURE__*/React.createElement(YardCapacityTab, {
+    hideProd: true,
     summary: live.yardCap,
     data: live.yardTab,
     daily: live.yardDaily,
@@ -13550,7 +13611,41 @@ function App() {
     onCancelMove: cancelMoveUi,
     moveSaving: moveSaving,
     moveMsg: moveMsg
-  }))));
+  }), /*#__PURE__*/React.createElement(MiniKpis, {
+    kind: "yard",
+    title: "\u69CB\u5185\uFF08\u30E4\u30FC\u30C9\uFF09\u30FB\u57FA\u5E79\u306E\u5728\u5EAB",
+    items: tabKpis.yard
+  }), /*#__PURE__*/React.createElement(YardTab, {
+    inventory: inventory,
+    invTotal: invTotal,
+    byYear: invByYear,
+    oldest: invOldest,
+    yardLive: yardLive,
+    onRefresh: () => fetchLiveData(true),
+    bySize: invBySize
+  })), tab === "orders" && /*#__PURE__*/React.createElement(OrdersTab, {
+    orders: shippingOrders,
+    total: shippingTotal,
+    today: shippingToday,
+    planBySize: planBySize,
+    planRecent: planRecent,
+    planOrders: live.orderPlan ? live.orderPlan.orders || null : null,
+    monthLabel: shippingMonthLabel
+  }), tab === "prod" && /*#__PURE__*/React.createElement("div", {
+    className: "space-y-4",
+    "data-tab-prod": "1"
+  }, /*#__PURE__*/React.createElement(ProdPlanSection, {
+    plan: live.plan,
+    prodActual: live.prodActual
+  }), /*#__PURE__*/React.createElement(ActualsTab, {
+    invTrend: live.invTrend,
+    monthly: live.monthly,
+    armMonthly: live.armMonthly,
+    prodActual: live.prodActual,
+    onRefresh: () => fetchLiveData(true)
+  }), /*#__PURE__*/React.createElement(YardDailyTrendCard, {
+    daily: live.yardDaily
+  })))));
 }
 ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(ErrorBoundary, null, React.createElement(App)));
 </script>

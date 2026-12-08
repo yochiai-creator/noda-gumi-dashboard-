@@ -383,7 +383,7 @@ console.log('■ 配車表のマスも50kはヤードと同じ（枝番ごと・
   fs.writeFileSync(tmp, html);
   await page.goto('file://' + tmp, { waitUntil: 'networkidle' });
   await page.waitForTimeout(1500);
-  await page.locator('button', { hasText: 'ヤード・現場' }).first().click();
+  await page.click('[data-tab=\"stock"]');
   await page.waitForTimeout(800);
 
   console.log('■ 画面：マップの印・明細・凡例・一覧');
@@ -436,7 +436,7 @@ console.log('■ 配車表のマスも50kはヤードと同じ（枝番ごと・
   chk('IDの短い（見本の）リンクは今までどおり別タブ（アプリの中では開かない）', ov === false, ov);
   await page.evaluate(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent === '閉じる'); if (b) b.click(); });
 
-  await page.locator('button', { hasText: '一覧' }).first().click();
+  await page.click('[data-view="list"]');
   await page.waitForTimeout(300);
   t = await page.evaluate(() => document.body.innerText);
   chk('★一覧にも「✓済」', /<4>[\s\S]{0,60}✓済/.test(t), t.slice(t.indexOf('<4>'), t.indexOf('<4>') + 80));

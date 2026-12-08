@@ -41,7 +41,7 @@ const PLAN = {
   fs.writeFileSync(SP + '/aming_page.html', html);
   await page.goto('file://' + SP + '/aming_page.html');
   await page.waitForTimeout(1500);
-  await page.locator('button', { hasText: 'アーム出荷予定' }).first().click();
+  await page.click('[data-tab=\"ship"]');
   await page.waitForTimeout(800);
 
   console.log('■ 段階の印・日ごとの修正済・amingを開く');
@@ -83,7 +83,7 @@ const PLAN = {
     window.google = { script: { get run() { return mk(); }, host: {} } }; }, d2);
   await p2.goto('file://' + SP + '/aming_page.html');
   await p2.waitForTimeout(1500);
-  await p2.locator('button', { hasText: 'アーム出荷予定' }).first().click();
+  await p2.click('[data-tab=\"ship"]');
   await p2.waitForTimeout(600);
   const t2 = await p2.evaluate(() => document.body.innerText);
   chk('★読めないと書く', /amingの記録が読めませんでした/.test(t2));

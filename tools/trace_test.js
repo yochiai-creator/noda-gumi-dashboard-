@@ -72,10 +72,10 @@ chk('出荷希望日の当日は出荷済', sb.trace_find_(sb.trace_parse_('HEP8
   fs.writeFileSync(SP + '/trace_page.html', html);
   await page.goto('file://' + SP + '/trace_page.html');
   await page.waitForTimeout(1500);
-  await page.locator('button', { hasText: '出荷の進捗' }).first().click();
+  await page.click('[data-tab=\"home"]');
   await page.waitForTimeout(800);
   console.log('■ 画面');
-  chk('★出荷の進捗に「番号で調べる」', await page.locator('[data-trace]').count() === 1);
+  chk('★今日に「番号で調べる」（12/8 タブ整理で出荷からは外した）', await page.locator('[data-trace]').count() === 1);
   await page.fill('[data-trace-input]', 'hep37123');
   await page.press('[data-trace-input]', 'Enter');
   await page.waitForTimeout(300);

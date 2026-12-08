@@ -61,7 +61,7 @@ const REPLY = {
   const tmp = SP + '/yardlag.html'; fs.writeFileSync(tmp, html);
   await page.goto('file://' + tmp, { waitUntil: 'networkidle' });
   await page.waitForTimeout(2500);
-  await page.locator('button', { hasText: 'ヤード・現場' }).first().click();
+  await page.click('[data-tab=\"stock"]');
   await page.waitForTimeout(1500);
 
   const cdp = await ctx.newCDPSession(page);

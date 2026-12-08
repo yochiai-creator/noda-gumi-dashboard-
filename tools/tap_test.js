@@ -68,7 +68,7 @@ const check = (l, c, e) => { if (c) { pass++; console.log('  OK   ' + l); } else
   fs.writeFileSync(tmp, html);
   await page.goto('file://' + tmp, { waitUntil: 'networkidle' });
   await page.waitForTimeout(2200);
-  await page.locator('button', { hasText: '実績・推移' }).first().click();
+  await page.click('[data-tab=\"prod"]');
   await page.waitForTimeout(700);
 
   const body = () => page.evaluate(() => document.body.innerText);

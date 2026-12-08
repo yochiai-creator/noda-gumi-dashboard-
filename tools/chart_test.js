@@ -42,7 +42,7 @@ const REPLY = (() => {
   fs.writeFileSync(tmp, html);
   await page.goto('file://' + tmp, { waitUntil: 'networkidle' });
   await page.waitForTimeout(2500);
-  await page.locator('button', { hasText: '実績・推移' }).first().click();
+  await page.click('[data-tab=\"prod"]');
   await page.waitForTimeout(800);
 
   // グラフごとに、字の大きさ・重なり・下敷きの有無を見る

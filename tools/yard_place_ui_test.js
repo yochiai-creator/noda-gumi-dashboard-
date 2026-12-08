@@ -60,7 +60,7 @@ const locs = recs.map(s.yardtab_shape_);
   fs.writeFileSync(SP + '/place_page.html', html);
   await page.goto('file://' + SP + '/place_page.html');
   await page.waitForTimeout(1500);
-  await page.locator('button', { hasText: '野外置場' }).first().click();
+  await page.click('[data-tab=\"stock"]');
   await page.waitForTimeout(1200);
   const txt = async () => page.evaluate(() => document.body.innerText);
   const msg = async () => page.evaluate(() => { const m = document.querySelector('[data-move-msg]'); return m ? m.innerText : ''; });
@@ -73,7 +73,7 @@ const locs = recs.map(s.yardtab_shape_);
   chk('★上に「地図・動かす・ロット登録・本数を直す」', JSON.stringify(qb) === JSON.stringify(['地図', '動かす', 'ロット登録', '本数を直す']), qb);
   const ord = await order();
   chk('★敷地図 → 在庫の動き → 生産の流れ → 置場の一覧 の順', JSON.stringify(ord) === JSON.stringify(['map', 'move', 'lots', 'list']), ord);
-  chk('★生産計画は置場の一覧より下', t.indexOf('生産計画') > t.indexOf('置場の一覧'));
+  chk('★生産計画は在庫・置場に出さない（12/8 タブ整理で生産・実績へ）', t.indexOf('生産計画') < 0);
 
   console.log('■ エリア（囲み）');
   chk('★サーバ：エリアの文字を角の配列に（壊れた値は null）', s.yardtab_area_('[[1,2],[3,4.4],[5,6]]').join('|') === '1,2|3,4|5,6' && s.yardtab_area_('こわれた') === null && s.yardtab_area_('[[1,2],[3,4]]') === null && s.yardtab_area_('') === null);
