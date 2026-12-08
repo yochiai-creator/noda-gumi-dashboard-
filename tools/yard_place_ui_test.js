@@ -72,8 +72,11 @@ const locs = recs.map(s.yardtab_shape_);
   let t = await txt();
   const qb = await page.locator('[data-quick] button').allInnerTexts();
   chk('★上に「地図・動かす・ロット登録・本数を直す」', JSON.stringify(qb) === JSON.stringify(['地図', '動かす', 'ロット登録', '本数を直す']), qb);
-  const ord = await order();
-  chk('★敷地図 → 在庫の動き → 生産の流れ → 置場の一覧 の順', JSON.stringify(ord) === JSON.stringify(['map', 'move', 'lots', 'list']), ord);
+  // ★ 12/8 スマホでは1つずつ（地図 → 動かす → ロット登録 → 本数を直す）。押したものだけ出る
+  const ords = [];
+  for (const k of ['map', 'move', 'lots', 'list']) { await page.$eval('[data-jump="' + k + '"]', (e) => e.click()); await page.waitForTimeout(200); ords.push((await order()).join('+') + (await page.locator('[data-jump="' + k + '"][aria-pressed="true"]').count())); }
+  chk('★スマホでは 地図・動かす・ロット登録・本数を直す を1つずつ出す', JSON.stringify(ords) === JSON.stringify(['map1', 'move1', 'lots1', 'list1']), ords);
+  await page.$eval('[data-jump="map"]', (e) => e.click()); await page.waitForTimeout(300);
   chk('★生産計画は在庫・置場に出さない（12/8 タブ整理で生産・実績へ）', t.indexOf('生産計画') < 0);
 
   console.log('■ エリア（囲み）');
@@ -113,12 +116,16 @@ const locs = recs.map(s.yardtab_shape_);
   const from = await page.locator('select[data-move="from"]').inputValue();
   t = await txt();
   chk('★「ここから移動」で、元＝7・50kg が入った状態になる', from === '7' && /どの置場へかを選んでください|「記録する人」で名前/.test(t), from);
+  const toPin7 = async () => { await page.$eval('[data-jump="map"]', (e) => e.click()); await page.waitForTimeout(300); await page.locator('[data-pin="7"]').dispatchEvent('click'); await page.waitForTimeout(300); };
+  chk('★「ここから移動」で地図から「動かす」に切り替わる', await page.locator('[data-jump="move"][aria-pressed="true"]').count() === 1);
+  await toPin7();
   await page.locator('[data-place-act="out"]').click();
   await page.waitForTimeout(300);
   t = await txt();
   chk('★「入込場へ持ち出し」で、先＝50k入込場', /先：50k入込場/.test(t) && await page.locator('select[data-move="from"]').inputValue() === '7');
 
   console.log('■ ピンの位置を直す');
+  await toPin7();
   await page.locator('[data-place-act="pin"]').click();
   await page.waitForTimeout(200);
   chk('★「場所を地図で押してください」と出る', /「7 大型製缶」の場所を地図で押してください/.test(await txt()));
@@ -147,6 +154,7 @@ const locs = recs.map(s.yardtab_shape_);
 
   const over = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   chk('横にはみ出さない', !over);
+  await toPin7();
   await page.locator('[data-card="map"]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: SP + '/place_top.png', fullPage: false });
   await page.locator('[data-place-detail]').scrollIntoViewIfNeeded();

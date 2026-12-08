@@ -71,7 +71,8 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); }
     chk('★タブの中の切り替えは1行に収まる', await page.evaluate(() => { const e = document.querySelector('[data-subtabs]'); return !!e && e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().height < 50; }));
     await tab(page, '在庫', 'yard');
     chk('KPIは2列', await kpiCols(page) === 2, await kpiCols(page));
-    chk('段は縦に1列（在庫の動きの下に生産の流れ）', await sameRow(page, '在庫の動き', '生産の流れ') === false);
+    chk('★スマホでは置場の段を1つずつ（地図のときは在庫の動きを出さない）', await page.locator('[data-card="move"]').count() === 0 && await page.locator('[data-jump="map"][aria-pressed="true"]').count() === 1);
+    chk('★タブの並びは下に動かしても上に残る', await page.evaluate(() => getComputedStyle(document.querySelector('[data-tabbar]')).position === 'sticky'));
     await tab(page, '出荷', 'dispatch');
     chk('配車表は「日」から', await page.evaluate(() => /1日ぶんを縦に並べます/.test(document.body.innerText)));
     await ctx.close();

@@ -13,6 +13,23 @@ const NAVY_SOFT = "#173a5e";
 const SAFETY = "#f2b705"; // 安全標識イエロー = アクセント
 
 /* ---------- 読み込み中アニメーション用：フォークリフト ---------- */
+/* ★ 12/8 落合さん「売れるような完成度に」：TypeError などの中身をそのまま画面に出さない。
+   よくある原因は言葉にし、日本語で書いたメッセージ（サーバで作ったもの）はそのまま。元の文は console に残す。 */
+function errMsg_(e) {
+  const raw = String((e && e.message) || e || "").trim();
+  try { if (raw) console.warn("[dashboard error]", raw); } catch (x) { /* 出せなくてよい */ }
+  if (!raw) return "うまくいきませんでした。少し待ってもう一度試してください";
+  if (/is not a function|is not defined|Cannot read prop|of undefined|of null|TypeError|ReferenceError|SyntaxError/i.test(raw))
+    return "サーバの更新が追いついていないようです。少し待って読み直してください";
+  if (/Exceeded maximum execution time|timed? ?out/i.test(raw)) return "時間がかかりすぎました。少し待って読み直してください";
+  if (/Service invoked too many times|Rate ?Limit|too many|quota/i.test(raw)) return "Google の使える回数を超えました。しばらく待ってから読み直してください";
+  if (/NetworkError|Failed to fetch|network|offline|ScriptError/i.test(raw)) return "通信できませんでした。電波のよい所で読み直してください";
+  if (/Authorization|permission|access denied|not have access|You do not have/i.test(raw)) return "ファイルを開く権限がありません。管理者に確認してください";
+  if (/lock/i.test(raw) && !/[ぁ-んァ-ヶ一-龥]/.test(raw)) return "ほかの人が保存中でした。もう一度押してください";
+  if (/[ぁ-んァ-ヶ一-龥]/.test(raw)) return raw.replace(/^(Error|Exception):\s*/, "");
+  return "うまくいきませんでした。少し待ってもう一度試してください";
+}
+
 function ForkliftLoader() {
   return (
     <div style={{ position: "relative", width: 320, height: 64, overflow: "hidden" }}>
@@ -255,7 +272,7 @@ function ArmPlan({ plan }) {
   const shown = openDate == null ? (days[0] && days[0].date) : openDate;
 
   if (plan && plan.error) {
-    return <p className="text-xs text-slate-500">{plan.error}</p>;
+    return <p className="text-xs text-slate-500">{errMsg_(plan.error)}</p>;
   }
   if (allDays.length === 0) {
     return <p className="text-xs text-slate-500">直近1か月の出荷予定はありません。</p>;
@@ -418,7 +435,7 @@ function ActualLine({ n, plan }) {
 
 function ProdPlanCard({ plan, actual }) {
   if (!plan) return <p className="text-xs text-slate-500 py-2">読み込み中…</p>;
-  if (plan.error) return <p className="text-xs text-amber-700 py-2">{plan.error}</p>;
+  if (plan.error) return <p className="text-xs text-amber-700 py-2">{errMsg_(plan.error)}</p>;
   const d = plan.daily || {};
   const m = plan.monthly || {};
   const 工場 = d.工場 || [];
@@ -452,7 +469,7 @@ function ProdPlanCard({ plan, actual }) {
         )}
       </span>
       {d.error ? (
-        <p className="text-xs text-amber-700 py-1">{d.error}</p>
+        <p className="text-xs text-amber-700 py-1">{errMsg_(d.error)}</p>
       ) : 工場.length === 0 ? (
         <p className="text-xs text-slate-500 py-1">当日計画がありません。</p>
       ) : (
@@ -502,7 +519,7 @@ function ProdPlanCard({ plan, actual }) {
         )}
       </span>
       {m.error ? (
-        <p className="text-xs text-amber-700 py-1">{m.error}</p>
+        <p className="text-xs text-amber-700 py-1">{errMsg_(m.error)}</p>
       ) : 月行.length === 0 ? (
         <p className="text-xs text-slate-500 py-1">当月計画がありません。</p>
       ) : (
@@ -600,7 +617,7 @@ function PlacePlan({ locations }) {
   const run = (fn, arg, done) => {
     if (typeof google === "undefined" || !google.script || !google.script.run) { setMsg("サーバにつながっていません"); return; }
     google.script.run.withSuccessHandler((r) => { setBusy(""); done(r); })
-      .withFailureHandler((e) => { setBusy(""); setMsg("できませんでした：" + String((e && e.message) || e)); })[fn](arg);
+      .withFailureHandler((e) => { setBusy(""); setMsg("できませんでした：" + errMsg_(e)); })[fn](arg);
   };
   useEffect(() => { if (open && !plan) run("getPlacePlan", undefined, (r) => setPlan(r)); }, [open]);
   const save = (key, no) => {
@@ -636,7 +653,7 @@ function PlacePlan({ locations }) {
       {open && (
         <div className="px-2.5 py-2 space-y-2">
           {!plan && <p className="text-[11px] text-slate-500">読み込み中…</p>}
-          {plan && plan.error && <p className="text-[11px] text-amber-700">{plan.error}</p>}
+          {plan && plan.error && <p className="text-[11px] text-amber-700">{errMsg_(plan.error)}</p>}
           {plan && (
             <div>
               <div className="text-[11px] font-semibold mb-1" style={{ color: VIZ.ink2 }}>いつもの置場</div>
@@ -1076,7 +1093,7 @@ function ProdLotCard({ data, types, locations, onAdd, onInspect, onStockIn, onCa
       )}
 
       {data && data.error && (
-        <p className="text-xs text-amber-700 py-1">{data.error}</p>
+        <p className="text-xs text-amber-700 py-1">{errMsg_(data.error)}</p>
       )}
       {lots.length === 0 ? (
         <p className="text-xs text-slate-500 py-2">まだ登録がありません。</p>
@@ -1184,7 +1201,7 @@ function StepPill({ label, rec, state }) {
    記録は作業記録シートにずっと残る（消さない・取消も印で残す）。ここは直近7日を見るための一覧と、人ごとの本数。 */
 function WorkLogPanel({ log }) {
   if (!log) return <p className="text-xs text-slate-500 py-2">読み込み中…</p>;
-  if (log.error) return <p className="text-xs text-amber-700 py-2">{log.error}</p>;
+  if (log.error) return <p className="text-xs text-amber-700 py-2">{errMsg_(log.error)}</p>;
   const rows = log.rows || [];
   const steps = ["マーク", "ダブルチェック", "出荷済"];
   const per = {};
@@ -1249,7 +1266,7 @@ function TraceBox() {
     setBusy(true); setErr("");
     google.script.run
       .withSuccessHandler((r) => { setBusy(false); if (r && r.error) { setErr(r.error); setRes(null); } else setRes(r); })
-      .withFailureHandler((e) => { setBusy(false); setErr("調べられませんでした：" + String((e && e.message) || e)); })
+      .withFailureHandler((e) => { setBusy(false); setErr("調べられませんでした：" + errMsg_(e)); })
       .traceContainer(v);
   };
   const tone = res ? (TRACE_TONE[res.状態] || ["#fef3c7", "#b45309"]) : null;
@@ -1395,8 +1412,8 @@ function StockForecast({ defaultOpen }) {
     setBusy(true); setErr("");
     try {
       google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); })
-        .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + String((e && e.message) || e)); }).getStockForecast(!!force);
-    } catch (e) { setBusy(false); setErr("読めませんでした：" + String((e && e.message) || e)); }
+        .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + errMsg_(e)); }).getStockForecast(!!force);
+    } catch (e) { setBusy(false); setErr("読めませんでした：" + errMsg_(e)); }
   };
   useEffect(() => { if (open && !data && !busy) load(false); }, [open]);
   const fmt = (n) => (n == null ? "—" : Number(n).toLocaleString());
@@ -1431,7 +1448,7 @@ function StockForecast({ defaultOpen }) {
           </div>
           {busy && !data && <p className="text-[11px] text-slate-500">読み込み中…（日程計画のPDFを読むので少しかかります）</p>}
           {err && <p className="text-[11px] text-amber-700" style={{ overflowWrap: "anywhere" }}>{err}</p>}
-          {data && data.error && <p className="text-[11px] text-amber-700">{data.error}</p>}
+          {data && data.error && <p className="text-[11px] text-amber-700">{errMsg_(data.error)}</p>}
           {S && (
             <div className="space-y-3" data-forecast-body={S.size}>
               <div className="flex gap-2">
@@ -1517,7 +1534,7 @@ function ShipReady() {
     if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
     setBusy(true); setErr("");
     google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); })
-      .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + String((e && e.message) || e)); }).getShipReady(!!force);
+      .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + errMsg_(e)); }).getShipReady(!!force);
   };
   useEffect(() => { if (open && !data && !busy) load(false); }, [open]);
   const fmt = (n) => (n == null ? "—" : Number(n).toLocaleString());
@@ -1539,7 +1556,7 @@ function ShipReady() {
               className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0" style={{ marginLeft: "auto", color: NAVY }}>{busy ? "読み込み中…" : "読み直す"}</button>
           </div>
           {err && <p className="text-[11px] text-amber-700">{err}</p>}
-          {data && data.error && <p className="text-[11px] text-amber-700">{data.error}</p>}
+          {data && data.error && <p className="text-[11px] text-amber-700">{errMsg_(data.error)}</p>}
           {data && (data.notes || []).map((n, i) => <p key={i} className="text-[10px] text-amber-700">{n}</p>)}
           {data && !data.error && (
             <div data-ready-sizes="1">
@@ -1630,7 +1647,7 @@ function ShipProgressTab({ data, staff, worker, onWorker, onStep, onCancel, onAd
     const f = e.target.files && e.target.files[0];
     const o = camKey.current;
     if (!f || !o) return;
-    shrinkPhoto_(f).then((dataUrl) => onPhoto(o, dataUrl)).catch((err) => onMsg && onMsg(String(err.message || err), "error"));
+    shrinkPhoto_(f).then((dataUrl) => onPhoto(o, dataUrl)).catch((err) => onMsg && onMsg(errMsg_(err), "error"));
   };
   const [onlyTodo, setOnlyTodo] = useState(false);
   const [showLog, setShowLog] = useState(false);
@@ -1642,7 +1659,7 @@ function ShipProgressTab({ data, staff, worker, onWorker, onStep, onCancel, onAd
 
   // ★ 番号で調べるは進捗とは別に読むので、進捗が読み込み中・エラーでも出す
   if (!data) return <div className="space-y-4"><ShipReady /><p className="text-xs text-slate-500 py-2">読み込み中…</p></div>;
-  if (data.error) return <div className="space-y-4"><ShipReady /><p className="text-xs text-amber-700 py-2" style={{ overflowWrap: "anywhere" }}>{data.error}</p></div>;
+  if (data.error) return <div className="space-y-4"><ShipReady /><p className="text-xs text-amber-700 py-2" style={{ overflowWrap: "anywhere" }}>{errMsg_(data.error)}</p></div>;
   const days = data.days || [];
   const n = (v) => Number(v || 0).toLocaleString();
   /* ★ 段階は「指図書 → マーク → ダブルチェック → チェック完了 → 出荷」（10/26 落合さん）。
@@ -2061,7 +2078,7 @@ function HomeTab({ data, onGo, onRefresh }) {
             style={{ marginLeft: "auto", color: NAVY }}>読み直す</button>
         </div>
         {!data && <p className="text-[12px] text-slate-500" style={{ marginTop: 8 }}>読み込み中…</p>}
-        {data && data.error && <p className="text-[12px] text-amber-700" style={{ marginTop: 8 }}>読めませんでした（{data.error}）</p>}
+        {data && data.error && <p className="text-[12px] text-amber-700" style={{ marginTop: 8 }}>{errMsg_(data.error)}</p>}
         {data && !data.error && alerts.length === 0 && (
           <div className="flex items-center gap-2" style={{ marginTop: 10 }} data-home-ok="1">
             <span className="inline-flex items-center justify-center rounded-full text-white font-bold" style={{ width: 22, height: 22, background: "#16a34a", fontSize: 13 }}>✓</span>
@@ -2115,7 +2132,7 @@ function OrderWatch() {
     if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
     /* ★ 受注タブは最初に開くタブ。サーバに関数が無い（古い版・テストの見本）ときに落ちると画面ぜんぶが出なくなるので確かめてから呼ぶ */
     const run = google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); })
-      .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + String((e && e.message) || e)); });
+      .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + errMsg_(e)); });
     if (!run || typeof run.getOrderWatch !== "function") return;
     setBusy(true); setErr("");
     run.getOrderWatch(!!force);
@@ -2158,7 +2175,7 @@ function OrderWatch() {
             className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0" style={{ marginLeft: "auto", color: NAVY }}>{busy ? "読み込み中…" : "読み直す"}</button>
         </div>
         {err && <p className="text-[11px] text-amber-700">{err}</p>}
-        {data && data.error && <p className="text-[11px] text-amber-700">{data.error}</p>}
+        {data && data.error && <p className="text-[11px] text-amber-700">{errMsg_(data.error)}</p>}
         {data && !data.error && (
           <div>
             <div className="flex gap-1 flex-wrap" style={{ marginTop: 6 }}>
@@ -3139,7 +3156,7 @@ function StockRecon() {
     if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
     setBusy(true); setErr("");
     google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); })
-      .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + String((e && e.message) || e)); }).getStockRecon(!!force);
+      .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + errMsg_(e)); }).getStockRecon(!!force);
   };
   useEffect(() => { if (open && !data && !busy) load(false); }, [open]);
   const range = (x) => x.pre + x.a + (x.a === x.b ? "" : "〜" + x.b);
@@ -3159,7 +3176,7 @@ function StockRecon() {
               className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0" style={{ marginLeft: "auto", color: NAVY }}>{busy ? "読み込み中…" : "読み直す"}</button>
           </div>
           {err && <p className="text-[11px] text-amber-700">{err}</p>}
-          {data && data.error && <p className="text-[11px] text-amber-700">{data.error}</p>}
+          {data && data.error && <p className="text-[11px] text-amber-700">{errMsg_(data.error)}</p>}
           {data && (data.sizes || []).map((S) => (
             <div key={S.size} data-recon-size={S.size} className="rounded-md border border-slate-200 p-2">
               <div className="flex items-baseline gap-2 flex-wrap">
@@ -3233,7 +3250,7 @@ function StockTake({ onRefresh }) {
     setBusy(true); setErr("");
     call(google.script.run
       .withSuccessHandler((r) => { setBusy(false); setData(r); if (after) after(r); })
-      .withFailureHandler((e) => { setBusy(false); setErr(String((e && e.message) || e)); }));
+      .withFailureHandler((e) => { setBusy(false); setErr(errMsg_(e)); }));
   };
   useEffect(() => { if (open) run((g) => g.getStocktake(month)); }, [open, month]);
   const staff = (data && data.staff) || [];
@@ -3284,7 +3301,7 @@ function StockTake({ onRefresh }) {
             </select>
           </div>
           {err && <p className="text-[11px] text-amber-700" data-stk-err="1">{err}</p>}
-          {data && data.error && <p className="text-[11px] text-amber-700">{data.error}</p>}
+          {data && data.error && <p className="text-[11px] text-amber-700">{errMsg_(data.error)}</p>}
           {busy && !data && <p className="text-[11px] text-slate-500">読み込み中…</p>}
           {data && !data.error && (
             <div className="flex items-center gap-2 flex-wrap" data-stk-summary="1">
@@ -4012,7 +4029,7 @@ function DispatchGrid({ grid, onSave, onWeek, saving }) {
   const g = grid;
 
   if (!g) return <div className="text-xs text-slate-400 py-4 text-center">読み込み中…</div>;
-  if (g.error) return <div className="text-xs text-amber-700 py-2">取得エラー：{g.error}</div>;
+  if (g.error) return <div className="text-xs text-amber-700 py-2">{errMsg_(g.error)}</div>;
   if (!g.days || g.days.length === 0) {
     return <div className="text-xs text-slate-500 py-2">配車表の週が読み取れませんでした。</div>;
   }
@@ -4594,7 +4611,7 @@ function KikanShipCheck() {
     if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
     setBusy(true); setErr("");
     google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); })
-      .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + String((e && e.message) || e)); }).getKikanShipCheck(!!force);
+      .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + errMsg_(e)); }).getKikanShipCheck(!!force);
   };
   useEffect(() => { if (open && !data && !busy) load(false); }, [open]);
   const fmt = (n) => Number(n || 0).toLocaleString();
@@ -4615,7 +4632,7 @@ function KikanShipCheck() {
               className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0" style={{ marginLeft: "auto", color: NAVY }}>{busy ? "読み込み中…" : "読み直す"}</button>
           </div>
           {err && <p className="text-[11px] text-amber-700">{err}</p>}
-          {data && data.error && <p className="text-[11px] text-amber-700">{data.error}</p>}
+          {data && data.error && <p className="text-[11px] text-amber-700">{errMsg_(data.error)}</p>}
           {data && (data.notes || []).map((n, i) => <p key={i} className="text-[11px] text-slate-500">{n}</p>)}
           {months.map((m) => (
             <div key={m} data-kship-month={m} style={{ marginTop: 8 }}>
@@ -4694,7 +4711,7 @@ function ActualsTab({ invTrend, monthly, armMonthly, onRefresh, prodActual }) {
         {!pa ? (
           <div className="text-xs text-slate-400 py-4 text-center">読み込み中…</div>
         ) : pa.error ? (
-          <div className="text-xs text-amber-700 py-2" style={{ wordBreak: "break-all" }}>取得エラー：{pa.error}</div>
+          <div className="text-xs text-amber-700 py-2" style={{ wordBreak: "break-all" }}>{errMsg_(pa.error)}</div>
         ) : (pa.days || []).length === 0 ? (
           <div className="text-xs text-slate-500 py-2">まだ取り込んでいません。1時間おきに重量転記アプリから取り込みます。</div>
         ) : (
@@ -4736,7 +4753,7 @@ function ActualsTab({ invTrend, monthly, armMonthly, onRefresh, prodActual }) {
         {!mc ? (
           <div className="text-xs text-slate-400 py-4 text-center">読み込み中…</div>
         ) : mc.error ? (
-          <div className="text-xs text-amber-700 py-2">取得エラー：{mc.error}</div>
+          <div className="text-xs text-amber-700 py-2">{errMsg_(mc.error)}</div>
         ) : !mcMonths || mcMonths.length === 0 ? (
           <div className="text-xs text-slate-500 py-2">
             まだデータが貯まっていません。1時間ごとに取り込んで集計します。
@@ -4820,7 +4837,7 @@ function ActualsTab({ invTrend, monthly, armMonthly, onRefresh, prodActual }) {
         {!inv ? (
           <div className="text-xs text-slate-400 py-4 text-center">読み込み中…</div>
         ) : inv.error ? (
-          <div className="text-xs text-amber-700 py-2">取得エラー：{inv.error}</div>
+          <div className="text-xs text-amber-700 py-2">{errMsg_(inv.error)}</div>
         ) : !inv.days || inv.days.length === 0 ? (
           <div className="text-xs text-slate-500 py-2">
             まだ在庫の履歴が貯まっていません。1時間ごとの自動収集で溜まっていきます。
@@ -4864,7 +4881,7 @@ function ActualsTab({ invTrend, monthly, armMonthly, onRefresh, prodActual }) {
         {!armMonthly ? (
           <div className="text-xs text-slate-400 py-4 text-center">読み込み中…</div>
         ) : armMonthly.error ? (
-          <div className="text-xs text-amber-700 py-2">{armMonthly.error}</div>
+          <div className="text-xs text-amber-700 py-2">{errMsg_(armMonthly.error)}</div>
         ) : !armMonthly.months || armMonthly.months.length === 0 ? (
           <div className="text-xs text-slate-500 py-2">今年度の出荷はまだありません。</div>
         ) : (
@@ -5482,7 +5499,7 @@ function StockMoveCard({ locations, staff, worker, onWorker, moves, onMove, onCa
           {Object.keys(totals).length > 0 && "：" + Object.keys(totals).map((k) => k + " " + Object.keys(totals[k]).map((sz) => sz + " " + totals[k][sz] + "本").join("・")).join("／")}
         </div>
         {!moves && <p className="text-xs text-slate-500">読み込み中…</p>}
-        {moves && moves.error && <p className="text-xs text-amber-700">{moves.error}</p>}
+        {moves && moves.error && <p className="text-xs text-amber-700">{errMsg_(moves.error)}</p>}
         {moves && rows.length === 0 && <p className="text-xs text-slate-500">この1週間の記録はありません。</p>}
         <div className="divide-y divide-slate-100">
           {moveGroups_(rows).map((g) => {
@@ -5602,6 +5619,20 @@ function YardCapacityTab({ hideProd, summary, data, daily, log, lotData, types, 
   const [editMax, setEditMax] = useState(false);   // 収容数（MAX）も直すかどうか
   const [pick, setPick] = useState(null);
   const [movePreset, setMovePreset] = useState(null);
+  /* ★ 12/8 落合さん「ケータイで見たら長くなって見にくい」「売れるような完成度に」：
+       スマホでは 地図・動かす・ロット登録・本数を直す を1つずつ出す（広い画面は全部並べる）。選んだものは覚えておく */
+  const [wide, setWide] = useState(() => typeof window !== "undefined" && window.innerWidth >= 1024);
+  useEffect(() => {
+    const f = () => setWide(window.innerWidth >= 1024);
+    window.addEventListener("resize", f);
+    return () => window.removeEventListener("resize", f);
+  }, []);
+  const [view, setViewState] = useState(() => {
+    try { const v = localStorage.getItem("nodaYardView"); if (["map", "move", "lots", "list"].indexOf(v) >= 0) return v; } catch (e) { /* 既定で */ }
+    return "map";
+  });
+  const setView = (v) => { setViewState(v); try { localStorage.setItem("nodaYardView", v); } catch (e) { /* 覚えなくても動く */ } };
+  const show = (k) => wide || view === k;
 
   // カードへ飛ぶ。たたんであってもその見出しまで出す
   const jump = (k) => setTimeout(() => {
@@ -5614,6 +5645,7 @@ function YardCapacityTab({ hideProd, summary, data, daily, log, lotData, types, 
     const cands = kind === "持ち出し" ? [["50kg", "a50"], ["20kg", "a20"]] : [["50kg", "a50"], ["20kg", "a20"], ["30kg", "a30"]];
     const best = cands.slice().sort((a, b) => (loc[b[1]] || 0) - (loc[a[1]] || 0))[0];
     setMovePreset({ kind, size: best[0], from: loc.no, n: Date.now() });
+    setView("move");
     jump("move");
   };
 
@@ -5673,27 +5705,34 @@ function YardCapacityTab({ hideProd, summary, data, daily, log, lotData, types, 
              よく使う順：地図で見る → 動かす → ロットを置く → 一覧で直す ---- */}
       <Card className="nd-full p-2">
         <div className="flex gap-1.5 flex-wrap" data-quick="1">
-          {[["map", "地図"], ["move", "動かす"], ["lots", "ロット登録"], ["list", "本数を直す"]].map(([k, lab]) => (
-            <button key={k} data-jump={k} onClick={() => jump(k)}
-              className="flex-1 px-1 py-2 rounded-md text-xs font-bold" style={{ background: "#f1f5f9", color: NAVY, minWidth: 64, whiteSpace: "nowrap" }}>{lab}</button>
-          ))}
+          {[["map", "地図"], ["move", "動かす"], ["lots", "ロット登録"], ["list", "本数を直す"]].map(([k, lab]) => {
+            const on = !wide && view === k;
+            return (
+              <button key={k} data-jump={k} aria-pressed={on} onClick={() => { if (wide) jump(k); else setView(k); }}
+                className="flex-1 px-1 py-2 rounded-md text-xs font-bold"
+                style={{ background: on ? NAVY : "#f1f5f9", color: on ? "#fff" : NAVY, minWidth: 64, whiteSpace: "nowrap" }}>{lab}</button>
+            );
+          })}
         </div>
       </Card>
 
       {/* ---- 敷地図。置場ごとのピンを混み具合の色で ---- */}
-      {list.length > 0 && (
+      {show("map") && !data && !err && (
+        <Card className="nd-full p-3"><p className="text-xs text-slate-500">置場を読み込み中…</p></Card>
+      )}
+      {show("map") && list.length > 0 && (
         <Card className="nd-full p-3" data-card="map">
           <Collapsible tone="card" title="敷地図" note="置場を押すと中身（ロット・本数）と、移動・持ち出し"
             closedNote={list.length + "か所"}>
             <SiteMap locations={list} site={data && data.site} inYard={lotData && lotData.inYard} moves={moves}
               onMoveFrom={moveFrom} onPlace={(no, x, y) => onSave(no, { mapX: x, mapY: y })}
-              onOpen={(r) => { setKeyword(String(r.no)); if (openNo !== r.no) openEdit(r); jump("list"); }} />
+              onOpen={(r) => { setKeyword(String(r.no)); if (openNo !== r.no) openEdit(r); setView("list"); jump("list"); }} />
           </Collapsible>
         </Card>
       )}
 
       {/* ---- 在庫の動き。移動・入込場への持ち出し・廃棄（作業記録に残す） ---- */}
-      <Card className="p-3" data-card="move">
+      {show("move") && <Card className="p-3" data-card="move">
         <Collapsible tone="card" title="在庫の動き" openSignal={movePreset && movePreset.n}
           note="置場の移動・入込場への持ち出し"
           closedNote={moves && moves.rows ? "直近7日 " + moves.rows.filter((r) => !r.canceled).length + "件" : ""}>
@@ -5701,9 +5740,9 @@ function YardCapacityTab({ hideProd, summary, data, daily, log, lotData, types, 
           <StockMoveCard locations={list} staff={staff} worker={worker} onWorker={onWorker}
             moves={moves} onMove={onMove} onCancel={onCancelMove} saving={moveSaving} msg={moveMsg} preset={movePreset} />
         </Collapsible>
-      </Card>
+      </Card>}
 
-      <Card className="p-3" data-card="lots">
+      {show("lots") && <Card className="p-3" data-card="lots">
         <Collapsible tone="card" title="生産の流れ"
           note="作った → 受検 → 入庫 → 指図書で自動的に出荷。置場の本数は置いた時点で増えます"
           closedNote={lotData && lotData.totals
@@ -5713,10 +5752,10 @@ function YardCapacityTab({ hideProd, summary, data, daily, log, lotData, types, 
             onInspect={onInspectLot} onStockIn={onStockInLot} onCancel={onCancelLot} onPlace={onPlaceLot} onPlaceBara={onPlaceBaraLots} onHold={onHoldLot}
             saving={saving} />
         </Collapsible>
-      </Card>
+      </Card>}
 
       {/* ---- 置場の一覧。ここで本数を直す ---- */}
-      <Card className="p-3" data-card="list">
+      {show("list") && <Card className="p-3" data-card="list">
         <Collapsible tone="card" title="置場の一覧"
           note={totals ? totals.置場数 + "か所・合計 " + vizComma(totals.合計) + " / 収容 " + vizComma(totals.max) +
             (totals.屋内置場数 ? "　屋内 " + totals.屋内置場数 + "か所 " + vizComma(totals.屋内合計) + "本" +
@@ -5917,13 +5956,13 @@ function YardCapacityTab({ hideProd, summary, data, daily, log, lotData, types, 
             </div>
           )}
         </Collapsible>
-      </Card>
+      </Card>}
 
       {!hideProd && <ProdPlanSection plan={plan} prodActual={prodActual} />}
       {!hideProd && <YardDailyTrendCard daily={daily} />}
 
-      {/* ---- 変更履歴（全体） ---- */}
-      <Card className="p-3">
+      {/* ---- 変更履歴（全体）。スマホでは「本数を直す」のときだけ ---- */}
+      {show("list") && <Card className="p-3">
         <Collapsible tone="card" title="変更履歴" note="誰がいつ直したか"
           closedNote={logRows.length > 0 ? logRows.length + "件" : ""} defaultOpen={false}>
           {logRows.length === 0 ? (
@@ -5945,7 +5984,7 @@ function YardCapacityTab({ hideProd, summary, data, daily, log, lotData, types, 
             </div>
           )}
         </Collapsible>
-      </Card>
+      </Card>}
 
       {/* ---- 敷地レイアウト図だけは元のアプリに任せる ---- */}
       <Card className="p-3">
@@ -6111,7 +6150,7 @@ function PdfViewer({ doc, onClose }) {
     Promise.all([loadPdfJs_(), fetchShipPdf_(id)])
       .then(([lib, r]) => lib.getDocument({ data: b64Bytes_(r.b64), isEvalSupported: false }).promise)
       .then((pdf) => { if (dead) return; pdfRef.current = pdf; setPages(pdf.numPages); setStatus(""); })
-      .catch((err) => { if (!dead) setStatus("開けませんでした：" + String((err && err.message) || err)); });
+      .catch((err) => { if (!dead) setStatus("開けませんでした：" + errMsg_(err)); });
     return () => { dead = true; if (pdfRef.current) { try { pdfRef.current.destroy(); } catch (e) { /* そのまま */ } } };
   }, [doc.url]);
   // 描く（画面の幅に合わせる。拡大したら細かく描き直す）
@@ -6136,7 +6175,7 @@ function PdfViewer({ doc, onClose }) {
         await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
         c.setAttribute("data-drawn", String(zoom));
       }
-    })().catch((err) => { if (!dead) setStatus("描けませんでした：" + String((err && err.message) || err)); });
+    })().catch((err) => { if (!dead) setStatus("描けませんでした：" + errMsg_(err)); });
     return () => { dead = true; };
   }, [pages, zoom]);
   const zbtn = { fontSize: 13, fontWeight: 700, color: "#fff", background: "rgba(255,255,255,.18)", border: "none", borderRadius: 6, padding: "6px 10px" };
@@ -6186,22 +6225,30 @@ class ErrorBoundary extends React.Component {
   }
   render() {
     if (this.state.error) {
+      // ★ 12/8 利用者向けの言葉に。くわしい中身は「くわしく」の中（管理者に送る用）
+      const e = this.state.error;
       return (
-        <div style={{ padding: 24, fontFamily: "monospace", background: "#fff5f5",
-                      color: "#7f1d1d", minHeight: "100vh" }}>
-          <h2 style={{ marginTop: 0 }}>画面の表示中にエラーが発生しました</h2>
-          <p>このメッセージをそのままコピーして、Claudeに伝えてください。</p>
-          <pre style={{ whiteSpace: "pre-wrap", background: "#fff", padding: 12,
-                        borderRadius: 6, border: "1px solid #fca5a5" }}>
-            {String(this.state.error && this.state.error.message)}
-            {"\n\n"}
-            {String(this.state.error && this.state.error.stack)}
-          </pre>
-          <button onClick={() => this.setState({ error: null })}
-            style={{ marginTop: 12, padding: "8px 16px", borderRadius: 6,
-                     border: "1px solid #7f1d1d", background: "#fff", cursor: "pointer" }}>
-            もう一度試す
-          </button>
+        <div data-error-boundary="1" style={{ padding: 20, margin: 12, borderRadius: 12, background: "#fff", border: "1px solid #fecaca", color: "#1e293b" }}>
+          <div style={{ fontSize: 16, fontWeight: 700, color: "#b91c1c" }}>表示中にエラーが発生しました</div>
+          <p style={{ fontSize: 13, color: "#475569", marginTop: 6 }}>データは消えていません。「もう一度試す」か、だめなら「読み込み直す」を押してください。続くときは下の「くわしく」を管理者に送ってください。</p>
+          <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+            <button onClick={() => this.setState({ error: null })}
+              style={{ flex: 1, padding: "10px 12px", borderRadius: 8, border: "none", background: NAVY, color: "#fff", fontWeight: 700 }}>
+              もう一度試す
+            </button>
+            <button onClick={() => { try { window.location.reload(); } catch (x) { /* 何もしない */ } }}
+              style={{ flex: 1, padding: "10px 12px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", color: "#334155", fontWeight: 700 }}>
+              読み込み直す
+            </button>
+          </div>
+          <details style={{ marginTop: 12 }}>
+            <summary style={{ fontSize: 12, color: "#64748b" }}>くわしく</summary>
+            <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 11, background: "#f8fafc", padding: 10, borderRadius: 6, marginTop: 6 }}>
+              {String(e && e.message)}
+              {"\n\n"}
+              {String(e && e.stack).slice(0, 1500)}
+            </pre>
+          </details>
         </div>
       );
     }
@@ -6428,7 +6475,7 @@ export default function App() {
         if (!silent && g && !g.error) prefetchGridAround(week, g);
       })
       .withFailureHandler((err) => {
-        if (!silent && week === gridWeekRef.current) setLive((prev) => ({ ...prev, dispGrid: { error: String(err) } }));
+        if (!silent && week === gridWeekRef.current) setLive((prev) => ({ ...prev, dispGrid: { error: errMsg_(err) } }));
         if (done) done();
       })
       .getDispatchGridData(force === true, week);
@@ -6448,7 +6495,7 @@ export default function App() {
       })
       .withFailureHandler((err) => {
         setGridSaving(false);
-        window.alert("保存できませんでした：" + String(err));
+        window.alert("保存できませんでした：" + errMsg_(err));
       })
       .setDispatchCell({ row: e.row, col: e.col, value: e.value });
   };
@@ -6489,8 +6536,8 @@ export default function App() {
   };
   const putErr = (liveKey, mark, asField) => (err) => {
     setLive((prev) => asField
-      ? { ...prev, [liveKey]: { error: String(err) } }
-      : { ...prev, error: String(err), ...(liveKey === "inventory" ? { loading: false } : {}) });
+      ? { ...prev, [liveKey]: { error: errMsg_(err) } }
+      : { ...prev, error: errMsg_(err), ...(liveKey === "inventory" ? { loading: false } : {}) });
     mark();
   };
   const LIVE_SPEC = {
@@ -6546,11 +6593,11 @@ export default function App() {
     // 野外置場の合計（KPI用）。シートを読むだけで軽いので、いつも1本で取る
     google.script.run
       .withSuccessHandler((yc) => { setLive((prev) => ({ ...prev, yardCap: yc })); markLoaded("yardCap"); })
-      .withFailureHandler((err) => { setLive((prev) => ({ ...prev, yardCap: { error: String(err) } })); markLoaded("yardCap"); })
+      .withFailureHandler((err) => { setLive((prev) => ({ ...prev, yardCap: { error: errMsg_(err) } })); markLoaded("yardCap"); })
       .getYardCapacitySummary();
     google.script.run
       .withSuccessHandler((u) => { setLive((prev) => ({ ...prev, yardCapUrl: u })); })
-      .withFailureHandler((err) => { setLive((prev) => ({ ...prev, yardCapUrl: { error: String(err) } })); })
+      .withFailureHandler((err) => { setLive((prev) => ({ ...prev, yardCapUrl: { error: errMsg_(err) } })); })
       .getYardCapacityUrl();
 
     const all = Object.keys(LIVE_SPEC);
@@ -6611,7 +6658,7 @@ export default function App() {
     setHomeAt(Date.now());
     const run = google.script.run
       .withSuccessHandler((d) => setLive((prev) => ({ ...prev, home: d })))
-      .withFailureHandler((err) => setLive((prev) => ({ ...prev, home: { error: String((err && err.message) || err), alerts: [] } })));
+      .withFailureHandler((err) => setLive((prev) => ({ ...prev, home: { error: errMsg_(err), alerts: [] } })));
     if (run && typeof run.getHomeSummary === "function") run.getHomeSummary(force === true);
   };
   const fetchShip = (force) => {
@@ -6621,7 +6668,7 @@ export default function App() {
     try {
       google.script.run
         .withSuccessHandler((d) => { setShipBusy(false); setLive((prev) => ({ ...prev, shipProg: d })); })
-        .withFailureHandler((err) => { setShipBusy(false); setLive((prev) => ({ ...prev, shipProg: { error: String(err && err.message || err) } })); })
+        .withFailureHandler((err) => { setShipBusy(false); setLive((prev) => ({ ...prev, shipProg: { error: errMsg_(err) } })); })
         .getShipProgress(force === true);
       google.script.run
         .withSuccessHandler((d) => setLive((prev) => ({ ...prev, workStaff: d })))
@@ -6634,7 +6681,7 @@ export default function App() {
         const run = google.script.run.withSuccessHandler((d) => setMarkAi(d)).withFailureHandler(() => setMarkAi(null));
         if (typeof run.getMarkAiStatus === "function") run.getMarkAiStatus(); else setMarkAi(null);
       } catch (e2) { setMarkAi(null); }
-    } catch (e) { setShipBusy(false); setLive((prev) => ({ ...prev, shipProg: { error: String(e) } })); }
+    } catch (e) { setShipBusy(false); setLive((prev) => ({ ...prev, shipProg: { error: errMsg_(e) } })); }
   };
   /* ★ ハンドラを付けてから呼ぶ（google.script.run は呼ぶたびに別の入れものを返す）。
      ★ 押したら必ず目に見える反応を出す（10/26 落合さん「ボタン押してもなんもならん」）。
@@ -6652,9 +6699,9 @@ export default function App() {
         })
         .withFailureHandler((err) => {
           setShipSaving(null);
-          flashShip("記録できませんでした：" + (err && err.message || err), "error");
+          flashShip("記録できませんでした：" + errMsg_(err), "error");
         }));
-    } catch (e) { setShipSaving(null); flashShip("記録できませんでした：" + String(e), "error"); }
+    } catch (e) { setShipSaving(null); flashShip("記録できませんでした：" + errMsg_(e), "error"); }
   };
   const stepUi = (o, step, memo) => runShip((r) => r.recordShipStep({ key: o.key, step, name: worker, qty: o.qty, memo: memo || "" }), o.key, shipLabel_(o) + " の" + step);
   /* マークの写真照合。AIの判定は10〜20秒かかるので、その行は「照合中…」にしておく */
@@ -6673,15 +6720,15 @@ export default function App() {
           const v = (r && r.verdict) || {};
           flashShip(v.result === "一致" ? "✓ " + shipLabel_(o) + " のマークは一致。記録しました" : shipLabel_(o) + " のマークは「" + v.result + "」。下の理由を見てください", v.result === "一致" ? "ok" : v.result === "違う" ? "error" : "warn");
         })
-        .withFailureHandler((err) => { setShipSaving(null); flashShip("照合できませんでした：" + (err && err.message || err), "error"); })
+        .withFailureHandler((err) => { setShipSaving(null); flashShip("照合できませんでした：" + errMsg_(err), "error"); })
         .checkMarkPhoto({ key: o.key, name: worker, image: dataUrl, mime: "image/jpeg" });
-    } catch (e) { setShipSaving(null); flashShip("照合できませんでした：" + String(e), "error"); }
+    } catch (e) { setShipSaving(null); flashShip("照合できませんでした：" + errMsg_(e), "error"); }
   };
   const setKeyUi = (key, done) => {
     if (!isGasEnv) return;
     google.script.run
       .withSuccessHandler((st) => { setMarkAi(st); if (done) done(); flashShip(st && st.hasKey ? "✓ AIのキーを入れました" : "キーを消しました", "ok"); })
-      .withFailureHandler((err) => flashShip("キーを入れられませんでした：" + (err && err.message || err), "error"))
+      .withFailureHandler((err) => flashShip("キーを入れられませんでした：" + errMsg_(err), "error"))
       .setMarkAiKey(key);
   };
   const cancelShipUi = (id, o, step) => runShip((r) => r.cancelWorkRecord({ id, name: worker }), o ? o.key : id, (o ? shipLabel_(o) + " の" : "") + (step || "") + "の取消");
@@ -6691,16 +6738,16 @@ export default function App() {
     try {
       google.script.run
         .withSuccessHandler((d) => setLive((prev) => ({ ...prev, workLog: d })))
-        .withFailureHandler((err) => setLive((prev) => ({ ...prev, workLog: { error: String(err && err.message || err) } })))
+        .withFailureHandler((err) => setLive((prev) => ({ ...prev, workLog: { error: errMsg_(err) } })))
         .getWorkLog({});
-    } catch (e) { setLive((prev) => ({ ...prev, workLog: { error: String(e) } })); }
+    } catch (e) { setLive((prev) => ({ ...prev, workLog: { error: errMsg_(e) } })); }
   };
   const addStaffUi = (name, role, done) => {
     if (!isGasEnv) return;
     setShipBusy(true);
     google.script.run
       .withSuccessHandler((d) => { setShipBusy(false); setLive((prev) => ({ ...prev, workStaff: d })); if (done) done(); })
-      .withFailureHandler((err) => { setShipBusy(false); window.alert("足せませんでした: " + (err && err.message || err)); })
+      .withFailureHandler((err) => { setShipBusy(false); window.alert("足せませんでした: " + errMsg_(err)); })
       .addWorkStaff(name, role);
   };
 
@@ -6724,8 +6771,8 @@ export default function App() {
           if (done) done();
           fetchYardTab();
         })
-        .withFailureHandler((err) => { setMoveSaving(false); flashMove("記録できませんでした：" + (err && err.message || err), "error"); }));
-    } catch (e) { setMoveSaving(false); flashMove("記録できませんでした：" + String(e), "error"); }
+        .withFailureHandler((err) => { setMoveSaving(false); flashMove("記録できませんでした：" + errMsg_(err), "error"); }));
+    } catch (e) { setMoveSaving(false); flashMove("記録できませんでした：" + errMsg_(e), "error"); }
   };
   const moveUi = (req, done) => runMove((r) => r.recordStockMove(req), req.kind + " " + req.size + " " + req.qty + "本", done);
   const cancelMoveUi = (id) => runMove((r) => r.cancelStockMove({ id, name: worker }), "取消", null, "✓ 取り消しました（置場の本数を元に戻しました）");
@@ -6739,7 +6786,7 @@ export default function App() {
     /* ★ 1本でも呼べなかったら（関数が無いなど）、その1本だけエラーにする。
          裏で先に取っておく読み込みが、画面全体を止めてはいけない。 */
     const one = (key, call) => {
-      const ng = (err) => { done1(); setLive((prev) => ({ ...prev, [key]: { error: String(err) } })); };
+      const ng = (err) => { done1(); setLive((prev) => ({ ...prev, [key]: { error: errMsg_(err) } })); };
       try {
         call(google.script.run
           .withSuccessHandler((d) => { done1(); setLive((prev) => ({ ...prev, [key]: d })); })
@@ -6778,7 +6825,7 @@ export default function App() {
           .withFailureHandler(() => {})
           .getYardCapacitySummary();
       })
-      .withFailureHandler((err) => { setYardSaving(false); window.alert(String(err)); }));
+      .withFailureHandler((err) => { setYardSaving(false); window.alert(errMsg_(err)); }));
   };
   const addLot = (form, done) => runLotAction((run) => run.addProdLot({
     生産日: form.生産日, 機種コード: form.機種コード, 接頭辞: form.接頭辞,
@@ -6800,9 +6847,9 @@ export default function App() {
     try {
       google.script.run
         .withSuccessHandler((d) => setLive((prev) => ({ ...prev, prodActual: d })))
-        .withFailureHandler((e) => setLive((prev) => ({ ...prev, prodActual: { error: String(e) } })))
+        .withFailureHandler((e) => setLive((prev) => ({ ...prev, prodActual: { error: errMsg_(e) } })))
         .getProdActuals(62);
-    } catch (e) { setLive((prev) => ({ ...prev, prodActual: { error: String(e) } })); }
+    } catch (e) { setLive((prev) => ({ ...prev, prodActual: { error: errMsg_(e) } })); }
   }, [tab]);
 
   const saveYardCount = (no, updates, done) => {
@@ -6822,7 +6869,7 @@ export default function App() {
       })
       .withFailureHandler((err) => {
         setYardSaving(false);
-        window.alert("保存できませんでした：" + String(err));
+        window.alert("保存できませんでした：" + errMsg_(err));
       })
       .saveYardLocation(no, updates);
   };
@@ -7218,13 +7265,13 @@ export default function App() {
             const Icon = k.icon;
             const t = TONE[k.tone];
             return (
-              <Card key={i} className={`p-3.5 ${k.tone === "alert" ? "ring-2 ring-red-200" : ""}`}>
-                <div className="flex items-center gap-1.5 mb-2">
+              <Card key={i} className={`nd-kpi p-3.5 ${k.tone === "alert" ? "ring-2 ring-red-200" : ""}`}>
+                <div className="nd-kpi-head flex items-center gap-1.5 mb-2">
                   <Icon size={15} className={t.text} />
                   <span className="text-[11px] text-slate-500 leading-tight">{k.label}</span>
                 </div>
                 <div className="flex items-baseline gap-1">
-                  <span className="text-2xl font-bold tabular-nums text-slate-900">{k.value}</span>
+                  <span className="nd-kpi-val text-2xl font-bold tabular-nums text-slate-900">{k.value}</span>
                   <span className="text-[11px] text-slate-400">{k.unit}</span>
                 </div>
               </Card>
@@ -7235,14 +7282,22 @@ export default function App() {
 
         {/* タブ */}
         <div>
-          <div className="flex gap-1 mb-4 overflow-x-auto -mx-1 px-1">
+          {/* ★ 12/8 タブの並びは下に動かしても画面の上に残す（どこからでも切り替えられる） */}
+          <div className="nd-tabbar flex gap-1 mb-4 overflow-x-auto -mx-1 px-1" data-tabbar="1">
             {tabs.map((tb) => {
               const active = tab === tb.id;
               return (
                 <button
                   key={tb.id}
                   data-tab={tb.id}
-                  onClick={() => setTab(tb.id)}
+                  onClick={(ev) => {
+                    setTab(tb.id);
+                    // 下まで見ていたら、新しいタブは頭から（タブの並びが上に来る所まで戻す）
+                    try {
+                      const box = ev.currentTarget.parentElement.parentElement.getBoundingClientRect();
+                      if (box.top < 0) window.scrollTo(0, window.scrollY + box.top);
+                    } catch (e) { /* 戻せなくてよい */ }
+                  }}
                   className={`px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
                     active ? "text-white" : "text-slate-500 hover:text-slate-800 bg-white border border-slate-200"
                   }`}

@@ -139,6 +139,7 @@ const REPLY = {
   chk('★タブの並びは 今日・受注・出荷・在庫・生産', (await page.locator('[data-tab]').allInnerTexts()).join('・') === '今日・受注・出荷・在庫・生産', await page.locator('[data-tab]').allInnerTexts());
   await tab.click();
   await page.waitForTimeout(300); await page.$eval('[data-sub="yard"]', (e) => e.click()); // 12/8 タブの中の切り替え
+  await page.$eval('[data-jump="list"]', (e) => e.click()); await page.waitForTimeout(300); // 12/8 野外置場の切り替え
   await page.waitForTimeout(1200);
 
   const kpi = await page.evaluate(() => [...document.querySelectorAll('main > div.nd-kpis > div')]
@@ -212,6 +213,7 @@ const REPLY = {
     // ★ 編集欄は開いたままにしておく（このあとの履歴のテストが見ている）
   }
 
+  await page.$eval('[data-jump="lots"]', (e) => e.click()); await page.waitForTimeout(300); // 12/8 野外置場の切り替え
   /* ---- 生産の流れ ---- */
   // ★ 11/4〜 入庫済・出荷済は1行にまとめる（「このログ長くて見にくい」）。1行で出ることを確かめてから、開いて中を見る
   {
@@ -328,6 +330,7 @@ const REPLY = {
   chk('★番号を入れると本数が出る（人に数えさせない）',
     await page.evaluate(() => /本数 80 本/.test(document.body.innerText)),
     await page.evaluate(() => document.body.innerText.slice(0, 200)));
+  await page.$eval('[data-jump="list"]', (e) => e.click()); await page.waitForTimeout(300); // 12/8 野外置場の切り替え
   // 開いた行には、その置場だけの履歴が出る
   chk('★開いた置場の履歴がその場で出る',
     await page.evaluate(() => /20kg_実績: 1500 → 1568/.test(document.body.innerText)));
@@ -358,6 +361,7 @@ const REPLY = {
   chk('横にはみ出していない', over.bodyScrollW <= over.clientW + 1, over);
 
   // 「生産の流れ」が見える位置で撮る（一番上）
+  await page.$eval('[data-jump="lots"]', (e) => e.click()); await page.waitForTimeout(300); // 12/8 野外置場の切り替え
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(300);
   await page.screenshot({ path: SP + '/yardcap_flow.png', fullPage: false });

@@ -101,6 +101,7 @@ const locs = recs.map(s.yardtab_shape_);
 
   await page.click('[data-tab="stock"]');
   await page.waitForTimeout(300); await page.$eval('[data-sub="yard"]', (e) => e.click()); // 12/8 タブの中の切り替え
+  await page.$eval('[data-jump="lots"]', (e) => e.click()); await page.waitForTimeout(300); // 12/8 野外置場の切り替え
   await page.waitForTimeout(1200);
   await page.evaluate(() => { [...document.querySelectorAll('[data-help] button')].forEach((b) => b.click()); });
   await page.waitForTimeout(200);

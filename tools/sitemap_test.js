@@ -95,6 +95,7 @@ console.log('■ サーバ：地図の位置と建屋の手直しも返す');
   chk('★「本数を直す」で一覧をその置場にしぼってひらく', kw === '12', kw);
   chk('一覧に直す欄が出る', await page.evaluate(() => /今ある本数を直す/.test(document.body.innerText)));
 
+  await page.$eval('[data-jump="map"]', (e) => e.click()); await page.waitForTimeout(300); // 12/8 野外置場の切り替え
   // ＋で拡大
   const vb0 = await page.evaluate(() => [...document.querySelectorAll('svg')].find((x) => (x.getAttribute('viewBox') || '').indexOf('-300 -300') === 0 || x.getAttribute('preserveAspectRatio') === 'xMidYMid meet').getAttribute('viewBox'));
   await page.locator('[data-card="map"]').getByRole('button', { name: '＋', exact: true }).click();

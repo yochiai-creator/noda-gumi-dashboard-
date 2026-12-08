@@ -80,6 +80,10 @@
     出荷＝prog・dispatch・arm／在庫・置場＝forecast・yard・kikan／生産・実績＝plan・actuals・trend。選んだものは localStorage `nodaSubTab` に覚える。
     前のタブ名や「今日」からの飛び先は `SUB_ALIAS`（dispatch→配車表、arm→アーム、yardcap→野外置場、yard→構内・基幹、actuals→推移・月別）。
     在庫の見通しは切り替えで開いたら最初から開く（`StockForecast defaultOpen`）。テストはタブを押したあと `[data-sub=…]` を押す。
+  - **12/8 完成度（落合さん「売れるような完成度のシステムにして」→ 社内を先に、そのあと他社向け）**
+    - エラーは `errMsg_(e)` で利用者の言葉に（TypeError などは出さない。日本語のメッセージはそのまま。元は console.warn）。`ErrorBoundary` も「もう一度試す／読み込み直す／くわしく」。
+    - 野外置場はスマホ（1024px 未満）で 地図・動かす・ロット登録・本数を直す を1つずつ（`data-jump` が切り替え、`aria-pressed`、localStorage `nodaYardView`）。広い画面は今までどおり全部並べる。
+    - 上の KPI はスマホで低く（`.nd-kpi*`）、タブの並びは `position: sticky`（`.nd-tabbar` `data-tabbar`）。CSS は gas/noda_dashboard.html の style 末尾。
   - 以下の表と説明は整理の前のタブ名のまま（中身の部品は同じ）。
 
 - **今日**（12/5 落合さん「もっと分かりやすく簡単で完成度の高いアプリにして」。開いたら最初に出る）：`noda_home.js`

@@ -96,6 +96,9 @@ body { margin:0; font-family:"Noto Sans JP", system-ui, -apple-system, "Hiragino
 .mr-1{margin-right:.25rem}
 .mr-2{margin-right:.5rem}
 .py-0\.5{padding-top:.125rem;padding-bottom:.125rem}.pb-3{padding-bottom:.75rem}.p-2{padding:.5rem}.w-28{width:7rem}.ml-2{margin-left:.5rem}.ml-1{margin-left:.25rem}.ymap-drag text{display:none}/* 画面の幅に合わせる（スマホ・タブレット・パソコン） */.nd-wrap{max-width:56rem;margin-left:auto;margin-right:auto}@media (min-width:1024px){.nd-wrap{max-width:76rem}}.nd-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}@media (min-width:640px){.nd-kpis{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}.nd-tab>*+*{margin-top:1.5rem}@media (min-width:1024px){.nd-tab{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.5rem;align-items:start}.nd-tab>*+*{margin-top:0}.nd-tab>.nd-full{grid-column:1/-1}}.bg-slate-200{--tw-bg-opacity:1;background-color:rgb(226 232 240/var(--tw-bg-opacity,1))}
+/* 12/8 完成度：スマホではKPIを低く・タブを上に残す */
+.nd-tabbar{position:sticky;top:0;z-index:30;background:#f1f5f9;padding-top:6px;padding-bottom:6px;margin-top:-6px}
+@media (max-width:639px){.nd-kpis{gap:.5rem}.nd-kpi{padding:.55rem .75rem!important}.nd-kpi-head{margin-bottom:.1rem!important}.nd-kpi-val{font-size:1.3rem!important;line-height:1.7rem!important}}
 </style>
 <script>
 /**
@@ -501,6 +504,23 @@ const NAVY_SOFT = "#173a5e";
 const SAFETY = "#f2b705"; // 安全標識イエロー = アクセント
 
 /* ---------- 読み込み中アニメーション用：フォークリフト ---------- */
+/* ★ 12/8 落合さん「売れるような完成度に」：TypeError などの中身をそのまま画面に出さない。
+   よくある原因は言葉にし、日本語で書いたメッセージ（サーバで作ったもの）はそのまま。元の文は console に残す。 */
+function errMsg_(e) {
+  const raw = String(e && e.message || e || "").trim();
+  try {
+    if (raw) console.warn("[dashboard error]", raw);
+  } catch (x) {/* 出せなくてよい */}
+  if (!raw) return "うまくいきませんでした。少し待ってもう一度試してください";
+  if (/is not a function|is not defined|Cannot read prop|of undefined|of null|TypeError|ReferenceError|SyntaxError/i.test(raw)) return "サーバの更新が追いついていないようです。少し待って読み直してください";
+  if (/Exceeded maximum execution time|timed? ?out/i.test(raw)) return "時間がかかりすぎました。少し待って読み直してください";
+  if (/Service invoked too many times|Rate ?Limit|too many|quota/i.test(raw)) return "Google の使える回数を超えました。しばらく待ってから読み直してください";
+  if (/NetworkError|Failed to fetch|network|offline|ScriptError/i.test(raw)) return "通信できませんでした。電波のよい所で読み直してください";
+  if (/Authorization|permission|access denied|not have access|You do not have/i.test(raw)) return "ファイルを開く権限がありません。管理者に確認してください";
+  if (/lock/i.test(raw) && !/[ぁ-んァ-ヶ一-龥]/.test(raw)) return "ほかの人が保存中でした。もう一度押してください";
+  if (/[ぁ-んァ-ヶ一-龥]/.test(raw)) return raw.replace(/^(Error|Exception):\s*/, "");
+  return "うまくいきませんでした。少し待ってもう一度試してください";
+}
 function ForkliftLoader() {
   return /*#__PURE__*/React.createElement("div", {
     style: {
@@ -1061,7 +1081,7 @@ function ArmPlan({
   if (plan && plan.error) {
     return /*#__PURE__*/React.createElement("p", {
       className: "text-xs text-slate-500"
-    }, plan.error);
+    }, errMsg_(plan.error));
   }
   if (allDays.length === 0) {
     return /*#__PURE__*/React.createElement("p", {
@@ -1274,7 +1294,7 @@ function ProdPlanCard({
   }, "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026");
   if (plan.error) return /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-amber-700 py-2"
-  }, plan.error);
+  }, errMsg_(plan.error));
   const d = plan.daily || {};
   const m = plan.monthly || {};
   const 工場 = d.工場 || [];
@@ -1301,7 +1321,7 @@ function ProdPlanCard({
     }
   }, d.区分 === "次" ? "今日のぶんはありません（次の稼働日 " + d.fileDate + " のぶん）" : "今日のぶんはまだありません（" + d.fileDate + " のぶん）")), d.error ? /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-amber-700 py-1"
-  }, d.error) : 工場.length === 0 ? /*#__PURE__*/React.createElement("p", {
+  }, errMsg_(d.error)) : 工場.length === 0 ? /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-slate-500 py-1"
   }, "\u5F53\u65E5\u8A08\u753B\u304C\u3042\u308A\u307E\u305B\u3093\u3002") : /*#__PURE__*/React.createElement("div", {
     className: "flex flex-wrap gap-1.5 mb-2"
@@ -1356,7 +1376,7 @@ function ProdPlanCard({
     }
   }, "\u4EEE")), m.error ? /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-amber-700 py-1"
-  }, m.error) : 月行.length === 0 ? /*#__PURE__*/React.createElement("p", {
+  }, errMsg_(m.error)) : 月行.length === 0 ? /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-slate-500 py-1"
   }, "\u5F53\u6708\u8A08\u753B\u304C\u3042\u308A\u307E\u305B\u3093\u3002") : /*#__PURE__*/React.createElement("div", {
     className: "flex flex-wrap gap-1.5"
@@ -1511,7 +1531,7 @@ function PlacePlan({
       done(r);
     }).withFailureHandler(e => {
       setBusy("");
-      setMsg("できませんでした：" + String(e && e.message || e));
+      setMsg("できませんでした：" + errMsg_(e));
     })[fn](arg);
   };
   useEffect(() => {
@@ -1605,7 +1625,7 @@ function PlacePlan({
     className: "text-[11px] text-slate-500"
   }, "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026"), plan && plan.error && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-amber-700"
-  }, plan.error), plan && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  }, errMsg_(plan.error)), plan && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     className: "text-[11px] font-semibold mb-1",
     style: {
       color: VIZ.ink2
@@ -2300,7 +2320,7 @@ function ProdLotCard({
     }
   }, "\u3084\u3081\u308B"))), data && data.error && /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-amber-700 py-1"
-  }, data.error), lots.length === 0 ? /*#__PURE__*/React.createElement("p", {
+  }, errMsg_(data.error)), lots.length === 0 ? /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-slate-500 py-2"
   }, "\u307E\u3060\u767B\u9332\u304C\u3042\u308A\u307E\u305B\u3093\u3002") : shown.length === 0 ? /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-slate-500 py-2"
@@ -2510,7 +2530,7 @@ function WorkLogPanel({
   }, "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026");
   if (log.error) return /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-amber-700 py-2"
-  }, log.error);
+  }, errMsg_(log.error));
   const rows = log.rows || [];
   const steps = ["マーク", "ダブルチェック", "出荷済"];
   const per = {};
@@ -2634,7 +2654,7 @@ function TraceBox() {
       } else setRes(r);
     }).withFailureHandler(e => {
       setBusy(false);
-      setErr("調べられませんでした：" + String(e && e.message || e));
+      setErr("調べられませんでした：" + errMsg_(e));
     }).traceContainer(v);
   };
   const tone = res ? TRACE_TONE[res.状態] || ["#fef3c7", "#b45309"] : null;
@@ -2975,11 +2995,11 @@ function StockForecast({
         setData(r);
       }).withFailureHandler(e => {
         setBusy(false);
-        setErr("読めませんでした：" + String(e && e.message || e));
+        setErr("読めませんでした：" + errMsg_(e));
       }).getStockForecast(!!force);
     } catch (e) {
       setBusy(false);
-      setErr("読めませんでした：" + String(e && e.message || e));
+      setErr("読めませんでした：" + errMsg_(e));
     }
   };
   useEffect(() => {
@@ -3070,7 +3090,7 @@ function StockForecast({
     }
   }, err), data && data.error && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-amber-700"
-  }, data.error), S && /*#__PURE__*/React.createElement("div", {
+  }, errMsg_(data.error)), S && /*#__PURE__*/React.createElement("div", {
     className: "space-y-3",
     "data-forecast-body": S.size
   }, /*#__PURE__*/React.createElement("div", {
@@ -3239,7 +3259,7 @@ function ShipReady() {
       setData(r);
     }).withFailureHandler(e => {
       setBusy(false);
-      setErr("読めませんでした：" + String(e && e.message || e));
+      setErr("読めませんでした：" + errMsg_(e));
     }).getShipReady(!!force);
   };
   useEffect(() => {
@@ -3297,7 +3317,7 @@ function ShipReady() {
     className: "text-[11px] text-amber-700"
   }, err), data && data.error && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-amber-700"
-  }, data.error), data && (data.notes || []).map((n, i) => /*#__PURE__*/React.createElement("p", {
+  }, errMsg_(data.error)), data && (data.notes || []).map((n, i) => /*#__PURE__*/React.createElement("p", {
     key: i,
     className: "text-[10px] text-amber-700"
   }, n)), data && !data.error && /*#__PURE__*/React.createElement("div", {
@@ -3529,7 +3549,7 @@ function ShipProgressTab({
     const f = e.target.files && e.target.files[0];
     const o = camKey.current;
     if (!f || !o) return;
-    shrinkPhoto_(f).then(dataUrl => onPhoto(o, dataUrl)).catch(err => onMsg && onMsg(String(err.message || err), "error"));
+    shrinkPhoto_(f).then(dataUrl => onPhoto(o, dataUrl)).catch(err => onMsg && onMsg(errMsg_(err), "error"));
   };
   const [onlyTodo, setOnlyTodo] = useState(false);
   const [showLog, setShowLog] = useState(false);
@@ -3552,7 +3572,7 @@ function ShipProgressTab({
     style: {
       overflowWrap: "anywhere"
     }
-  }, data.error));
+  }, errMsg_(data.error)));
   const days = data.days || [];
   const n = v => Number(v || 0).toLocaleString();
   /* ★ 段階は「指図書 → マーク → ダブルチェック → チェック完了 → 出荷」（10/26 落合さん）。
@@ -4279,7 +4299,7 @@ function HomeTab({
     style: {
       marginTop: 8
     }
-  }, "\u8AAD\u3081\u307E\u305B\u3093\u3067\u3057\u305F\uFF08", data.error, "\uFF09"), data && !data.error && alerts.length === 0 && /*#__PURE__*/React.createElement("div", {
+  }, errMsg_(data.error)), data && !data.error && alerts.length === 0 && /*#__PURE__*/React.createElement("div", {
     className: "flex items-center gap-2",
     style: {
       marginTop: 10
@@ -4384,7 +4404,7 @@ function OrderWatch() {
       setData(r);
     }).withFailureHandler(e => {
       setBusy(false);
-      setErr("読めませんでした：" + String(e && e.message || e));
+      setErr("読めませんでした：" + errMsg_(e));
     });
     if (!run || typeof run.getOrderWatch !== "function") return;
     setBusy(true);
@@ -4498,7 +4518,7 @@ function OrderWatch() {
     className: "text-[11px] text-amber-700"
   }, err), data && data.error && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-amber-700"
-  }, data.error), data && !data.error && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  }, errMsg_(data.error)), data && !data.error && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     className: "flex gap-1 flex-wrap",
     style: {
       marginTop: 6
@@ -7103,7 +7123,7 @@ function StockRecon() {
       setData(r);
     }).withFailureHandler(e => {
       setBusy(false);
-      setErr("読めませんでした：" + String(e && e.message || e));
+      setErr("読めませんでした：" + errMsg_(e));
     }).getStockRecon(!!force);
   };
   useEffect(() => {
@@ -7154,7 +7174,7 @@ function StockRecon() {
     className: "text-[11px] text-amber-700"
   }, err), data && data.error && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-amber-700"
-  }, data.error), data && (data.sizes || []).map(S => /*#__PURE__*/React.createElement("div", {
+  }, errMsg_(data.error)), data && (data.sizes || []).map(S => /*#__PURE__*/React.createElement("div", {
     key: S.size,
     "data-recon-size": S.size,
     className: "rounded-md border border-slate-200 p-2"
@@ -7281,7 +7301,7 @@ function StockTake({
       if (after) after(r);
     }).withFailureHandler(e => {
       setBusy(false);
-      setErr(String(e && e.message || e));
+      setErr(errMsg_(e));
     }));
   };
   useEffect(() => {
@@ -7399,7 +7419,7 @@ function StockTake({
     "data-stk-err": "1"
   }, err), data && data.error && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-amber-700"
-  }, data.error), busy && !data && /*#__PURE__*/React.createElement("p", {
+  }, errMsg_(data.error)), busy && !data && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-slate-500"
   }, "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026"), data && !data.error && /*#__PURE__*/React.createElement("div", {
     className: "flex items-center gap-2 flex-wrap",
@@ -8483,7 +8503,7 @@ function DispatchGrid({
   }, "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026");
   if (g.error) return /*#__PURE__*/React.createElement("div", {
     className: "text-xs text-amber-700 py-2"
-  }, "\u53D6\u5F97\u30A8\u30E9\u30FC\uFF1A", g.error);
+  }, errMsg_(g.error));
   if (!g.days || g.days.length === 0) {
     return /*#__PURE__*/React.createElement("div", {
       className: "text-xs text-slate-500 py-2"
@@ -9214,7 +9234,7 @@ function KikanShipCheck() {
       setData(r);
     }).withFailureHandler(e => {
       setBusy(false);
-      setErr("読めませんでした：" + String(e && e.message || e));
+      setErr("読めませんでした：" + errMsg_(e));
     }).getKikanShipCheck(!!force);
   };
   useEffect(() => {
@@ -9269,7 +9289,7 @@ function KikanShipCheck() {
     className: "text-[11px] text-amber-700"
   }, err), data && data.error && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-amber-700"
-  }, data.error), data && (data.notes || []).map((n, i) => /*#__PURE__*/React.createElement("p", {
+  }, errMsg_(data.error)), data && (data.notes || []).map((n, i) => /*#__PURE__*/React.createElement("p", {
     key: i,
     className: "text-[11px] text-slate-500"
   }, n)), months.map(m => /*#__PURE__*/React.createElement("div", {
@@ -9418,7 +9438,7 @@ function ActualsTab({
     style: {
       wordBreak: "break-all"
     }
-  }, "\u53D6\u5F97\u30A8\u30E9\u30FC\uFF1A", pa.error) : (pa.days || []).length === 0 ? /*#__PURE__*/React.createElement("div", {
+  }, errMsg_(pa.error)) : (pa.days || []).length === 0 ? /*#__PURE__*/React.createElement("div", {
     className: "text-xs text-slate-500 py-2"
   }, "\u307E\u3060\u53D6\u308A\u8FBC\u3093\u3067\u3044\u307E\u305B\u3093\u30021\u6642\u9593\u304A\u304D\u306B\u91CD\u91CF\u8EE2\u8A18\u30A2\u30D7\u30EA\u304B\u3089\u53D6\u308A\u8FBC\u307F\u307E\u3059\u3002") : /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(ProductionChart, {
     days: pa.days
@@ -9463,7 +9483,7 @@ function ActualsTab({
     className: "text-xs text-slate-400 py-4 text-center"
   }, "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026") : mc.error ? /*#__PURE__*/React.createElement("div", {
     className: "text-xs text-amber-700 py-2"
-  }, "\u53D6\u5F97\u30A8\u30E9\u30FC\uFF1A", mc.error) : !mcMonths || mcMonths.length === 0 ? /*#__PURE__*/React.createElement("div", {
+  }, errMsg_(mc.error)) : !mcMonths || mcMonths.length === 0 ? /*#__PURE__*/React.createElement("div", {
     className: "text-xs text-slate-500 py-2"
   }, "\u307E\u3060\u30C7\u30FC\u30BF\u304C\u8CAF\u307E\u3063\u3066\u3044\u307E\u305B\u3093\u30021\u6642\u9593\u3054\u3068\u306B\u53D6\u308A\u8FBC\u3093\u3067\u96C6\u8A08\u3057\u307E\u3059\u3002") : /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(MonthlyCombinedChart, {
     months: mcMonths,
@@ -9524,7 +9544,7 @@ function ActualsTab({
     className: "text-xs text-slate-400 py-4 text-center"
   }, "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026") : inv.error ? /*#__PURE__*/React.createElement("div", {
     className: "text-xs text-amber-700 py-2"
-  }, "\u53D6\u5F97\u30A8\u30E9\u30FC\uFF1A", inv.error) : !inv.days || inv.days.length === 0 ? /*#__PURE__*/React.createElement("div", {
+  }, errMsg_(inv.error)) : !inv.days || inv.days.length === 0 ? /*#__PURE__*/React.createElement("div", {
     className: "text-xs text-slate-500 py-2"
   }, "\u307E\u3060\u5728\u5EAB\u306E\u5C65\u6B74\u304C\u8CAF\u307E\u3063\u3066\u3044\u307E\u305B\u3093\u30021\u6642\u9593\u3054\u3068\u306E\u81EA\u52D5\u53CE\u96C6\u3067\u6E9C\u307E\u3063\u3066\u3044\u304D\u307E\u3059\u3002") : /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     className: "flex items-end gap-4 mb-3"
@@ -9556,7 +9576,7 @@ function ActualsTab({
     className: "text-xs text-slate-400 py-4 text-center"
   }, "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026") : armMonthly.error ? /*#__PURE__*/React.createElement("div", {
     className: "text-xs text-amber-700 py-2"
-  }, armMonthly.error) : !armMonthly.months || armMonthly.months.length === 0 ? /*#__PURE__*/React.createElement("div", {
+  }, errMsg_(armMonthly.error)) : !armMonthly.months || armMonthly.months.length === 0 ? /*#__PURE__*/React.createElement("div", {
     className: "text-xs text-slate-500 py-2"
   }, "\u4ECA\u5E74\u5EA6\u306E\u51FA\u8377\u306F\u307E\u3060\u3042\u308A\u307E\u305B\u3093\u3002") : /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(MonthlyShipChart, {
     months: armMonthly.months.map(m => ({
@@ -10883,7 +10903,7 @@ function StockMoveCard({
     className: "text-xs text-slate-500"
   }, "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026"), moves && moves.error && /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-amber-700"
-  }, moves.error), moves && rows.length === 0 && /*#__PURE__*/React.createElement("p", {
+  }, errMsg_(moves.error)), moves && rows.length === 0 && /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-slate-500"
   }, "\u3053\u306E1\u9031\u9593\u306E\u8A18\u9332\u306F\u3042\u308A\u307E\u305B\u3093\u3002"), /*#__PURE__*/React.createElement("div", {
     className: "divide-y divide-slate-100"
@@ -11093,6 +11113,28 @@ function YardCapacityTab({
   const [editMax, setEditMax] = useState(false); // 収容数（MAX）も直すかどうか
   const [pick, setPick] = useState(null);
   const [movePreset, setMovePreset] = useState(null);
+  /* ★ 12/8 落合さん「ケータイで見たら長くなって見にくい」「売れるような完成度に」：
+       スマホでは 地図・動かす・ロット登録・本数を直す を1つずつ出す（広い画面は全部並べる）。選んだものは覚えておく */
+  const [wide, setWide] = useState(() => typeof window !== "undefined" && window.innerWidth >= 1024);
+  useEffect(() => {
+    const f = () => setWide(window.innerWidth >= 1024);
+    window.addEventListener("resize", f);
+    return () => window.removeEventListener("resize", f);
+  }, []);
+  const [view, setViewState] = useState(() => {
+    try {
+      const v = localStorage.getItem("nodaYardView");
+      if (["map", "move", "lots", "list"].indexOf(v) >= 0) return v;
+    } catch (e) {/* 既定で */}
+    return "map";
+  });
+  const setView = v => {
+    setViewState(v);
+    try {
+      localStorage.setItem("nodaYardView", v);
+    } catch (e) {/* 覚えなくても動く */}
+  };
+  const show = k => wide || view === k;
 
   // カードへ飛ぶ。たたんであってもその見出しまで出す
   const jump = k => setTimeout(() => {
@@ -11113,6 +11155,7 @@ function YardCapacityTab({
       from: loc.no,
       n: Date.now()
     });
+    setView("move");
     jump("move");
   };
   const err = data && data.error || summary && summary.error || null;
@@ -11191,18 +11234,28 @@ function YardCapacityTab({
   }, /*#__PURE__*/React.createElement("div", {
     className: "flex gap-1.5 flex-wrap",
     "data-quick": "1"
-  }, [["map", "地図"], ["move", "動かす"], ["lots", "ロット登録"], ["list", "本数を直す"]].map(([k, lab]) => /*#__PURE__*/React.createElement("button", {
-    key: k,
-    "data-jump": k,
-    onClick: () => jump(k),
-    className: "flex-1 px-1 py-2 rounded-md text-xs font-bold",
-    style: {
-      background: "#f1f5f9",
-      color: NAVY,
-      minWidth: 64,
-      whiteSpace: "nowrap"
-    }
-  }, lab)))), list.length > 0 && /*#__PURE__*/React.createElement(Card, {
+  }, [["map", "地図"], ["move", "動かす"], ["lots", "ロット登録"], ["list", "本数を直す"]].map(([k, lab]) => {
+    const on = !wide && view === k;
+    return /*#__PURE__*/React.createElement("button", {
+      key: k,
+      "data-jump": k,
+      "aria-pressed": on,
+      onClick: () => {
+        if (wide) jump(k);else setView(k);
+      },
+      className: "flex-1 px-1 py-2 rounded-md text-xs font-bold",
+      style: {
+        background: on ? NAVY : "#f1f5f9",
+        color: on ? "#fff" : NAVY,
+        minWidth: 64,
+        whiteSpace: "nowrap"
+      }
+    }, lab);
+  }))), show("map") && !data && !err && /*#__PURE__*/React.createElement(Card, {
+    className: "nd-full p-3"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "text-xs text-slate-500"
+  }, "\u7F6E\u5834\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026")), show("map") && list.length > 0 && /*#__PURE__*/React.createElement(Card, {
     className: "nd-full p-3",
     "data-card": "map"
   }, /*#__PURE__*/React.createElement(Collapsible, {
@@ -11223,9 +11276,10 @@ function YardCapacityTab({
     onOpen: r => {
       setKeyword(String(r.no));
       if (openNo !== r.no) openEdit(r);
+      setView("list");
       jump("list");
     }
-  }))), /*#__PURE__*/React.createElement(Card, {
+  }))), show("move") && /*#__PURE__*/React.createElement(Card, {
     className: "p-3",
     "data-card": "move"
   }, /*#__PURE__*/React.createElement(Collapsible, {
@@ -11245,7 +11299,7 @@ function YardCapacityTab({
     saving: moveSaving,
     msg: moveMsg,
     preset: movePreset
-  }))), /*#__PURE__*/React.createElement(Card, {
+  }))), show("lots") && /*#__PURE__*/React.createElement(Card, {
     className: "p-3",
     "data-card": "lots"
   }, /*#__PURE__*/React.createElement(Collapsible, {
@@ -11265,7 +11319,7 @@ function YardCapacityTab({
     onPlaceBara: onPlaceBaraLots,
     onHold: onHoldLot,
     saving: saving
-  }))), /*#__PURE__*/React.createElement(Card, {
+  }))), show("list") && /*#__PURE__*/React.createElement(Card, {
     className: "p-3",
     "data-card": "list"
   }, /*#__PURE__*/React.createElement(Collapsible, {
@@ -11567,7 +11621,7 @@ function YardCapacityTab({
     prodActual: prodActual
   }), !hideProd && /*#__PURE__*/React.createElement(YardDailyTrendCard, {
     daily: daily
-  }), /*#__PURE__*/React.createElement(Card, {
+  }), show("list") && /*#__PURE__*/React.createElement(Card, {
     className: "p-3"
   }, /*#__PURE__*/React.createElement(Collapsible, {
     tone: "card",
@@ -11822,7 +11876,7 @@ function PdfViewer({
       setPages(pdf.numPages);
       setStatus("");
     }).catch(err => {
-      if (!dead) setStatus("開けませんでした：" + String(err && err.message || err));
+      if (!dead) setStatus("開けませんでした：" + errMsg_(err));
     });
     return () => {
       dead = true;
@@ -11866,7 +11920,7 @@ function PdfViewer({
         c.setAttribute("data-drawn", String(zoom));
       }
     })().catch(err => {
-      if (!dead) setStatus("描けませんでした：" + String(err && err.message || err));
+      if (!dead) setStatus("描けませんでした：" + errMsg_(err));
     });
     return () => {
       dead = true;
@@ -12001,39 +12055,84 @@ class ErrorBoundary extends React.Component {
   }
   render() {
     if (this.state.error) {
+      // ★ 12/8 利用者向けの言葉に。くわしい中身は「くわしく」の中（管理者に送る用）
+      const e = this.state.error;
       return /*#__PURE__*/React.createElement("div", {
+        "data-error-boundary": "1",
         style: {
-          padding: 24,
-          fontFamily: "monospace",
-          background: "#fff5f5",
-          color: "#7f1d1d",
-          minHeight: "100vh"
-        }
-      }, /*#__PURE__*/React.createElement("h2", {
-        style: {
-          marginTop: 0
-        }
-      }, "\u753B\u9762\u306E\u8868\u793A\u4E2D\u306B\u30A8\u30E9\u30FC\u304C\u767A\u751F\u3057\u307E\u3057\u305F"), /*#__PURE__*/React.createElement("p", null, "\u3053\u306E\u30E1\u30C3\u30BB\u30FC\u30B8\u3092\u305D\u306E\u307E\u307E\u30B3\u30D4\u30FC\u3057\u3066\u3001Claude\u306B\u4F1D\u3048\u3066\u304F\u3060\u3055\u3044\u3002"), /*#__PURE__*/React.createElement("pre", {
-        style: {
-          whiteSpace: "pre-wrap",
+          padding: 20,
+          margin: 12,
+          borderRadius: 12,
           background: "#fff",
-          padding: 12,
-          borderRadius: 6,
-          border: "1px solid #fca5a5"
+          border: "1px solid #fecaca",
+          color: "#1e293b"
         }
-      }, String(this.state.error && this.state.error.message), "\n\n", String(this.state.error && this.state.error.stack)), /*#__PURE__*/React.createElement("button", {
+      }, /*#__PURE__*/React.createElement("div", {
+        style: {
+          fontSize: 16,
+          fontWeight: 700,
+          color: "#b91c1c"
+        }
+      }, "\u8868\u793A\u4E2D\u306B\u30A8\u30E9\u30FC\u304C\u767A\u751F\u3057\u307E\u3057\u305F"), /*#__PURE__*/React.createElement("p", {
+        style: {
+          fontSize: 13,
+          color: "#475569",
+          marginTop: 6
+        }
+      }, "\u30C7\u30FC\u30BF\u306F\u6D88\u3048\u3066\u3044\u307E\u305B\u3093\u3002\u300C\u3082\u3046\u4E00\u5EA6\u8A66\u3059\u300D\u304B\u3001\u3060\u3081\u306A\u3089\u300C\u8AAD\u307F\u8FBC\u307F\u76F4\u3059\u300D\u3092\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u7D9A\u304F\u3068\u304D\u306F\u4E0B\u306E\u300C\u304F\u308F\u3057\u304F\u300D\u3092\u7BA1\u7406\u8005\u306B\u9001\u3063\u3066\u304F\u3060\u3055\u3044\u3002"), /*#__PURE__*/React.createElement("div", {
+        style: {
+          display: "flex",
+          gap: 8,
+          marginTop: 12
+        }
+      }, /*#__PURE__*/React.createElement("button", {
         onClick: () => this.setState({
           error: null
         }),
         style: {
-          marginTop: 12,
-          padding: "8px 16px",
-          borderRadius: 6,
-          border: "1px solid #7f1d1d",
-          background: "#fff",
-          cursor: "pointer"
+          flex: 1,
+          padding: "10px 12px",
+          borderRadius: 8,
+          border: "none",
+          background: NAVY,
+          color: "#fff",
+          fontWeight: 700
         }
-      }, "\u3082\u3046\u4E00\u5EA6\u8A66\u3059"));
+      }, "\u3082\u3046\u4E00\u5EA6\u8A66\u3059"), /*#__PURE__*/React.createElement("button", {
+        onClick: () => {
+          try {
+            window.location.reload();
+          } catch (x) {/* 何もしない */}
+        },
+        style: {
+          flex: 1,
+          padding: "10px 12px",
+          borderRadius: 8,
+          border: "1px solid #cbd5e1",
+          background: "#fff",
+          color: "#334155",
+          fontWeight: 700
+        }
+      }, "\u8AAD\u307F\u8FBC\u307F\u76F4\u3059")), /*#__PURE__*/React.createElement("details", {
+        style: {
+          marginTop: 12
+        }
+      }, /*#__PURE__*/React.createElement("summary", {
+        style: {
+          fontSize: 12,
+          color: "#64748b"
+        }
+      }, "\u304F\u308F\u3057\u304F"), /*#__PURE__*/React.createElement("pre", {
+        style: {
+          whiteSpace: "pre-wrap",
+          overflowWrap: "anywhere",
+          fontSize: 11,
+          background: "#f8fafc",
+          padding: 10,
+          borderRadius: 6,
+          marginTop: 6
+        }
+      }, String(e && e.message), "\n\n", String(e && e.stack).slice(0, 1500))));
     }
     return this.props.children;
   }
@@ -12411,7 +12510,7 @@ function App() {
       if (!silent && week === gridWeekRef.current) setLive(prev => ({
         ...prev,
         dispGrid: {
-          error: String(err)
+          error: errMsg_(err)
         }
       }));
       if (done) done();
@@ -12433,7 +12532,7 @@ function App() {
       fetchDispatchGrid(gridWeek, true);
     }).withFailureHandler(err => {
       setGridSaving(false);
-      window.alert("保存できませんでした：" + String(err));
+      window.alert("保存できませんでした：" + errMsg_(err));
     }).setDispatchCell({
       row: e.row,
       col: e.col,
@@ -12491,11 +12590,11 @@ function App() {
     setLive(prev => asField ? {
       ...prev,
       [liveKey]: {
-        error: String(err)
+        error: errMsg_(err)
       }
     } : {
       ...prev,
-      error: String(err),
+      error: errMsg_(err),
       ...(liveKey === "inventory" ? {
         loading: false
       } : {})
@@ -12603,7 +12702,7 @@ function App() {
       setLive(prev => ({
         ...prev,
         yardCap: {
-          error: String(err)
+          error: errMsg_(err)
         }
       }));
       markLoaded("yardCap");
@@ -12617,7 +12716,7 @@ function App() {
       setLive(prev => ({
         ...prev,
         yardCapUrl: {
-          error: String(err)
+          error: errMsg_(err)
         }
       }));
     }).getYardCapacityUrl();
@@ -12705,7 +12804,7 @@ function App() {
     }))).withFailureHandler(err => setLive(prev => ({
       ...prev,
       home: {
-        error: String(err && err.message || err),
+        error: errMsg_(err),
         alerts: []
       }
     })));
@@ -12727,7 +12826,7 @@ function App() {
         setLive(prev => ({
           ...prev,
           shipProg: {
-            error: String(err && err.message || err)
+            error: errMsg_(err)
           }
         }));
       }).getShipProgress(force === true);
@@ -12749,7 +12848,7 @@ function App() {
       setLive(prev => ({
         ...prev,
         shipProg: {
-          error: String(e)
+          error: errMsg_(e)
         }
       }));
     }
@@ -12771,11 +12870,11 @@ function App() {
         flashShip(d && d.dupSkipped ? what + " は、もう済んでいました（ほかの端末で押されています）" : "✓ " + what + " を記録しました", d && d.dupSkipped ? "warn" : "ok");
       }).withFailureHandler(err => {
         setShipSaving(null);
-        flashShip("記録できませんでした：" + (err && err.message || err), "error");
+        flashShip("記録できませんでした：" + errMsg_(err), "error");
       }));
     } catch (e) {
       setShipSaving(null);
-      flashShip("記録できませんでした：" + String(e), "error");
+      flashShip("記録できませんでした：" + errMsg_(e), "error");
     }
   };
   const stepUi = (o, step, memo) => runShip(r => r.recordShipStep({
@@ -12807,7 +12906,7 @@ function App() {
         flashShip(v.result === "一致" ? "✓ " + shipLabel_(o) + " のマークは一致。記録しました" : shipLabel_(o) + " のマークは「" + v.result + "」。下の理由を見てください", v.result === "一致" ? "ok" : v.result === "違う" ? "error" : "warn");
       }).withFailureHandler(err => {
         setShipSaving(null);
-        flashShip("照合できませんでした：" + (err && err.message || err), "error");
+        flashShip("照合できませんでした：" + errMsg_(err), "error");
       }).checkMarkPhoto({
         key: o.key,
         name: worker,
@@ -12816,7 +12915,7 @@ function App() {
       });
     } catch (e) {
       setShipSaving(null);
-      flashShip("照合できませんでした：" + String(e), "error");
+      flashShip("照合できませんでした：" + errMsg_(e), "error");
     }
   };
   const setKeyUi = (key, done) => {
@@ -12825,7 +12924,7 @@ function App() {
       setMarkAi(st);
       if (done) done();
       flashShip(st && st.hasKey ? "✓ AIのキーを入れました" : "キーを消しました", "ok");
-    }).withFailureHandler(err => flashShip("キーを入れられませんでした：" + (err && err.message || err), "error")).setMarkAiKey(key);
+    }).withFailureHandler(err => flashShip("キーを入れられませんでした：" + errMsg_(err), "error")).setMarkAiKey(key);
   };
   const cancelShipUi = (id, o, step) => runShip(r => r.cancelWorkRecord({
     id,
@@ -12844,14 +12943,14 @@ function App() {
       }))).withFailureHandler(err => setLive(prev => ({
         ...prev,
         workLog: {
-          error: String(err && err.message || err)
+          error: errMsg_(err)
         }
       }))).getWorkLog({});
     } catch (e) {
       setLive(prev => ({
         ...prev,
         workLog: {
-          error: String(e)
+          error: errMsg_(e)
         }
       }));
     }
@@ -12868,7 +12967,7 @@ function App() {
       if (done) done();
     }).withFailureHandler(err => {
       setShipBusy(false);
-      window.alert("足せませんでした: " + (err && err.message || err));
+      window.alert("足せませんでした: " + errMsg_(err));
     }).addWorkStaff(name, role);
   };
 
@@ -12898,11 +12997,11 @@ function App() {
         fetchYardTab();
       }).withFailureHandler(err => {
         setMoveSaving(false);
-        flashMove("記録できませんでした：" + (err && err.message || err), "error");
+        flashMove("記録できませんでした：" + errMsg_(err), "error");
       }));
     } catch (e) {
       setMoveSaving(false);
-      flashMove("記録できませんでした：" + String(e), "error");
+      flashMove("記録できませんでした：" + errMsg_(e), "error");
     }
   };
   const moveUi = (req, done) => runMove(r => r.recordStockMove(req), req.kind + " " + req.size + " " + req.qty + "本", done);
@@ -12924,7 +13023,7 @@ function App() {
         setLive(prev => ({
           ...prev,
           [key]: {
-            error: String(err)
+            error: errMsg_(err)
           }
         }));
       };
@@ -12975,7 +13074,7 @@ function App() {
       }))).withFailureHandler(() => {}).getYardCapacitySummary();
     }).withFailureHandler(err => {
       setYardSaving(false);
-      window.alert(String(err));
+      window.alert(errMsg_(err));
     }));
   };
   const addLot = (form, done) => runLotAction(run => run.addProdLot({
@@ -13007,14 +13106,14 @@ function App() {
       }))).withFailureHandler(e => setLive(prev => ({
         ...prev,
         prodActual: {
-          error: String(e)
+          error: errMsg_(e)
         }
       }))).getProdActuals(62);
     } catch (e) {
       setLive(prev => ({
         ...prev,
         prodActual: {
-          error: String(e)
+          error: errMsg_(e)
         }
       }));
     }
@@ -13037,7 +13136,7 @@ function App() {
       }))).withFailureHandler(() => {}).getYardCapacitySummary();
     }).withFailureHandler(err => {
       setYardSaving(false);
-      window.alert("保存できませんでした：" + String(err));
+      window.alert("保存できませんでした：" + errMsg_(err));
     }).saveYardLocation(no, updates);
   };
   useEffect(() => {
@@ -13629,9 +13728,9 @@ function App() {
     const t = TONE[k.tone];
     return /*#__PURE__*/React.createElement(Card, {
       key: i,
-      className: `p-3.5 ${k.tone === "alert" ? "ring-2 ring-red-200" : ""}`
+      className: `nd-kpi p-3.5 ${k.tone === "alert" ? "ring-2 ring-red-200" : ""}`
     }, /*#__PURE__*/React.createElement("div", {
-      className: "flex items-center gap-1.5 mb-2"
+      className: "nd-kpi-head flex items-center gap-1.5 mb-2"
     }, /*#__PURE__*/React.createElement(Icon, {
       size: 15,
       className: t.text
@@ -13640,18 +13739,26 @@ function App() {
     }, k.label)), /*#__PURE__*/React.createElement("div", {
       className: "flex items-baseline gap-1"
     }, /*#__PURE__*/React.createElement("span", {
-      className: "text-2xl font-bold tabular-nums text-slate-900"
+      className: "nd-kpi-val text-2xl font-bold tabular-nums text-slate-900"
     }, k.value), /*#__PURE__*/React.createElement("span", {
       className: "text-[11px] text-slate-400"
     }, k.unit)));
   })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
-    className: "flex gap-1 mb-4 overflow-x-auto -mx-1 px-1"
+    className: "nd-tabbar flex gap-1 mb-4 overflow-x-auto -mx-1 px-1",
+    "data-tabbar": "1"
   }, tabs.map(tb => {
     const active = tab === tb.id;
     return /*#__PURE__*/React.createElement("button", {
       key: tb.id,
       "data-tab": tb.id,
-      onClick: () => setTab(tb.id),
+      onClick: ev => {
+        setTab(tb.id);
+        // 下まで見ていたら、新しいタブは頭から（タブの並びが上に来る所まで戻す）
+        try {
+          const box = ev.currentTarget.parentElement.parentElement.getBoundingClientRect();
+          if (box.top < 0) window.scrollTo(0, window.scrollY + box.top);
+        } catch (e) {/* 戻せなくてよい */}
+      },
       className: `px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${active ? "text-white" : "text-slate-500 hover:text-slate-800 bg-white border border-slate-200"}`,
       style: active ? {
         background: NAVY
