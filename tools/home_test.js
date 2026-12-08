@@ -58,6 +58,17 @@ chk('出荷：今日と次の出荷日', sh.today.本数 === 300 && sh.today.ま
   chk('★タップでくわしいタブへ', /^受注/.test(await page.evaluate(() => document.querySelector('h1').textContent)));
   await page.locator('button', { hasText: '今日' }).first().click();
   await page.waitForTimeout(300);
+  // 12/8 タブの中の切り替え：「今日」から飛ぶと、その切り替えが開く
+  if (await page.locator('[data-home-go="arm"]').count()) {
+    await page.click('[data-home-go="arm"]'); await page.waitForTimeout(400);
+    chk('★アームの行 → 出荷タブの「アーム」', /^出荷/.test(await page.evaluate(() => document.querySelector('h1').textContent)) && await page.locator('[data-sub="arm"][aria-pressed="true"]').count() === 1);
+    await page.locator('[data-tab="home"]').click(); await page.waitForTimeout(300);
+  } else chk('★アームの行がある', false);
+  await page.locator('[data-tab="ship"]').click(); await page.waitForTimeout(300);
+  await page.locator('[data-tab="home"]').click(); await page.waitForTimeout(300);
+  await page.locator('[data-tab="ship"]').click(); await page.waitForTimeout(300);
+  chk('★切り替えは覚えておく（出荷に戻ってもアームのまま）', await page.locator('[data-sub="arm"][aria-pressed="true"]').count() === 1);
+  await page.locator('[data-tab="home"]').click(); await page.waitForTimeout(300);
   await page.click('[data-home-reload]'); await page.waitForTimeout(200);
   const calls = await page.evaluate(() => window.__calls);
   chk('読み直すは force', calls[calls.length - 1] === true, calls);

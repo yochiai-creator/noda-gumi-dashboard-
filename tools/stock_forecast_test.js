@@ -161,8 +161,8 @@ console.log('■ 受検予定表（12月 Rev1 と同じ並び）');
   await page.goto('file://' + SP + '/fc_page.html#stock');
   await page.waitForTimeout(1500);
   console.log('■ 画面');
-  chk('★在庫・置場に「在庫の見通し」（開くまで読まない）', await page.locator('[data-stock-forecast]').count() === 1 && (await page.evaluate(() => window.__calls.length)) === 0);
-  await page.$eval('[data-stock-forecast] button', (e) => e.click());
+  chk('★在庫・置場を開くと、最初の切り替え「在庫の見通し」が開いて読む', await page.locator('[data-stock-forecast]').count() === 1 && (await page.evaluate(() => window.__calls.length)) > 0
+    && await page.locator('[data-sub="forecast"][aria-pressed="true"]').count() === 1 && await page.locator('[data-sub="yard"]').count() === 1);
   await page.waitForTimeout(400);
   const t = await page.evaluate(() => document.querySelector('[data-stock-forecast]').innerText);
   const b50 = big.find((x) => x.size === '50kg');

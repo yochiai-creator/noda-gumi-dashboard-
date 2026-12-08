@@ -2952,8 +2952,11 @@ function ForecastChart({
 }
 const WD_JA = ["日", "月", "火", "水", "木", "金", "土"];
 /* ★ 12/7 2回目（落合さん「違う」→ 出荷は配車表、生産は容器班別日程計画の日別、日ごとの表が主） */
-function StockForecast() {
-  const [open, setOpen] = useState(false);
+function StockForecast({
+  defaultOpen
+}) {
+  // 12/8 タブの中の切り替えで1つずつ出すようにしたので、最初から開いておく
+  const [open, setOpen] = useState(!!defaultOpen);
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -2966,13 +2969,18 @@ function StockForecast() {
     }
     setBusy(true);
     setErr("");
-    google.script.run.withSuccessHandler(r => {
-      setBusy(false);
-      setData(r);
-    }).withFailureHandler(e => {
+    try {
+      google.script.run.withSuccessHandler(r => {
+        setBusy(false);
+        setData(r);
+      }).withFailureHandler(e => {
+        setBusy(false);
+        setErr("読めませんでした：" + String(e && e.message || e));
+      }).getStockForecast(!!force);
+    } catch (e) {
       setBusy(false);
       setErr("読めませんでした：" + String(e && e.message || e));
-    }).getStockForecast(!!force);
+    }
   };
   useEffect(() => {
     if (open && !data && !busy) load(false);
@@ -3056,7 +3064,10 @@ function StockForecast() {
   }, busy ? "読み込み中…" : "読み直す")), busy && !data && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-slate-500"
   }, "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026\uFF08\u65E5\u7A0B\u8A08\u753B\u306EPDF\u3092\u8AAD\u3080\u306E\u3067\u5C11\u3057\u304B\u304B\u308A\u307E\u3059\uFF09"), err && /*#__PURE__*/React.createElement("p", {
-    className: "text-[11px] text-amber-700"
+    className: "text-[11px] text-amber-700",
+    style: {
+      overflowWrap: "anywhere"
+    }
   }, err), data && data.error && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-amber-700"
   }, data.error), S && /*#__PURE__*/React.createElement("div", {
@@ -12144,6 +12155,107 @@ const TAB_ALIAS = {
   yardcap: "stock",
   actuals: "prod"
 };
+// ★ 12/8 落合さん「ケータイで見たら長くなって見にくい」。タブの中を小さな切り替えで分けて、1つずつ出す
+const SUB_TABS = {
+  ship: [{
+    id: "prog",
+    label: "出荷の進捗"
+  }, {
+    id: "dispatch",
+    label: "配車表"
+  }, {
+    id: "arm",
+    label: "アーム"
+  }],
+  stock: [{
+    id: "forecast",
+    label: "在庫の見通し"
+  }, {
+    id: "yard",
+    label: "野外置場"
+  }, {
+    id: "kikan",
+    label: "構内・基幹"
+  }],
+  prod: [{
+    id: "plan",
+    label: "生産計画"
+  }, {
+    id: "actuals",
+    label: "推移・月別"
+  }, {
+    id: "trend",
+    label: "在庫の推移"
+  }]
+};
+// 前のタブ名・「今日」からの飛び先 → 中の切り替え
+const SUB_ALIAS = {
+  dispatch: "dispatch",
+  arm: "arm",
+  yardcap: "yard",
+  yard: "kikan",
+  actuals: "actuals"
+};
+const SUB_DEFAULT = {
+  ship: "prog",
+  stock: "forecast",
+  prod: "plan"
+};
+function subLoad_() {
+  try {
+    const v = JSON.parse(localStorage.getItem("nodaSubTab") || "{}");
+    return {
+      ...SUB_DEFAULT,
+      ...(v || {})
+    };
+  } catch (e) {
+    return {
+      ...SUB_DEFAULT
+    };
+  }
+}
+function SubTabs({
+  tab,
+  value,
+  onChange
+}) {
+  const list = SUB_TABS[tab] || [];
+  return /*#__PURE__*/React.createElement("div", {
+    "data-subtabs": tab,
+    style: {
+      display: "flex",
+      gap: 4,
+      padding: 3,
+      borderRadius: 10,
+      background: "#e2e8f0",
+      marginBottom: 12
+    }
+  }, list.map(t => {
+    const on = t.id === value;
+    return /*#__PURE__*/React.createElement("button", {
+      key: t.id,
+      type: "button",
+      "data-sub": t.id,
+      "aria-pressed": on,
+      onClick: () => onChange(t.id),
+      style: {
+        flex: 1,
+        minWidth: 0,
+        padding: "7px 4px",
+        borderRadius: 8,
+        border: "none",
+        fontSize: 13,
+        fontWeight: on ? 700 : 500,
+        whiteSpace: "nowrap",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        background: on ? "#ffffff" : "transparent",
+        color: on ? "#0f172a" : "#64748b",
+        boxShadow: on ? "0 1px 2px rgba(15,23,42,.15)" : "none"
+      }
+    }, t.label);
+  }));
+}
 function App() {
   // ★ 12/5 開いたら「今日」から。アドレスの末尾に「#orders」などを付けると、そのタブから開く
   const [tab, setTab] = useState(() => {
@@ -12153,6 +12265,30 @@ function App() {
     } catch (e) {/* 読めなくても「今日」から */}
     return "home";
   });
+  // タブの中の切り替え（前に見ていたものを覚えておく）
+  const [sub, setSubState] = useState(() => {
+    const v = subLoad_();
+    try {
+      const h = String(window.location.hash || "").replace(/^#/, "");
+      if (SUB_ALIAS[h] && TAB_ALIAS[h]) v[TAB_ALIAS[h]] = SUB_ALIAS[h];
+    } catch (e) {/* そのまま */}
+    return v;
+  });
+  const setSub = (t, id) => setSubState(m => {
+    const n = {
+      ...m,
+      [t]: id
+    };
+    try {
+      localStorage.setItem("nodaSubTab", JSON.stringify(n));
+    } catch (e) {/* 覚えられなくても動く */}
+    return n;
+  });
+  const goTab = t => {
+    const main = TAB_ALIAS[t] || t;
+    if (SUB_ALIAS[t]) setSub(main, SUB_ALIAS[t]);
+    setTab(main);
+  };
   const [now, setNow] = useState(new Date());
   const LIVE_EMPTY = {
     inventory: null,
@@ -13523,14 +13659,17 @@ function App() {
   })), tab === "home" && /*#__PURE__*/React.createElement(HomeTab, {
     data: live.home,
     onGo: t => {
-      setTab(TAB_ALIAS[t] || t);
+      goTab(t);
       window.scrollTo(0, 0);
     },
     onRefresh: () => fetchHome(true)
   }), tab === "ship" && /*#__PURE__*/React.createElement("div", {
-    className: "space-y-6",
     "data-tab-ship": "1"
-  }, /*#__PURE__*/React.createElement(ShipProgressTab, {
+  }, /*#__PURE__*/React.createElement(SubTabs, {
+    tab: "ship",
+    value: sub.ship,
+    onChange: v => setSub("ship", v)
+  }), sub.ship === "prog" && /*#__PURE__*/React.createElement(ShipProgressTab, {
     data: live.shipProg,
     staff: live.workStaff,
     worker: worker,
@@ -13556,7 +13695,9 @@ function App() {
     onRefresh: () => fetchShip(true),
     log: live.workLog,
     onLoadLog: fetchWorkLog
-  }), /*#__PURE__*/React.createElement(MiniKpis, {
+  }), sub.ship === "dispatch" && /*#__PURE__*/React.createElement("div", {
+    className: "space-y-4"
+  }, /*#__PURE__*/React.createElement(MiniKpis, {
     kind: "dispatch",
     title: dgLoading ? "配車表：週を読み込み中…" : "配車表 " + (dispatchWeekLabel ? dispatchWeekLabel + " の週" : ""),
     items: tabKpis.dispatch
@@ -13567,16 +13708,25 @@ function App() {
     onSaveCell: saveDispatchCell,
     onWeek: changeGridWeek,
     saving: gridSaving
-  })), /*#__PURE__*/React.createElement(MiniKpis, {
+  }))), sub.ship === "arm" && /*#__PURE__*/React.createElement("div", {
+    className: "space-y-4"
+  }, /*#__PURE__*/React.createElement(MiniKpis, {
     kind: "arm",
     title: "\u30A2\u30FC\u30E0",
     items: tabKpis.arm
   }), /*#__PURE__*/React.createElement(ArmTab, {
     plan: live.armPlan
-  })), tab === "stock" && /*#__PURE__*/React.createElement("div", {
-    className: "space-y-6",
+  }))), tab === "stock" && /*#__PURE__*/React.createElement("div", {
     "data-tab-stock": "1"
-  }, /*#__PURE__*/React.createElement(StockForecast, null), yardTabPending > 0 && live.yardTab && /*#__PURE__*/React.createElement("p", {
+  }, /*#__PURE__*/React.createElement(SubTabs, {
+    tab: "stock",
+    value: sub.stock,
+    onChange: v => setSub("stock", v)
+  }), sub.stock === "forecast" && /*#__PURE__*/React.createElement(StockForecast, {
+    defaultOpen: true
+  }), sub.stock === "yard" && /*#__PURE__*/React.createElement("div", {
+    className: "space-y-4"
+  }, yardTabPending > 0 && live.yardTab && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-center py-1 rounded-md",
     style: {
       background: "#fef3c7",
@@ -13611,7 +13761,9 @@ function App() {
     onCancelMove: cancelMoveUi,
     moveSaving: moveSaving,
     moveMsg: moveMsg
-  }), /*#__PURE__*/React.createElement(MiniKpis, {
+  })), sub.stock === "kikan" && /*#__PURE__*/React.createElement("div", {
+    className: "space-y-4"
+  }, /*#__PURE__*/React.createElement(MiniKpis, {
     kind: "yard",
     title: "\u69CB\u5185\uFF08\u30E4\u30FC\u30C9\uFF09\u30FB\u57FA\u5E79\u306E\u5728\u5EAB",
     items: tabKpis.yard
@@ -13623,7 +13775,7 @@ function App() {
     yardLive: yardLive,
     onRefresh: () => fetchLiveData(true),
     bySize: invBySize
-  })), tab === "orders" && /*#__PURE__*/React.createElement(OrdersTab, {
+  }))), tab === "orders" && /*#__PURE__*/React.createElement(OrdersTab, {
     orders: shippingOrders,
     total: shippingTotal,
     today: shippingToday,
@@ -13632,18 +13784,21 @@ function App() {
     planOrders: live.orderPlan ? live.orderPlan.orders || null : null,
     monthLabel: shippingMonthLabel
   }), tab === "prod" && /*#__PURE__*/React.createElement("div", {
-    className: "space-y-4",
     "data-tab-prod": "1"
-  }, /*#__PURE__*/React.createElement(ProdPlanSection, {
+  }, /*#__PURE__*/React.createElement(SubTabs, {
+    tab: "prod",
+    value: sub.prod,
+    onChange: v => setSub("prod", v)
+  }), sub.prod === "plan" && /*#__PURE__*/React.createElement(ProdPlanSection, {
     plan: live.plan,
     prodActual: live.prodActual
-  }), /*#__PURE__*/React.createElement(ActualsTab, {
+  }), sub.prod === "actuals" && /*#__PURE__*/React.createElement(ActualsTab, {
     invTrend: live.invTrend,
     monthly: live.monthly,
     armMonthly: live.armMonthly,
     prodActual: live.prodActual,
     onRefresh: () => fetchLiveData(true)
-  }), /*#__PURE__*/React.createElement(YardDailyTrendCard, {
+  }), sub.prod === "trend" && /*#__PURE__*/React.createElement(YardDailyTrendCard, {
     daily: live.yardDaily
   })))));
 }

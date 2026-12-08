@@ -69,6 +69,7 @@ const check = (l, c, e) => { if (c) { pass++; console.log('  OK   ' + l); } else
   await page.goto('file://' + tmp, { waitUntil: 'networkidle' });
   await page.waitForTimeout(2200);
   await page.click('[data-tab=\"prod"]');
+  await page.waitForTimeout(300); await page.$eval('[data-sub="actuals"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(700);
 
   const body = () => page.evaluate(() => document.body.innerText);

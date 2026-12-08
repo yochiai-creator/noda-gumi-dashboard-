@@ -75,6 +75,10 @@
   - 番号で調べるは「今日」だけ。在庫の見通しは「在庫・置場」へ。生産計画と置場の日ごとの推移は `ProdPlanSection` `YardDailyTrendCard` にして「生産・実績」へ
     （`YardCapacityTab hideProd`）。生産の流れ（ロット）は置場と一緒に使うので「在庫・置場」のまま。
   - 前のタブ名（`#yardcap` `#dispatch` など）は `TAB_ALIAS` で新しいタブへ。タブのボタンは `data-tab`（テストはこれで押す）。
+  - **12/8 同日 タブの中を切り替えで1つずつ**（落合さん「ケータイで見たら長くなって見にくい」）。`SubTabs`（`data-subtabs` / `data-sub`）。
+    出荷＝prog・dispatch・arm／在庫・置場＝forecast・yard・kikan／生産・実績＝plan・actuals・trend。選んだものは localStorage `nodaSubTab` に覚える。
+    前のタブ名や「今日」からの飛び先は `SUB_ALIAS`（dispatch→配車表、arm→アーム、yardcap→野外置場、yard→構内・基幹、actuals→推移・月別）。
+    在庫の見通しは切り替えで開いたら最初から開く（`StockForecast defaultOpen`）。テストはタブを押したあと `[data-sub=…]` を押す。
   - 以下の表と説明は整理の前のタブ名のまま（中身の部品は同じ）。
 
 - **今日**（12/5 落合さん「もっと分かりやすく簡単で完成度の高いアプリにして」。開いたら最初に出る）：`noda_home.js`

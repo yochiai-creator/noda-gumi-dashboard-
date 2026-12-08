@@ -26,6 +26,7 @@ async function run(planDays, srvAll, planError) {
   await page.goto('file://' + SP + '/arm_kpi_page.html');
   await page.waitForTimeout(1500);
   await page.click('[data-tab=\"ship"]');
+  await page.waitForTimeout(300); await page.$eval('[data-sub="arm"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(500);
   const t = await page.evaluate(() => (document.querySelector('[data-mini-kpi="arm"]') || document.body).innerText.replace(/\n/g, ' | '));
   await b.close();

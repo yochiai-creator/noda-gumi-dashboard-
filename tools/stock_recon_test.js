@@ -92,6 +92,7 @@ chk('空でも落ちない', sb.recon_compare_([], []).length === 3 && sb.recon_
   await page.goto('file://' + SP + '/recon_page.html');
   await page.waitForTimeout(1500);
   await page.click('[data-tab=\"stock"]');
+  await page.waitForTimeout(300); await page.$eval('[data-sub="kikan"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(800);
   console.log('■ 画面');
   chk('★ヤード・現場に「基幹との突き合わせ」（開くまで読まない）', await page.locator('[data-stock-recon]').count() === 1 && (await page.evaluate(() => window.__calls.length)) === 0);

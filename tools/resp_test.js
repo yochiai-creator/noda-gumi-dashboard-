@@ -38,7 +38,10 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); }
   };
   // ★ 12/8 タブ整理：タブは data-tab で押す
   const TABID = { '今日': 'home', '出荷': 'ship', '在庫・置場': 'stock', '受注': 'orders', '生産・実績': 'prod' };
-  const tab = async (page, name) => { await page.$eval('[data-tab="' + TABID[name] + '"]', (e) => e.click()); await page.waitForTimeout(500); };
+  const tab = async (page, name, sub) => { await page.$eval('[data-tab="' + TABID[name] + '"]', (e) => e.click()); await page.waitForTimeout(500);
+    if (sub) { await page.$eval('[data-sub="' + sub + '"]', (e) => e.click()); await page.waitForTimeout(500); } };
+  // 12/8 タブの中の切り替え
+  const SUBS = { '出荷': ['prog', 'dispatch', 'arm'], '在庫・置場': ['forecast', 'yard', 'kikan'], '生産・実績': ['plan', 'actuals', 'trend'] };
   const kpiRows = (page) => page.evaluate(() => new Set([...document.querySelectorAll('main > div.nd-kpis > div')]
     .map((c) => Math.round(c.getBoundingClientRect().top))).size);
   const kpiCols = (page) => page.evaluate(() => {
@@ -60,13 +63,16 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); }
   {
     const { ctx, page } = await openAt(390, 844);
     for (const t of ['今日', '出荷', '在庫・置場', '受注', '生産・実績']) {
-      await tab(page, t);
-      chk('横にはみ出さない（' + t + '）', await overflow(page) === 0, await overflow(page));
+      for (const sb of (SUBS[t] || [null])) {
+        await tab(page, t, sb);
+        chk('横にはみ出さない（' + t + (sb ? '・' + sb : '') + '）', await overflow(page) === 0, await overflow(page));
+      }
     }
-    await tab(page, '在庫・置場');
+    chk('★タブの中の切り替えは1行に収まる', await page.evaluate(() => { const e = document.querySelector('[data-subtabs]'); return !!e && e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().height < 50; }));
+    await tab(page, '在庫・置場', 'yard');
     chk('KPIは2列', await kpiCols(page) === 2, await kpiCols(page));
     chk('段は縦に1列（在庫の動きの下に生産の流れ）', await sameRow(page, '在庫の動き', '生産の流れ') === false);
-    await tab(page, '出荷');
+    await tab(page, '出荷', 'dispatch');
     chk('配車表は「日」から', await page.evaluate(() => /1日ぶんを縦に並べます/.test(document.body.innerText)));
     await ctx.close();
   }
@@ -113,7 +119,7 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); }
   {
     const { ctx, page } = await openAt(1366, 860);
     chk('★中身を広く（1100px以上）', await mainWidth(page) >= 1100, await mainWidth(page));
-    await tab(page, '在庫・置場');
+    await tab(page, '在庫・置場', 'yard');
     // 2026/11/01〜 野外置場は 敷地図（横いっぱい）→ 在庫の動き・生産の流れ → 置場の一覧・生産計画 の並び
     chk('★在庫の動きと生産の流れを横に並べる', await sameRow(page, '在庫の動き', '生産の流れ') === true);
     chk('KPIは1行', await kpiRows(page) === 1);
@@ -121,7 +127,7 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); }
     chk('★受注出荷計画表と指図書を横に並べる', await sameRow(page, '受注出荷計画表 概要', '出荷作業指図書 最新') === true);
     await tab(page, '生産・実績');
     chk('★生産・実績の見出しは「生産・実績」', await page.evaluate(() => document.querySelector('header h1').textContent === '生産・実績'));
-    await tab(page, '出荷');
+    await tab(page, '出荷', 'dispatch');
     chk('★配車表は最初から週の表', await page.evaluate(() => /週ぜんぶを表で見ます/.test(document.body.innerText)));
     chk('横にはみ出さない', await overflow(page) === 0);
     await ctx.close();

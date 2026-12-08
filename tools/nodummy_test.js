@@ -59,6 +59,7 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); }
     chk('★受注の合計に見本（8,250）を出さず「—」', /受注 合計本数（LP容器）\n—/.test(t) && !/8,250/.test(t), t.slice(0, 300));
     chk('★見本のサイズ別受注（4,120 など）を出さない', !/4,120/.test(t));
     await p.click('[data-tab=\"stock"]');
+    await p.waitForTimeout(300); await p.$eval('[data-sub="kikan"]', (e) => e.click()); // 12/8 タブの中の切り替え
     await p.waitForTimeout(500);
     t = await text(p);
     chk('★在庫のKPIに見本の数字を出さず「—」', /50k 在庫\n—/.test(t) && /在庫合計（全サイズ）\n—/.test(t), t.slice(0, 300));

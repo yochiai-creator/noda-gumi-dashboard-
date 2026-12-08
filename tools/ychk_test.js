@@ -384,6 +384,7 @@ console.log('■ 配車表のマスも50kはヤードと同じ（枝番ごと・
   await page.goto('file://' + tmp, { waitUntil: 'networkidle' });
   await page.waitForTimeout(1500);
   await page.click('[data-tab=\"stock"]');
+  await page.waitForTimeout(300); await page.$eval('[data-sub="kikan"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(800);
 
   console.log('■ 画面：マップの印・明細・凡例・一覧');

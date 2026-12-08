@@ -119,6 +119,7 @@ chk('棚卸は在庫の動きの一覧に出る', sb.WSTOCK_CONFIG.LOG_KINDS.ind
   await page.goto('file://' + SP + '/stocktake_page.html');
   await page.waitForTimeout(1500);
   await page.click('[data-tab=\"stock"]');
+  await page.waitForTimeout(300); await page.$eval('[data-sub="kikan"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(800);
   console.log('■ 画面');
   chk('★ヤード・現場に「棚卸」（開くまで読まない）', await page.locator('[data-stocktake]').count() === 1 && (await page.evaluate(() => window.__calls.length)) === 0);

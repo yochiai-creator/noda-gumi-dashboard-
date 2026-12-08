@@ -67,6 +67,7 @@ chk('★20kg は満タン・バラの2つ、決めた置場といつもの置場
   await page.goto('file://' + SP + '/plan_page.html');
   await page.waitForTimeout(1500);
   await page.click('[data-tab=\"stock"]');
+  await page.waitForTimeout(300); await page.$eval('[data-sub="yard"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(1200);
   console.log('■ 画面');
   chk('★生産の流れに「置場の予定」', await page.locator('[data-place-plan]').count() === 1);

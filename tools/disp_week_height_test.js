@@ -92,6 +92,7 @@ const REPLY = {
   await page.goto('file://' + tmp, { waitUntil: 'networkidle' });
   await page.waitForTimeout(2000);
   await page.click('[data-tab=\"ship"]');
+  await page.waitForTimeout(300); await page.$eval('[data-sub="dispatch"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(900);
   await page.locator('button', { hasText: /^週$/ }).first().click();
   await page.waitForTimeout(700);

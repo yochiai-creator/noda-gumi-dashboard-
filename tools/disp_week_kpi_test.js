@@ -30,6 +30,7 @@ async function open(b, hold) {
   await page.goto('file://' + SP + '/dwk_page.html');
   await page.waitForTimeout(1500);
   await page.click('[data-tab=\"ship"]');
+  await page.waitForTimeout(300); await page.$eval('[data-sub="dispatch"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(800);
   return { page, errs };
 }

@@ -84,6 +84,7 @@ const REPLY = {
   await page.goto('file://' + tmp, { waitUntil: 'networkidle' });
   await page.waitForTimeout(2200);
   await page.click('[data-tab=\"stock"]');
+  await page.waitForTimeout(300); await page.$eval('[data-sub="kikan"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(1200);
 
   let pass = 0, fail = 0;

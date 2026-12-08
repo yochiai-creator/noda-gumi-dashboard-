@@ -161,6 +161,7 @@ const REPLY = {
   await page.goto('file://' + tmp, { waitUntil: 'networkidle' });
   await page.waitForTimeout(2000);
   await page.click('[data-tab=\"ship"]');
+  await page.waitForTimeout(300); await page.$eval('[data-sub="dispatch"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(1200);
 
   let pass = 0, fail = 0;
@@ -561,6 +562,7 @@ const REPLY = {
   /* ---------- アーム出荷予定（独立したタブ） ---------- */
   console.log('■ アーム出荷予定');
   await page.click('[data-tab=\"ship"]');
+  await page.waitForTimeout(300); await page.$eval('[data-sub="arm"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(500);
   const armHead = await page.evaluate(() => ({
     見出し: (document.querySelector('h1') || {}).textContent,
@@ -638,6 +640,7 @@ const REPLY = {
   /* ---------- アームの月別出荷（実績・推移タブ） ---------- */
   console.log('■ アーム 月別出荷');
   await page.click('[data-tab=\"prod"]');
+  await page.waitForTimeout(300); await page.$eval('[data-sub="actuals"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(600);
   const armM = await page.evaluate(() => {
     const card = [...document.querySelectorAll('div.rounded-lg')]
@@ -675,6 +678,7 @@ const REPLY = {
   // ★ 週を変えるたびに force を立てると、そのたびにシート全体と出荷実績の
   //   索引を読み直すことになり、切り替えが毎回重かった。
   await page.click('[data-tab=\"ship"]');
+  await page.waitForTimeout(300); await page.$eval('[data-sub="dispatch"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(600);
   await page.evaluate(() => { window.__calls = []; });
   const nextWeek = page.locator('main button', { hasText: '次の週' }).first();

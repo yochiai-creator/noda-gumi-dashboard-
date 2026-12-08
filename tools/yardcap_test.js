@@ -137,6 +137,7 @@ const REPLY = {
   const tab = page.locator('[data-tab="stock"]');
   chk('「在庫・置場」タブがある（12/8 野外置場とヤード・現場をまとめた）', await tab.count() > 0 && (await tab.innerText()) === '在庫・置場');
   await tab.click();
+  await page.waitForTimeout(300); await page.$eval('[data-sub="yard"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(1200);
 
   const kpi = await page.evaluate(() => [...document.querySelectorAll('main > div.nd-kpis > div')]
@@ -362,12 +363,14 @@ const REPLY = {
   await page.screenshot({ path: SP + '/yardcap_tab.png', fullPage: true });
   // ★ 12/8 タブ整理：生産計画と在庫の推移（置場・日ごと）は「生産・実績」タブ
   await page.click('[data-tab="prod"]');
+  await page.waitForTimeout(300); await page.$eval('[data-sub="trend"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(1200);
   const bodyP = await page.evaluate(() => document.body.innerText);
   chk('在庫の推移が出る（生産・実績）', /在庫の推移（置場・日ごと）/.test(bodyP), bodyP.slice(0, 900));
 
 
   /* ---- 生産計画 ---- */
+  await page.$eval('[data-sub="plan"]', (e) => e.click()); await page.waitForTimeout(500); // 12/8 タブの中の切り替え
   {
 
   // ★ 12/5 から生産計画はたたんで始まり、長い説明は「使い方」の中。見るために開く

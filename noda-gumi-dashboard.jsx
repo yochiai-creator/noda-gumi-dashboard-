@@ -1382,8 +1382,9 @@ function ForecastChart({ rows }) {
 
 const WD_JA = ["日", "月", "火", "水", "木", "金", "土"];
 /* ★ 12/7 2回目（落合さん「違う」→ 出荷は配車表、生産は容器班別日程計画の日別、日ごとの表が主） */
-function StockForecast() {
-  const [open, setOpen] = useState(false);
+function StockForecast({ defaultOpen }) {
+  // 12/8 タブの中の切り替えで1つずつ出すようにしたので、最初から開いておく
+  const [open, setOpen] = useState(!!defaultOpen);
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -1392,8 +1393,10 @@ function StockForecast() {
   const load = (force) => {
     if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
     setBusy(true); setErr("");
-    google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); })
-      .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + String((e && e.message) || e)); }).getStockForecast(!!force);
+    try {
+      google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); })
+        .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + String((e && e.message) || e)); }).getStockForecast(!!force);
+    } catch (e) { setBusy(false); setErr("読めませんでした：" + String((e && e.message) || e)); }
   };
   useEffect(() => { if (open && !data && !busy) load(false); }, [open]);
   const fmt = (n) => (n == null ? "—" : Number(n).toLocaleString());
@@ -1427,7 +1430,7 @@ function StockForecast() {
               className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0" style={{ marginLeft: "auto", color: NAVY }}>{busy ? "読み込み中…" : "読み直す"}</button>
           </div>
           {busy && !data && <p className="text-[11px] text-slate-500">読み込み中…（日程計画のPDFを読むので少しかかります）</p>}
-          {err && <p className="text-[11px] text-amber-700">{err}</p>}
+          {err && <p className="text-[11px] text-amber-700" style={{ overflowWrap: "anywhere" }}>{err}</p>}
           {data && data.error && <p className="text-[11px] text-amber-700">{data.error}</p>}
           {S && (
             <div className="space-y-3" data-forecast-body={S.size}>
@@ -6283,6 +6286,38 @@ function MiniKpis({ kind, title, items }) {
 // ★ 12/8 タブ整理。前のタブ → 新しいタブ（アドレスの #… や「今日」からの飛び先）
 const TAB_ALIAS = { home: "home", ship: "ship", stock: "stock", orders: "orders", prod: "prod",
   dispatch: "ship", arm: "ship", yard: "stock", yardcap: "stock", actuals: "prod" };
+// ★ 12/8 落合さん「ケータイで見たら長くなって見にくい」。タブの中を小さな切り替えで分けて、1つずつ出す
+const SUB_TABS = {
+  ship: [{ id: "prog", label: "出荷の進捗" }, { id: "dispatch", label: "配車表" }, { id: "arm", label: "アーム" }],
+  stock: [{ id: "forecast", label: "在庫の見通し" }, { id: "yard", label: "野外置場" }, { id: "kikan", label: "構内・基幹" }],
+  prod: [{ id: "plan", label: "生産計画" }, { id: "actuals", label: "推移・月別" }, { id: "trend", label: "在庫の推移" }],
+};
+// 前のタブ名・「今日」からの飛び先 → 中の切り替え
+const SUB_ALIAS = { dispatch: "dispatch", arm: "arm", yardcap: "yard", yard: "kikan", actuals: "actuals" };
+const SUB_DEFAULT = { ship: "prog", stock: "forecast", prod: "plan" };
+function subLoad_() {
+  try { const v = JSON.parse(localStorage.getItem("nodaSubTab") || "{}"); return { ...SUB_DEFAULT, ...(v || {}) }; }
+  catch (e) { return { ...SUB_DEFAULT }; }
+}
+function SubTabs({ tab, value, onChange }) {
+  const list = SUB_TABS[tab] || [];
+  return (
+    <div data-subtabs={tab} style={{ display: "flex", gap: 4, padding: 3, borderRadius: 10, background: "#e2e8f0", marginBottom: 12 }}>
+      {list.map((t) => {
+        const on = t.id === value;
+        return (
+          <button key={t.id} type="button" data-sub={t.id} aria-pressed={on} onClick={() => onChange(t.id)}
+            style={{ flex: 1, minWidth: 0, padding: "7px 4px", borderRadius: 8, border: "none", fontSize: 13,
+              fontWeight: on ? 700 : 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+              background: on ? "#ffffff" : "transparent", color: on ? "#0f172a" : "#64748b",
+              boxShadow: on ? "0 1px 2px rgba(15,23,42,.15)" : "none" }}>
+            {t.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export default function App() {
   // ★ 12/5 開いたら「今日」から。アドレスの末尾に「#orders」などを付けると、そのタブから開く
@@ -6293,6 +6328,25 @@ export default function App() {
     } catch (e) { /* 読めなくても「今日」から */ }
     return "home";
   });
+  // タブの中の切り替え（前に見ていたものを覚えておく）
+  const [sub, setSubState] = useState(() => {
+    const v = subLoad_();
+    try {
+      const h = String(window.location.hash || "").replace(/^#/, "");
+      if (SUB_ALIAS[h] && TAB_ALIAS[h]) v[TAB_ALIAS[h]] = SUB_ALIAS[h];
+    } catch (e) { /* そのまま */ }
+    return v;
+  });
+  const setSub = (t, id) => setSubState((m) => {
+    const n = { ...m, [t]: id };
+    try { localStorage.setItem("nodaSubTab", JSON.stringify(n)); } catch (e) { /* 覚えられなくても動く */ }
+    return n;
+  });
+  const goTab = (t) => {
+    const main = TAB_ALIAS[t] || t;
+    if (SUB_ALIAS[t]) setSub(main, SUB_ALIAS[t]);
+    setTab(main);
+  };
   const [now, setNow] = useState(new Date());
   const LIVE_EMPTY = { inventory: null, shipping: null, orderPlan: null, dispatch: null, invTrend: null, monthly: null, dispGrid: null, yardCap: null, yardCapUrl: null, loading: true, error: null };
   // 前回のデータ（あれば開いた瞬間に出す）。GAS環境のときだけ
@@ -7199,26 +7253,29 @@ export default function App() {
             })}
           </div>
 
-          {tab === "home" && <HomeTab data={live.home} onGo={(t) => { setTab(TAB_ALIAS[t] || t); window.scrollTo(0, 0); }} onRefresh={() => fetchHome(true)} />}
+          {tab === "home" && <HomeTab data={live.home} onGo={(t) => { goTab(t); window.scrollTo(0, 0); }} onRefresh={() => fetchHome(true)} />}
           {/* ★ 出荷：出荷の進捗（今日の作業）→ 配車表 → アーム */}
           {tab === "ship" && (
-            <div className="space-y-6" data-tab-ship="1">
-              <ShipProgressTab data={live.shipProg} staff={live.workStaff} worker={worker}
+            <div data-tab-ship="1">
+              <SubTabs tab="ship" value={sub.ship} onChange={(v) => setSub("ship", v)} />
+              {sub.ship === "prog" && <ShipProgressTab data={live.shipProg} staff={live.workStaff} worker={worker}
                 onWorker={chooseWorker} onStep={stepUi} onCancel={cancelShipUi} onAddStaff={addStaffUi}
                 saving={shipSaving} msg={shipMsg} onMsg={flashShip}
                 markAi={markAi} onPhoto={photoUi} markResults={markResults} onSetKey={setKeyUi}
                 onCloseResult={(k) => setMarkResults((m) => { const n = { ...m }; delete n[k]; return n; })}
-                busy={shipBusy} onRefresh={() => fetchShip(true)} log={live.workLog} onLoadLog={fetchWorkLog} />
-              <MiniKpis kind="dispatch" title={dgLoading ? "配車表：週を読み込み中…" : "配車表 " + (dispatchWeekLabel ? dispatchWeekLabel + " の週" : "")} items={tabKpis.dispatch} />
-              <div data-dispatch-root="1"><DispatchTab grid={live.dispGrid} onSaveCell={saveDispatchCell} onWeek={changeGridWeek} saving={gridSaving} /></div>
-              <MiniKpis kind="arm" title="アーム" items={tabKpis.arm} />
-              <ArmTab plan={live.armPlan} />
+                busy={shipBusy} onRefresh={() => fetchShip(true)} log={live.workLog} onLoadLog={fetchWorkLog} />}
+              {sub.ship === "dispatch" && <div className="space-y-4"><MiniKpis kind="dispatch" title={dgLoading ? "配車表：週を読み込み中…" : "配車表 " + (dispatchWeekLabel ? dispatchWeekLabel + " の週" : "")} items={tabKpis.dispatch} />
+              <div data-dispatch-root="1"><DispatchTab grid={live.dispGrid} onSaveCell={saveDispatchCell} onWeek={changeGridWeek} saving={gridSaving} /></div></div>}
+              {sub.ship === "arm" && <div className="space-y-4"><MiniKpis kind="arm" title="アーム" items={tabKpis.arm} />
+              <ArmTab plan={live.armPlan} /></div>}
             </div>
           )}
           {/* ★ 在庫・置場：在庫の見通し → 野外置場 → 構内（ヤード） */}
           {tab === "stock" && (
-            <div className="space-y-6" data-tab-stock="1">
-              <StockForecast />
+            <div data-tab-stock="1">
+              <SubTabs tab="stock" value={sub.stock} onChange={(v) => setSub("stock", v)} />
+              {sub.stock === "forecast" && <StockForecast defaultOpen />}
+              {sub.stock === "yard" && <div className="space-y-4">
               {yardTabPending > 0 && live.yardTab && (
                 <p className="text-[11px] text-center py-1 rounded-md" style={{ background: "#fef3c7", color: "#92400e" }}>
                   最新を読み込んでいます…（置場の数字は直前のものです）
@@ -7232,18 +7289,19 @@ export default function App() {
                 onCancelLot={cancelLot} onHoldLot={holdLot} onPlaceLot={placeLot} onPlaceBaraLots={placeBaraLots} plan={live.plan} prodActual={live.prodActual}
                 saving={yardSaving}
                 staff={live.workStaff} worker={worker} onWorker={chooseWorker}
-                moves={live.stockMoves} onMove={moveUi} onCancelMove={cancelMoveUi} moveSaving={moveSaving} moveMsg={moveMsg} />
-              <MiniKpis kind="yard" title="構内（ヤード）・基幹の在庫" items={tabKpis.yard} />
-              <YardTab inventory={inventory} invTotal={invTotal} byYear={invByYear} oldest={invOldest} yardLive={yardLive} onRefresh={() => fetchLiveData(true)} bySize={invBySize} />
+                moves={live.stockMoves} onMove={moveUi} onCancelMove={cancelMoveUi} moveSaving={moveSaving} moveMsg={moveMsg} /></div>}
+              {sub.stock === "kikan" && <div className="space-y-4"><MiniKpis kind="yard" title="構内（ヤード）・基幹の在庫" items={tabKpis.yard} />
+              <YardTab inventory={inventory} invTotal={invTotal} byYear={invByYear} oldest={invOldest} yardLive={yardLive} onRefresh={() => fetchLiveData(true)} bySize={invBySize} /></div>}
             </div>
           )}
           {tab === "orders" && <OrdersTab orders={shippingOrders} total={shippingTotal} today={shippingToday} planBySize={planBySize} planRecent={planRecent} planOrders={live.orderPlan ? (live.orderPlan.orders || null) : null} monthLabel={shippingMonthLabel} />}
           {/* ★ 生産・実績：生産計画 → 生産の推移・月別 → 在庫の推移（置場・日ごと） */}
           {tab === "prod" && (
-            <div className="space-y-4" data-tab-prod="1">
-              <ProdPlanSection plan={live.plan} prodActual={live.prodActual} />
-              <ActualsTab invTrend={live.invTrend} monthly={live.monthly} armMonthly={live.armMonthly} prodActual={live.prodActual} onRefresh={() => fetchLiveData(true)} />
-              <YardDailyTrendCard daily={live.yardDaily} />
+            <div data-tab-prod="1">
+              <SubTabs tab="prod" value={sub.prod} onChange={(v) => setSub("prod", v)} />
+              {sub.prod === "plan" && <ProdPlanSection plan={live.plan} prodActual={live.prodActual} />}
+              {sub.prod === "actuals" && <ActualsTab invTrend={live.invTrend} monthly={live.monthly} armMonthly={live.armMonthly} prodActual={live.prodActual} onRefresh={() => fetchLiveData(true)} />}
+              {sub.prod === "trend" && <YardDailyTrendCard daily={live.yardDaily} />}
             </div>
           )}
         </div>
