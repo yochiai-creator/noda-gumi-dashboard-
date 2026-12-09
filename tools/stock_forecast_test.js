@@ -196,6 +196,11 @@ console.log('■ 受検予定表（12月 Rev1 と同じ並び）');
   await page.$eval('[data-forecast-size="50kg"]', (e) => e.click()); await page.waitForTimeout(100);
   await page.evaluate(() => document.querySelector('[data-stock-forecast]').scrollIntoView());
   await page.screenshot({ path: SP + '/stock_forecast.png' });
+  // 12/9 落合さん「毎回読み込みなんとかならん？」：切り替えを行き来しても読み直さず、前の結果をすぐ出す
+  const nCalls = (await page.evaluate(() => window.__calls)).length;
+  await page.$eval('[data-sub="yard"]', (e) => e.click()); await page.waitForTimeout(200);
+  await page.$eval('[data-sub="forecast"]', (e) => e.click()); await page.waitForTimeout(50);
+  chk('★見通し → 野外置場 → 見通し と戻っても読み直さない・表はすぐ出る', (await page.evaluate(() => window.__calls)).length === nCalls && await page.locator('[data-forecast-table]').count() === 1);
   chk('画面のエラーなし', errs.length === 0, errs);
   await b.close();
   console.log('\n===== ' + pass + ' PASS / ' + fail + ' FAIL =====');

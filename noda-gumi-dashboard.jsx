@@ -30,6 +30,28 @@ function errMsg_(e) {
   return "うまくいきませんでした。少し待ってもう一度試してください";
 }
 
+/* ★ 12/9 落合さん「毎回読み込みなんとかならん？」：タブや切り替えを行き来するたびに読み直していた部品のために、
+   読んだ結果を覚えておく（この端末の localStorage にも。アプリを開き直しても前の結果をすぐ出す）。
+   5分より新しければ読み直さない。古ければ前の結果を出したまま裏で読み直す。「読み直す」ボタンはいつでも読む */
+const MEMO_ = {};
+const MEMO_TTL_MS = 5 * 60 * 1000, MEMO_MAX_AGE_MS = 24 * 3600 * 1000;
+function memoGet_(key) {
+  if (MEMO_[key]) return MEMO_[key];
+  try {
+    const o = JSON.parse(window.localStorage.getItem("nodaMemo:" + key) || "null");
+    if (o && o.v === snapVersion_() && Date.now() - o.t < MEMO_MAX_AGE_MS) { MEMO_[key] = o; return o; }
+  } catch (e) { /* 読めなければ無し */ }
+  return null;
+}
+function memoData_(key) { const m = memoGet_(key); return m ? m.data : null; }
+function memoSet_(key, data) {
+  if (!data || data.error) return;
+  const o = { data, t: Date.now(), v: snapVersion_() };
+  MEMO_[key] = o;
+  try { window.localStorage.setItem("nodaMemo:" + key, JSON.stringify(o)); } catch (e) { /* 入らなくても動く */ }
+}
+function memoStale_(key, data) { const m = memoGet_(key); return !data || !m || Date.now() - m.t > MEMO_TTL_MS; }
+
 function ForkliftLoader() {
   return (
     <div style={{ position: "relative", width: 320, height: 64, overflow: "hidden" }}>
@@ -1409,7 +1431,7 @@ const WD_JA = ["日", "月", "火", "水", "木", "金", "土"];
 function StockForecast({ defaultOpen }) {
   // 12/8 タブの中の切り替えで1つずつ出すようにしたので、最初から開いておく
   const [open, setOpen] = useState(!!defaultOpen);
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(() => memoData_("stockForecast"));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [size, setSize] = useState("50kg");
@@ -1418,11 +1440,11 @@ function StockForecast({ defaultOpen }) {
     if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
     setBusy(true); setErr("");
     try {
-      google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); })
+      google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); memoSet_("stockForecast", r); })
         .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + errMsg_(e)); }).getStockForecast(!!force);
     } catch (e) { setBusy(false); setErr("読めませんでした：" + errMsg_(e)); }
   };
-  useEffect(() => { if (open && !data && !busy) load(false); }, [open]);
+  useEffect(() => { if (open && !busy && memoStale_("stockForecast", data)) load(false); }, [open]);
   const fmt = (n) => (n == null ? "—" : Number(n).toLocaleString());
   const wd = (x) => new Date(Date.UTC(+x.slice(0, 4), +x.slice(5, 7) - 1, +x.slice(8, 10))).getUTCDay();
   const md = (d) => { const x = String(d || ""); if (!x) return "—"; return Number(x.slice(5, 7)) + "/" + Number(x.slice(8, 10)) + "(" + WD_JA[wd(x)] + ")"; };
@@ -1533,17 +1555,17 @@ function StockForecast({ defaultOpen }) {
 const READY_TONE = { 足りる: ["#dcfce7", "#15803d"], 生産で間に合う見込み: ["#fef3c7", "#b45309"], 足りない: ["#fee2e2", "#b91c1c"] };
 function ShipReady() {
   const [open, setOpen] = useState(false);
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(() => memoData_("shipReady"));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [show, setShow] = useState({});
   const load = (force) => {
     if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
     setBusy(true); setErr("");
-    google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); })
+    google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); memoSet_("shipReady", r); })
       .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + errMsg_(e)); }).getShipReady(!!force);
   };
-  useEffect(() => { if (open && !data && !busy) load(false); }, [open]);
+  useEffect(() => { if (open && !busy && memoStale_("shipReady", data)) load(false); }, [open]);
   const fmt = (n) => (n == null ? "—" : Number(n).toLocaleString());
   const md = (d) => String(d || "").slice(5).replace("-", "/");
   const toggle = (k) => setShow(Object.assign({}, show, { [k]: !show[k] }));
@@ -2130,7 +2152,7 @@ function HomeTab({ data, onGo, onRefresh }) {
    受注出荷計画表のいちばん新しいものと1つ前を比べる。タブを開いたら読む（変化は知らせたいので開いた状態で出す）。 */
 const OVERDUE_TONE = { 引当が足りない: ["#fee2e2", "#b91c1c"], 指図書待ち: ["#fef3c7", "#b45309"], 指図書で日がずれた: ["#ede9fe", "#6d28d9"], 出荷済のはず: ["#f1f5f9", "#475569"] };
 function OrderWatch() {
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(() => memoData_("orderWatch"));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [tab, setTab] = useState("変化");
@@ -2138,13 +2160,13 @@ function OrderWatch() {
   const load = (force) => {
     if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
     /* ★ 受注タブは最初に開くタブ。サーバに関数が無い（古い版・テストの見本）ときに落ちると画面ぜんぶが出なくなるので確かめてから呼ぶ */
-    const run = google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); })
+    const run = google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); memoSet_("orderWatch", r); })
       .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + errMsg_(e)); });
     if (!run || typeof run.getOrderWatch !== "function") return;
     setBusy(true); setErr("");
     run.getOrderWatch(!!force);
   };
-  useEffect(() => { load(false); }, []);
+  useEffect(() => { if (memoStale_("orderWatch", data)) load(false); }, []);
   const fmt = (n) => Number(n || 0).toLocaleString();
   const md = (d) => { const x = String(d || ""); return x ? Number(x.slice(5, 7)) + "/" + Number(x.slice(8, 10)) : "—"; };
   const no = (o) => o.依頼No + (o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : "");
@@ -2232,7 +2254,7 @@ function OrderWatch() {
    受注出荷計画表（毎日）のLP容器の残り本数を、サーバの「受注推移」シートに1日1行貯めたもの。
    50kg・20kg を上下2段の線で。縦軸は0から（どれだけ積み上がったかを見るため） */
 function OrderBacklogCard() {
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(() => memoData_("orderBacklog"));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [pick, setPick] = useState(null);
@@ -2240,11 +2262,11 @@ function OrderBacklogCard() {
     if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
     setBusy(true); setErr("");
     try {
-      google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); setPick(null); })
+      google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); memoSet_("orderBacklog", r); setPick(null); })
         .withFailureHandler((e) => { setBusy(false); setErr(errMsg_(e)); }).getOrderBacklogTrend(!!force);
     } catch (e) { setBusy(false); setErr(errMsg_(e)); }
   };
-  useEffect(() => { load(false); }, []);
+  useEffect(() => { if (memoStale_("orderBacklog", data)) load(false); }, []);
   const all = (data && data.days) || [];
   const days = all.filter((r) => r["50kg"] != null);
   const last = days.length ? days[days.length - 1] : null;
@@ -3233,17 +3255,17 @@ const RECON_CATS = [
 ];
 function StockRecon() {
   const [open, setOpen] = useState(false);
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(() => memoData_("stockRecon"));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [show, setShow] = useState({});
   const load = (force) => {
     if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
     setBusy(true); setErr("");
-    google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); })
+    google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); memoSet_("stockRecon", r); })
       .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + errMsg_(e)); }).getStockRecon(!!force);
   };
-  useEffect(() => { if (open && !data && !busy) load(false); }, [open]);
+  useEffect(() => { if (open && !busy && memoStale_("stockRecon", data)) load(false); }, [open]);
   const range = (x) => x.pre + x.a + (x.a === x.b ? "" : "〜" + x.b);
   const fmt = (n) => (n || 0).toLocaleString();
   return (
@@ -4689,17 +4711,17 @@ function ProductionChart({ days }) {
    毎晩、在庫照会CSVを前の日と比べて「基幹の在庫から消えた番号」を貯め、指図書の番号と照らす。開いたときに読む。 */
 function KikanShipCheck() {
   const [open, setOpen] = useState(false);
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(() => memoData_("kikanShip"));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [show, setShow] = useState({});
   const load = (force) => {
     if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
     setBusy(true); setErr("");
-    google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); })
+    google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); memoSet_("kikanShip", r); })
       .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + errMsg_(e)); }).getKikanShipCheck(!!force);
   };
-  useEffect(() => { if (open && !data && !busy) load(false); }, [open]);
+  useEffect(() => { if (open && !busy && memoStale_("kikanShip", data)) load(false); }, [open]);
   const fmt = (n) => Number(n || 0).toLocaleString();
   const md = (d) => String(d || "").slice(5).replace("-", "/");
   const months = data ? Array.from(new Set((data.rows || []).map((r) => r.月))) : [];
@@ -6982,10 +7004,10 @@ export default function App() {
   /* タブを開いたとき、取ってから1分以上たっていれば裏で取り直す。
      前回のデータは出したままにして、そろったら差し替える。 */
   useEffect(() => {
-    if ((tab === "stock" || tab === "prod") && (!yardTabAt || Date.now() - yardTabAt > 60 * 1000)) fetchYardTab();
+    if ((tab === "stock" || tab === "prod") && (!yardTabAt || Date.now() - yardTabAt > 3 * 60 * 1000)) fetchYardTab();   // 12/9 1分 → 3分
     // 出荷の進捗はほかの端末でも押されるので、開くたびに30秒以上たっていれば取り直す
-    if (tab === "ship" && (!shipAt || Date.now() - shipAt > 30 * 1000)) fetchShip(false);
-    if (tab === "home" && (!homeAt || Date.now() - homeAt > 60 * 1000)) fetchHome(false);
+    if (tab === "ship" && (!shipAt || Date.now() - shipAt > 2 * 60 * 1000)) fetchShip(false);   // 12/9 30秒 → 2分
+    if (tab === "home" && (!homeAt || Date.now() - homeAt > 3 * 60 * 1000)) fetchHome(false);   // 12/9 1分 → 3分
   }, [tab]);
 
   const dateLabel = now.toLocaleDateString("ja-JP", { year: "numeric", month: "long", day: "numeric", weekday: "short" });
@@ -7340,7 +7362,7 @@ export default function App() {
 
       {/* ★ 前回のデータを出しているあいだは、そうと分かるように書く */}
       {snap0 && !freshDone && (
-        <div className="text-[11px] text-center py-1" style={{ background: "#fef3c7", color: "#92400e" }}>
+        <div className="text-[11px] text-center py-1" style={{ background: "#f1f5f9", color: "#64748b" }}>
           前回（{new Date(snap0.t).toLocaleString("ja-JP", { month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" })}）のデータを表示中・最新を読み込んでいます…
         </div>
       )}
@@ -7419,10 +7441,9 @@ export default function App() {
               <SubTabs tab="stock" value={sub.stock} onChange={(v) => setSub("stock", v)} />
               {sub.stock === "forecast" && <StockForecast defaultOpen />}
               {sub.stock === "yard" && <div className="space-y-4">
+              {/* 12/9 「毎回読み込み」：黄色い帯をやめ、小さく右に出すだけ（数字は前のものを出したまま） */}
               {yardTabPending > 0 && live.yardTab && (
-                <p className="text-[11px] text-center py-1 rounded-md" style={{ background: "#fef3c7", color: "#92400e" }}>
-                  最新を読み込んでいます…（置場の数字は直前のものです）
-                </p>
+                <p className="text-[11px] text-right" style={{ color: "#94a3b8", margin: 0 }}>更新中…</p>
               )}
               <YardCapacityTab hideProd summary={live.yardCap} data={live.yardTab}
                 daily={live.yardDaily} log={live.yardLog} lotData={live.lots} types={live.cTypes}
