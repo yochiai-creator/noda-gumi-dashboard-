@@ -120,7 +120,22 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); }
     await page.close();
   }
 
-  console.log('■ 画面のプログラムが変わったら前回のデータは使わない');
+  // ★ 12/9 落合さん「最初の読み込みも速くして」：アプリを出し直しても（スクリプトの長さが変わっても）前回のデータを使う
+  console.log('■ アプリを出し直しても前回のデータをすぐ出す');
+  {
+    const q = await open(9100, 200);
+    await q.waitForTimeout(3000);
+    await q.close();
+    fs.writeFileSync(tmp, html.replace('const SNAP_KEY', '/* 出し直した版 */ const SNAP_KEY'));
+    const r = await open(9200, 3000);
+    await r.waitForTimeout(600);
+    const t = await text(r);
+    chk('★出し直した版でも読み込みを待たずに前回のデータを出す', !/データを読み込んでいます/.test(t) && /前回（/.test(t), t.slice(0, 200));
+    await r.close();
+    fs.writeFileSync(tmp, html);
+  }
+
+  console.log('■ データの形の版が変わったら前回のデータは使わない');
   await ctx.newPage().then(async (q) => { await q.goto('file://' + tmp); await q.waitForTimeout(7000);
     await q.evaluate(() => { const s = JSON.parse(localStorage.getItem('nodaDashSnap')); s.v = '1'; localStorage.setItem('nodaDashSnap', JSON.stringify(s)); });
     await q.close(); });

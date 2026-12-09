@@ -6390,7 +6390,12 @@ const SNAP_APP_LEN = (() => {
   catch (e) { return 0; }
 })();
 
-function snapVersion_() { return SNAP_APP_LEN ? String(SNAP_APP_LEN) : null; }
+/* ★ 12/9 落合さん「最初の読み込みも速くして」：前は画面のスクリプトの長さを版にしていたので、
+     アプリを出し直すたび（ほぼ毎日）前回のデータが捨てられ、次に開いたときは全部そろうまで待たされていた。
+     データの形の版（SNAP_SCHEMA）にして、出し直しても前回のデータをすぐ出す。
+     ★ サーバから返すデータの形を変えて、前の形だと画面が壊れるときだけ、この日付を上げること */
+const SNAP_SCHEMA = "2026-12-09";
+function snapVersion_() { return SNAP_APP_LEN ? SNAP_SCHEMA : null; }
 
 function snapLoad_() {
   try {
