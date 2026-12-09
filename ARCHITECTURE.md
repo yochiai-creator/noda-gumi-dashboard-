@@ -77,7 +77,7 @@
   - 前のタブ名（`#yardcap` `#dispatch` など）は `TAB_ALIAS` で新しいタブへ。タブのボタンは `data-tab`（テストはこれで押す）。
   - **12/8 同日 タブの名前と並びを「今日・受注・出荷・在庫・生産」に**（落合さん。id はそのまま home・orders・ship・stock・prod）。
   - **12/8 同日 タブの中を切り替えで1つずつ**（落合さん「ケータイで見たら長くなって見にくい」）。`SubTabs`（`data-subtabs` / `data-sub`）。
-    出荷＝prog・dispatch・arm／在庫・置場＝forecast・yard・kikan／生産・実績＝plan・actuals・trend。選んだものは localStorage `nodaSubTab` に覚える。
+    出荷＝prog・dispatch・arm／在庫＝kikan・yard・forecast（12/9 構内→野外→見通しの順・最初は構内）／生産・実績＝plan・actuals・trend。選んだものは localStorage `nodaSubTab` に覚える。
     前のタブ名や「今日」からの飛び先は `SUB_ALIAS`（dispatch→配車表、arm→アーム、yardcap→野外置場、yard→構内・基幹、actuals→推移・月別）。
     在庫の見通しは切り替えで開いたら最初から開く（`StockForecast defaultOpen`）。テストはタブを押したあと `[data-sub=…]` を押す。
   - **12/8 完成度（落合さん「売れるような完成度のシステムにして」→ 社内を先に、そのあと他社向け）**

@@ -161,8 +161,12 @@ console.log('■ 受検予定表（12月 Rev1 と同じ並び）');
   await page.goto('file://' + SP + '/fc_page.html#stock');
   await page.waitForTimeout(1500);
   console.log('■ 画面');
-  chk('★在庫・置場を開くと、最初の切り替え「在庫の見通し」が開いて読む', await page.locator('[data-stock-forecast]').count() === 1 && (await page.evaluate(() => window.__calls.length)) > 0
-    && await page.locator('[data-sub="forecast"][aria-pressed="true"]').count() === 1 && await page.locator('[data-sub="yard"]').count() === 1);
+  // 12/9 落合さん「構内→野外→在庫の順にして」。最初は構内・基幹、見通しは押すまで読まない
+  chk('★在庫の切り替えは 構内・基幹 → 野外置場 → 在庫の見通し（最初は構内・基幹）',
+    JSON.stringify(await page.locator('[data-subtabs="stock"] [data-sub]').evaluateAll((es) => es.map((e) => e.getAttribute('data-sub')))) === '["kikan","yard","forecast"]'
+    && await page.locator('[data-sub="kikan"][aria-pressed="true"]').count() === 1 && (await page.evaluate(() => window.__calls.length)) === 0);
+  await page.$eval('[data-sub="forecast"]', (e) => e.click()); await page.waitForTimeout(300);
+  chk('★「在庫の見通し」を押すと開いて読む', await page.locator('[data-stock-forecast]').count() === 1 && (await page.evaluate(() => window.__calls.length)) > 0);
   await page.waitForTimeout(400);
   const t = await page.evaluate(() => document.querySelector('[data-stock-forecast]').innerText);
   const b50 = big.find((x) => x.size === '50kg');

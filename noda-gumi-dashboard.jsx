@@ -6336,12 +6336,13 @@ const TAB_ALIAS = { home: "home", ship: "ship", stock: "stock", orders: "orders"
 // ★ 12/8 落合さん「ケータイで見たら長くなって見にくい」。タブの中を小さな切り替えで分けて、1つずつ出す
 const SUB_TABS = {
   ship: [{ id: "prog", label: "出荷の進捗" }, { id: "dispatch", label: "配車表" }, { id: "arm", label: "アーム" }],
-  stock: [{ id: "forecast", label: "在庫の見通し" }, { id: "yard", label: "野外置場" }, { id: "kikan", label: "構内・基幹" }],
+  // 12/9 落合さん「在庫のとこは構内→野外→在庫の順にして」
+  stock: [{ id: "kikan", label: "構内・基幹" }, { id: "yard", label: "野外置場" }, { id: "forecast", label: "在庫の見通し" }],
   prod: [{ id: "plan", label: "生産計画" }, { id: "actuals", label: "推移・月別" }, { id: "trend", label: "在庫の推移" }],
 };
 // 前のタブ名・「今日」からの飛び先 → 中の切り替え
 const SUB_ALIAS = { dispatch: "dispatch", arm: "arm", yardcap: "yard", yard: "kikan", actuals: "actuals" };
-const SUB_DEFAULT = { ship: "prog", stock: "forecast", prod: "plan" };
+const SUB_DEFAULT = { ship: "prog", stock: "kikan", prod: "plan" };
 function subLoad_() {
   try { const v = JSON.parse(localStorage.getItem("nodaSubTab") || "{}"); return { ...SUB_DEFAULT, ...(v || {}) }; }
   catch (e) { return { ...SUB_DEFAULT }; }

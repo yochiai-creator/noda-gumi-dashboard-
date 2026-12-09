@@ -12266,15 +12266,16 @@ const SUB_TABS = {
     id: "arm",
     label: "アーム"
   }],
+  // 12/9 落合さん「在庫のとこは構内→野外→在庫の順にして」
   stock: [{
-    id: "forecast",
-    label: "在庫の見通し"
+    id: "kikan",
+    label: "構内・基幹"
   }, {
     id: "yard",
     label: "野外置場"
   }, {
-    id: "kikan",
-    label: "構内・基幹"
+    id: "forecast",
+    label: "在庫の見通し"
   }],
   prod: [{
     id: "plan",
@@ -12297,7 +12298,7 @@ const SUB_ALIAS = {
 };
 const SUB_DEFAULT = {
   ship: "prog",
-  stock: "forecast",
+  stock: "kikan",
   prod: "plan"
 };
 function subLoad_() {

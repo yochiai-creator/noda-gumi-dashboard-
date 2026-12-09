@@ -41,7 +41,7 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); }
   const tab = async (page, name, sub) => { await page.$eval('[data-tab="' + TABID[name] + '"]', (e) => e.click()); await page.waitForTimeout(500);
     if (sub) { await page.$eval('[data-sub="' + sub + '"]', (e) => e.click()); await page.waitForTimeout(500); } };
   // 12/8 タブの中の切り替え
-  const SUBS = { '出荷': ['prog', 'dispatch', 'arm'], '在庫': ['forecast', 'yard', 'kikan'], '生産': ['plan', 'actuals', 'trend'] };
+  const SUBS = { '出荷': ['prog', 'dispatch', 'arm'], '在庫': ['kikan', 'yard', 'forecast'], '生産': ['plan', 'actuals', 'trend'] };
   const kpiRows = (page) => page.evaluate(() => new Set([...document.querySelectorAll('main > div.nd-kpis > div')]
     .map((c) => Math.round(c.getBoundingClientRect().top))).size);
   const kpiCols = (page) => page.evaluate(() => {
