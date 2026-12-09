@@ -1344,10 +1344,13 @@ function ForecastChart({ rows }) {
   const plotW = W - padL - padR, plotH = H - padT - padB;
   const vals = rows.reduce((a, r) => a.concat([r.在庫, r.出荷可能]), []);
   const lo = Math.min(0, Math.min.apply(null, vals)), hi = Math.max(1, Math.max.apply(null, vals));
-  const nt = vizNiceTicks(hi - lo, 4);
-  const yMin = lo < 0 ? -Math.ceil(-lo / (nt.ticks[1] || 1)) * (nt.ticks[1] || 1) : 0;
-  const yMax = yMin + nt.max;
-  const ticks = nt.ticks.map((t) => t + yMin);
+  /* ★ 12/9 落合さん「グラフが意味わからん」：前は下を切りのいい数に下げたぶん上が足りず、線が上にはみ出していた。
+       上も下も目盛りの幅で切りのいい数にそろえる */
+  const step = vizNiceTicks(hi - lo, 4).ticks[1] || 1;
+  const yMin = Math.floor(lo / step) * step;
+  const yMax = Math.max(Math.ceil(hi / step) * step, yMin + step);
+  const ticks = [];
+  for (let v = yMin; v <= yMax + step / 2; v += step) ticks.push(v);
   const xAt = (i) => padL + (rows.length <= 1 ? plotW / 2 : (plotW * i) / (rows.length - 1));
   const yAt = (v) => padT + plotH - (plotH * (v - yMin)) / (yMax - yMin);
   const last = rows.length - 1, sel = pick != null ? rows[pick] : null;
@@ -1356,13 +1359,14 @@ function ForecastChart({ rows }) {
   return (
     <div data-forecast-chart="1">
       <div className="flex items-center gap-3 flex-wrap" style={{ fontSize: 11, color: VIZ.ink2 }}>
-        <span className="flex items-center gap-1"><span style={{ width: 14, height: 2, background: VIZ.s1, display: "inline-block" }} />在庫の見通し</span>
-        <span className="flex items-center gap-1"><span style={{ width: 14, height: 2, background: VIZ.s2, display: "inline-block" }} />出荷可能本数</span>
+        <span className="flex items-center gap-1"><span style={{ width: 14, height: 3, background: VIZ.s1, display: "inline-block" }} />在庫の見通し</span>
+        <span className="flex items-center gap-1"><span style={{ width: 14, height: 0, borderTop: "2px dashed " + VIZ.s2, display: "inline-block" }} />出荷可能本数（引当済を引いた数）</span>
         <span style={{ marginLeft: "auto", color: VIZ.muted, fontSize: 10 }} data-forecast-pick="1">
           {sel ? vizShortDate(sel.日付) + "：在庫 " + vizComma(sel.在庫) + "・出荷可能 " + vizComma(sel.出荷可能) : "タップでその日の数"}
         </span>
       </div>
-      <svg viewBox={"0 0 " + W + " " + H} style={{ width: "100%", height: "auto", display: "block" }}>
+      {/* パソコンの広い画面で大きくなりすぎないように、幅は 720px まで */}
+      <svg viewBox={"0 0 " + W + " " + H} style={{ width: "100%", maxWidth: 720, height: "auto", display: "block", margin: "0 auto", overflow: "hidden" }}>
         {ticks.map((v, i) => (
           <g key={"t" + i}>
             <line x1={padL} y1={yAt(v)} x2={padL + plotW} y2={yAt(v)} stroke={v === 0 ? VIZ.ink2 : VIZ.grid} strokeWidth="1" />
@@ -1371,8 +1375,9 @@ function ForecastChart({ rows }) {
         ))}
         {bounds.map((b) => <line key={"mb" + b.i} x1={xAt(b.i - 0.5)} y1={padT} x2={xAt(b.i - 0.5)} y2={padT + plotH} stroke={VIZ.divider} strokeWidth="1" />)}
         {sel && <line x1={xAt(pick)} y1={padT} x2={xAt(pick)} y2={padT + plotH} stroke={VIZ.muted} strokeWidth="1" />}
-        <polyline points={line("在庫")} fill="none" stroke={VIZ.s1} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-        <polyline points={line("出荷可能")} fill="none" stroke={VIZ.s2} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        {/* 引当が無い日は2本が重なるので、在庫は太め・出荷可能は点線にして両方見えるようにする */}
+        <polyline points={line("在庫")} fill="none" stroke={VIZ.s1} strokeWidth="3.5" strokeLinejoin="round" strokeLinecap="round" />
+        <polyline points={line("出荷可能")} fill="none" stroke={VIZ.s2} strokeWidth="2" strokeDasharray="5 3" strokeLinejoin="round" strokeLinecap="round" />
         {[["在庫", VIZ.s1], ["出荷可能", VIZ.s2]].map(([k, c]) => (
           <g key={k}>
             <circle cx={xAt(last)} cy={yAt(rows[last][k])} r="4" fill={c} stroke={VIZ.surface} strokeWidth="2" />
@@ -1381,7 +1386,9 @@ function ForecastChart({ rows }) {
         ))}
         {(() => {
           const a = yAt(rows[last].在庫), b = yAt(rows[last].出荷可能), far = Math.abs(a - b) >= 10;
-          return [["在庫", a, VIZ.ink2], ["出荷可能", far ? b : a + 10, VIZ.ink2]].map(([k, y, c]) => (
+          // 同じ数なら1つだけ書く（重なって2つ並ぶと分かりにくい）
+          const same = rows[last].在庫 === rows[last].出荷可能;
+          return [["在庫", a, VIZ.ink2]].concat(same ? [] : [["出荷可能", far ? b : a + 10, VIZ.ink2]]).map(([k, y, c]) => (
             <text key={"l" + k} x={xAt(last) + 7} y={y + 3} fontSize="9" fill={c} style={{ fontVariantNumeric: "tabular-nums" }}>{vizComma(rows[last][k])}</text>
           ));
         })()}

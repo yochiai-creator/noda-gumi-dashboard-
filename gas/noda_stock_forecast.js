@@ -230,7 +230,7 @@ function sfc_inspParse_(values) {
 
 /* 指図書の引当（純関数）。ranges: shipact_index_().ranges → { 'yyyy-MM-dd': { '50kg': n, '20kg': n } }。
    出荷希望日が今日より後のものだけ。同じ容器番号が何枚にも載っていたら早い日に1回だけ数える */
-function sfc_alloc_(ranges, today) {
+function sfc_alloc_(ranges, today, skipped) {
   var first = {};
   (ranges || []).forEach(function (r) {
     if (!r || !r.prefix || r.a == null || r.b == null || !r.date || r.date <= today) return;
@@ -239,6 +239,12 @@ function sfc_alloc_(ranges, today) {
     /* ★ 12/8 落合さん（20kg 12/8 の出荷可能が −6,199）：指図書の番号の範囲がおかしく読まれたもの
          （26-61012 は 10本なのに HXR 391〜9400）は、範囲でなく指図書の本数で数える */
     var qty = Number(r.qty) || 0;
+    /* ★ 12/9 落合さん（グラフが意味わからん。12/9 の出荷可能が −6,000）：26-61173 は数量が読めず、範囲 HEP 76757〜84618（7,862本・検算「両方異常」）。
+         数量が無いのに範囲が大きすぎる（500本超）・検算が両方異常のものは、引当に入れない（画面に書く） */
+    if (qty <= 0 && (r.check === '両方異常' || r.b - r.a + 1 > 500)) {
+      if (skipped) skipped.push({ no: r.no, date: r.date, size: size, n: r.b - r.a + 1 });
+      return;
+    }
     if (qty > 0 && r.b - r.a + 1 > qty) {
       first['本数|' + r.no + '|' + r.prefix + '|' + r.a + '|' + r.b] = { date: r.date, size: size, n: qty };
       return;
@@ -351,7 +357,7 @@ function sfc_diag_(name, text) {
 
 /* 画面から */
 function getStockForecast(force) {
-  return nc_cached_('stockForecast13', force, 1800, function () {
+  return nc_cached_('stockForecast14', force, 1800, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, until: '', at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 csv: '', csvDay: '', plans: [], sizes: [], notes: [] };
@@ -425,7 +431,11 @@ function getStockForecast(force) {
       } catch (eL) { out.notes.push('生産ロットが読めませんでした（未受検を引けません）'); }
       out.未受検 = unins;
       var alloc = {};
-      try { alloc = sfc_alloc_(shipact_index_().ranges || [], today); } catch (eA) { out.notes.push('指図書が読めませんでした（引当済を引けません）'); }
+      var skipped = [];
+      try { alloc = sfc_alloc_(shipact_index_().ranges || [], today, skipped); } catch (eA) { out.notes.push('指図書が読めませんでした（引当済を引けません）'); }
+      skipped.forEach(function (k) {
+        out.notes.push('指図書 ' + k.no + '（' + k.size + '・' + Number(k.date.slice(5, 7)) + '/' + Number(k.date.slice(8, 10)) + '）は本数が読めず、容器番号の範囲（' + k.n.toLocaleString() + '本分）もおかしいので、引当済に入れていません');
+      });
       out.sizes = sfc_table_(today, out.until, stock, ship, plans, insp, unins, alloc);
     } catch (e) {
       out.error = String(e && e.message || e);
