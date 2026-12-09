@@ -30,7 +30,10 @@ var ORD_HIST_CONFIG = {
   SHEET_NAME: '受注推移',
   TIME_BUDGET_MS: 4 * 60 * 1000,
   HEADERS: ['日付', 'ファイル名', '前回日付', '空白日数',
-            '新規受注件数', '新規受注本数', '受注残件数', '受注残本数', '取込日時']
+            '新規受注件数', '新規受注本数', '受注残件数', '受注残本数', '取込日時',
+            // ★ 12/9 落合さん「受注残の推移入れて」：サイズ別の受注残（LP容器）。前からある行はあとで埋める（ordhist_fillSizes_）
+            '受注残50kg', '受注残20kg', '受注残30kg', '受注残10kg', '受注残8kg', '受注残5kg'],
+  SIZES: ['50kg', '20kg', '30kg', '10kg', '8kg', '5kg']
 };
 
 // ===== 公開関数：未取込の計画表を古い順に読んで「受注推移」シートに貯める =====
@@ -95,6 +98,16 @@ function harvestOrderHistory() {
     }
     if (buffer.length > 0) ordhist_appendRows_(sheet, buffer);
 
+    // ★ 12/9 サイズ別の列が空の行（列を足す前に貯めた行）を、時間の残りで埋める。途中で切れても次回の続き
+    if (!result.timeUp) {
+      var fill = ordhist_fillSizes_(sheet, started);
+      result.sizeFilled = fill.filled;
+      result.sizeLeft = fill.left;
+      if (fill.timeUp) result.timeUp = true;
+      if (fill.filled > 0) nc_forget_('orderBacklog1');
+    }
+    if (result.added > 0) nc_forget_('orderBacklog1');
+
     result.elapsedSec = Math.round((Date.now() - started) / 1000);
     Logger.log('受注推移の取込: 追加' + result.added + '件 / 既存' + result.skipped +
                '件 / 失敗' + result.failed + '件 / ' + result.elapsedSec + '秒' +
@@ -119,7 +132,94 @@ function ordhist_row_(cur, prev, gap) {
   }
   return [cur.dateStr, '', prev ? prev.dateStr : '', gap === null ? '' : gap,
           newCount, newQty, cur.orders.length, backlogQty,
-          Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm:ss')];
+          Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm:ss')].concat(ordhist_sizeCols_(cur.orders));
+}
+
+// ===== 内部：品名からサイズ（「（５０ｋｇ）」→ '50kg'）。全角・半角どちらでも =====
+function ordhist_sizeOf_(name) {
+  var t = String(name || '').replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+    .replace(/[ｋＫ]/g, 'k').replace(/[ｇＧ]/g, 'g').replace(/（/g, '(').replace(/）/g, ')');
+  var m = t.match(/\((\d+)kg\)/);
+  return m ? m[1] + 'kg' : '';
+}
+
+// ===== 内部：サイズ別の受注残（HEADERS の 受注残50kg〜5kg の並び） =====
+function ordhist_sizeCols_(orders) {
+  var sum = {};
+  ORD_HIST_CONFIG.SIZES.forEach(function (z) { sum[z] = 0; });
+  (orders || []).forEach(function (o) {
+    var z = ordhist_sizeOf_(o.name);
+    if (sum.hasOwnProperty(z)) sum[z] += Number(o.qty) || 0;
+  });
+  return ORD_HIST_CONFIG.SIZES.map(function (z) { return sum[z]; });
+}
+
+// ===== 内部：サイズ別の列が空の行を、その日の計画表を読み直して埋める（新しい日から） =====
+function ordhist_fillSizes_(sheet, started) {
+  var out = { filled: 0, left: 0, timeUp: false };
+  var last = sheet.getLastRow();
+  if (last < 2) return out;
+  var col = ORD_HIST_CONFIG.HEADERS.indexOf('受注残50kg');
+  var n = ORD_HIST_CONFIG.SIZES.length;
+  var dates = sheet.getRange(2, 1, last - 1, 1).getValues();
+  var sizes = sheet.getRange(2, col + 1, last - 1, n).getValues();
+  var todo = [];
+  for (var i = 0; i < dates.length; i++) {
+    var d = nc_dateText_(dates[i][0], 'yyyy-MM-dd');
+    if (d && sizes[i][0] === '') todo.push({ row: i + 2, date: d });
+  }
+  out.left = todo.length;
+  if (todo.length === 0) return out;
+  var byDate = {};
+  ord_getSortedFiles_(ORDER_CONFIG.FOLDER_ID).forEach(function (f) { byDate[ordhist_keyToDate_(f.key)] = f.file; });
+  todo.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+  for (var k = 0; k < todo.length; k++) {
+    if (Date.now() - started > ORD_HIST_CONFIG.TIME_BUDGET_MS) { out.timeUp = true; break; }
+    var file = byDate[todo[k].date];
+    if (!file) continue;
+    try {
+      sheet.getRange(todo[k].row, col + 1, 1, n).setValues([ordhist_sizeCols_(ord_getLpOrdersForFile_(file))]);
+      out.filled++; out.left--;
+    } catch (err) {
+      Logger.log('受注残（サイズ別）を埋められませんでした ' + todo[k].date + ': ' + String(err));
+    }
+  }
+  return out;
+}
+
+// ===== 公開関数：受注残の推移（受注タブのグラフ用）。シートを読むだけなので軽い =====
+function getOrderBacklogTrend(force) {
+  return nc_cached_('orderBacklog1', force, 1800, getOrderBacklogTrend_uncached_);
+}
+function getOrderBacklogTrend_uncached_() {
+  var out = { updated: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'), days: [], missing: 0, error: null };
+  try {
+    var sheet = ordhist_getSheetIfExists_();
+    if (!sheet || sheet.getLastRow() < 2) { out.error = 'まだ受注推移が貯まっていません'; return out; }
+    var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, ORD_HIST_CONFIG.HEADERS.length).getValues();
+    out.days = ordhist_trendRows_(values);
+    out.missing = out.days.filter(function (r) { return r['50kg'] == null; }).length;
+  } catch (err) {
+    out.error = String(err);
+  }
+  return out;
+}
+// 行 → [{日付, 合計, 件数, 50kg, 20kg, ...}]（日付順・同じ日は後の行）。サイズ列が空なら null（0と見分ける）
+function ordhist_trendRows_(values) {
+  var H = {};
+  ORD_HIST_CONFIG.HEADERS.forEach(function (h, i) { H[h] = i; });
+  var byDate = {};
+  values.forEach(function (r) {
+    var d = nc_dateText_(r[H['日付']], 'yyyy-MM-dd');
+    if (!d) return;
+    var row = { 日付: d, 合計: Number(r[H['受注残本数']]) || 0, 件数: Number(r[H['受注残件数']]) || 0 };
+    ORD_HIST_CONFIG.SIZES.forEach(function (z) {
+      var v = r[H['受注残' + z]];
+      row[z] = (v === '' || v == null) ? null : Number(v) || 0;
+    });
+    byDate[d] = row;
+  });
+  return Object.keys(byDate).sort().map(function (d) { return byDate[d]; });
 }
 
 // ===== 内部：ファイル名の日付キー(YYYYMMDD)を 'yyyy-MM-dd' にする =====
@@ -145,6 +245,9 @@ function ordhist_getSheet_() {
     sheet.getRange(1, 1, 1, ORD_HIST_CONFIG.HEADERS.length).setValues([ORD_HIST_CONFIG.HEADERS]);
     sheet.getRange(1, 1, 1, ORD_HIST_CONFIG.HEADERS.length).setFontWeight('bold');
     sheet.setFrozenRows(1);
+  } else if (sheet.getLastColumn() < ORD_HIST_CONFIG.HEADERS.length) {
+    // ★ 12/9 列を足した。見出しだけ足す（中身は ordhist_fillSizes_ が埋める）
+    sheet.getRange(1, 1, 1, ORD_HIST_CONFIG.HEADERS.length).setValues([ORD_HIST_CONFIG.HEADERS]).setFontWeight('bold');
   }
   return sheet;
 }

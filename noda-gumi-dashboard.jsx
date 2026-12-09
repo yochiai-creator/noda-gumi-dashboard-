@@ -2221,6 +2221,81 @@ function OrderWatch() {
   );
 }
 
+/* ---------- 受注残の推移（12/9 落合さん「受注残の推移入れて」） ----------
+   受注出荷計画表（毎日）のLP容器の残り本数を、サーバの「受注推移」シートに1日1行貯めたもの。
+   50kg・20kg を上下2段の線で。縦軸は0から（どれだけ積み上がったかを見るため） */
+function OrderBacklogCard() {
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [pick, setPick] = useState(null);
+  const load = (force) => {
+    if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
+    setBusy(true); setErr("");
+    try {
+      google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); setPick(null); })
+        .withFailureHandler((e) => { setBusy(false); setErr(errMsg_(e)); }).getOrderBacklogTrend(!!force);
+    } catch (e) { setBusy(false); setErr(errMsg_(e)); }
+  };
+  useEffect(() => { load(false); }, []);
+  const all = (data && data.days) || [];
+  const days = all.filter((r) => r["50kg"] != null);
+  const last = days.length ? days[days.length - 1] : null;
+  // 30日前（無ければいちばん古い日）と比べる
+  const ago = (() => {
+    if (!last) return null;
+    const t = new Date(last.日付 + "T00:00:00").getTime() - 30 * 86400000;
+    let best = days[0];
+    days.forEach((r) => { if (new Date(r.日付 + "T00:00:00").getTime() <= t) best = r; });
+    return best === last ? null : best;
+  })();
+  const sel = pick != null && days[pick] ? days[pick] : null;
+  const bounds = vizMonthBounds(days, "日付");
+  const stat = (z, color) => {
+    const v = last ? last[z] : null, d = ago && v != null ? v - ago[z] : null;
+    return (
+      <div className="rounded-md border border-slate-200 p-2" style={{ flex: 1, minWidth: 0 }} data-backlog-stat={z}>
+        <div className="text-[11px] text-slate-500"><span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, background: color, marginRight: 4 }} />{z} の受注残</div>
+        <div className="font-bold tabular-nums" style={{ color: VIZ.ink, fontSize: 18 }}>{vizComma(v)}<span className="text-[11px] text-slate-400" style={{ marginLeft: 2 }}>本</span></div>
+        {d != null && <div className="text-[11px] tabular-nums" style={{ color: d > 0 ? "#b45309" : "#047857" }}>
+          {vizShortDate(ago.日付)}より {d > 0 ? "+" : ""}{vizComma(d)}本</div>}
+      </div>
+    );
+  };
+  return (
+    <div data-order-backlog="1"><Card className="p-3">
+      <div className="flex items-baseline gap-2">
+        <span className="text-sm font-bold shrink-0 tracking-wide" style={{ color: "#1e293b" }}>受注残の推移</span>
+        <span className="text-xs text-slate-400 truncate">受注出荷計画表のLP容器・まだ出していない本数</span>
+        <button type="button" onClick={() => load(true)} disabled={busy}
+          className="ml-auto shrink-0 text-[11px] px-2 py-1 rounded-md border border-slate-300 bg-white" style={{ color: NAVY }}>
+          {busy ? "読み込み中…" : "読み直す"}</button>
+      </div>
+      {err && <p className="text-[12px] text-amber-700" style={{ marginTop: 8, overflowWrap: "anywhere" }}>{err}</p>}
+      {data && data.error && <p className="text-[12px] text-amber-700" style={{ marginTop: 8 }}>{errMsg_(data.error)}</p>}
+      {!data && !err && <p className="text-[12px] text-slate-400" style={{ marginTop: 8 }}>読み込み中…</p>}
+      {last && (
+        <div style={{ marginTop: 10 }}>
+          <div style={{ display: "flex", gap: 8 }}>{stat("50kg", VIZ.s1)}{stat("20kg", VIZ.s2)}</div>
+          <div style={{ fontSize: 11, color: VIZ.ink2, margin: "10px 0 2px", textAlign: "right" }} data-backlog-pick="1">
+            {sel ? vizShortDate(sel.日付) + "：50kg " + vizComma(sel["50kg"]) + "本 / 20kg " + vizComma(sel["20kg"]) + "本（全サイズ " + vizComma(sel.合計) + "本・" + sel.件数 + "件）"
+              : vizShortDate(last.日付) + " 時点。グラフを押すとその日の本数"}
+          </div>
+          <InventoryTrendMini label="50kg" color={VIZ.s1} dataKey="50kg" days={days} bounds={bounds} pick={pick} setPick={setPick} showX={false} fromZero />
+          <InventoryTrendMini label="20kg" color={VIZ.s2} dataKey="20kg" days={days} bounds={bounds} pick={pick} setPick={setPick} showX={true} fromZero />
+          <div style={{ fontSize: 10, color: VIZ.muted, marginTop: 2 }}>※ 縦の線は月の区切り。注文は出荷希望日のおよそ1週間前に計画表から消えます</div>
+        </div>
+      )}
+      {data && !data.error && !last && all.length > 0 && (
+        <p className="text-[12px] text-slate-500" style={{ marginTop: 8 }}>サイズ別の本数を7月までさかのぼって読んでいる途中です。1時間ごとに進みます。</p>
+      )}
+      {data && data.missing > 0 && last && (
+        <p className="text-[11px] text-slate-400" style={{ marginTop: 6 }} data-backlog-missing="1">古い日のサイズ別をさかのぼって読んでいる途中です（あと {data.missing} 日分。1時間ごとに進みます）</p>
+      )}
+    </Card></div>
+  );
+}
+
 function OrdersTab({ orders, total, today, planBySize, planRecent, planOrders, monthLabel }) {
   // サイズ別が読めていなければ「—」（0本と見分ける）
   const planLpTotal = planBySize.length ? planBySize.reduce((sum, s) => sum + s.count, 0) : null;
@@ -2230,6 +2305,9 @@ function OrdersTab({ orders, total, today, planBySize, planRecent, planOrders, m
       {/* パソコンでは横いっぱい（下の「受注出荷計画表 概要」と「出荷作業指図書 最新」は今までどおり横に並べる） */}
       <div className="nd-full" style={{ marginBottom: 12 }}>
         <OrderWatch />
+      </div>
+      <div className="nd-full" style={{ marginBottom: 12 }}>
+        <OrderBacklogCard />
       </div>
       <div className="nd-full">
         <Collapsible title="大口の注文" note="受注出荷計画表のLP容器・出荷希望日の順">
@@ -3577,7 +3655,7 @@ function vizTopRoundedPath(x, y, w, h, r) {
      （第2軸を足すのは禁じ手。読み手が誤解する）
      → サイズごとに小さなグラフを分け、それぞれの値の範囲に合わせて縦軸を取る。
        縦軸が0から始まらないので、その旨を明記する。 */
-function InventoryTrendMini({ label, color, dataKey, days, bounds, pick, setPick, showX }) {
+function InventoryTrendMini({ label, color, dataKey, days, bounds, pick, setPick, showX, fromZero }) {
   const W = 340, H = 96;
   const padL = 40, padR = 48, padT = 8, padB = showX ? 18 : 6;
   const plotW = W - padL - padR, plotH = H - padT - padB;
@@ -3587,7 +3665,8 @@ function InventoryTrendMini({ label, color, dataKey, days, bounds, pick, setPick
   // 変動が読めるように、データの範囲に少し余白を足した範囲を使う
   const span = Math.max(hi - lo, 1);
   const pad = span * 0.35;
-  const yMin = Math.max(0, lo - pad), yMax = hi + pad;
+  // fromZero：0から（受注残のように「どれだけ積み上がったか」を見せたいとき）
+  const yMin = fromZero ? 0 : Math.max(0, lo - pad), yMax = fromZero ? vizNiceTicks(Math.max(hi, 1), 3).max : hi + pad;
   const mid = Math.round((yMin + yMax) / 2);
   const axisVals = [yMax, mid, yMin];
 

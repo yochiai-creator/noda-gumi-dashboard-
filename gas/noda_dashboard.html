@@ -4589,6 +4589,186 @@ function OrderWatch() {
     className: "text-[10px] text-amber-700"
   }, n)))));
 }
+
+/* ---------- 受注残の推移（12/9 落合さん「受注残の推移入れて」） ----------
+   受注出荷計画表（毎日）のLP容器の残り本数を、サーバの「受注推移」シートに1日1行貯めたもの。
+   50kg・20kg を上下2段の線で。縦軸は0から（どれだけ積み上がったかを見るため） */
+function OrderBacklogCard() {
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [pick, setPick] = useState(null);
+  const load = force => {
+    if (typeof google === "undefined" || !google.script || !google.script.run) {
+      setErr("サーバにつながっていません");
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    try {
+      google.script.run.withSuccessHandler(r => {
+        setBusy(false);
+        setData(r);
+        setPick(null);
+      }).withFailureHandler(e => {
+        setBusy(false);
+        setErr(errMsg_(e));
+      }).getOrderBacklogTrend(!!force);
+    } catch (e) {
+      setBusy(false);
+      setErr(errMsg_(e));
+    }
+  };
+  useEffect(() => {
+    load(false);
+  }, []);
+  const all = data && data.days || [];
+  const days = all.filter(r => r["50kg"] != null);
+  const last = days.length ? days[days.length - 1] : null;
+  // 30日前（無ければいちばん古い日）と比べる
+  const ago = (() => {
+    if (!last) return null;
+    const t = new Date(last.日付 + "T00:00:00").getTime() - 30 * 86400000;
+    let best = days[0];
+    days.forEach(r => {
+      if (new Date(r.日付 + "T00:00:00").getTime() <= t) best = r;
+    });
+    return best === last ? null : best;
+  })();
+  const sel = pick != null && days[pick] ? days[pick] : null;
+  const bounds = vizMonthBounds(days, "日付");
+  const stat = (z, color) => {
+    const v = last ? last[z] : null,
+      d = ago && v != null ? v - ago[z] : null;
+    return /*#__PURE__*/React.createElement("div", {
+      className: "rounded-md border border-slate-200 p-2",
+      style: {
+        flex: 1,
+        minWidth: 0
+      },
+      "data-backlog-stat": z
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "text-[11px] text-slate-500"
+    }, /*#__PURE__*/React.createElement("span", {
+      style: {
+        display: "inline-block",
+        width: 8,
+        height: 8,
+        borderRadius: 2,
+        background: color,
+        marginRight: 4
+      }
+    }), z, " \u306E\u53D7\u6CE8\u6B8B"), /*#__PURE__*/React.createElement("div", {
+      className: "font-bold tabular-nums",
+      style: {
+        color: VIZ.ink,
+        fontSize: 18
+      }
+    }, vizComma(v), /*#__PURE__*/React.createElement("span", {
+      className: "text-[11px] text-slate-400",
+      style: {
+        marginLeft: 2
+      }
+    }, "\u672C")), d != null && /*#__PURE__*/React.createElement("div", {
+      className: "text-[11px] tabular-nums",
+      style: {
+        color: d > 0 ? "#b45309" : "#047857"
+      }
+    }, vizShortDate(ago.日付), "\u3088\u308A ", d > 0 ? "+" : "", vizComma(d), "\u672C"));
+  };
+  return /*#__PURE__*/React.createElement("div", {
+    "data-order-backlog": "1"
+  }, /*#__PURE__*/React.createElement(Card, {
+    className: "p-3"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex items-baseline gap-2"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-sm font-bold shrink-0 tracking-wide",
+    style: {
+      color: "#1e293b"
+    }
+  }, "\u53D7\u6CE8\u6B8B\u306E\u63A8\u79FB"), /*#__PURE__*/React.createElement("span", {
+    className: "text-xs text-slate-400 truncate"
+  }, "\u53D7\u6CE8\u51FA\u8377\u8A08\u753B\u8868\u306ELP\u5BB9\u5668\u30FB\u307E\u3060\u51FA\u3057\u3066\u3044\u306A\u3044\u672C\u6570"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => load(true),
+    disabled: busy,
+    className: "ml-auto shrink-0 text-[11px] px-2 py-1 rounded-md border border-slate-300 bg-white",
+    style: {
+      color: NAVY
+    }
+  }, busy ? "読み込み中…" : "読み直す")), err && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] text-amber-700",
+    style: {
+      marginTop: 8,
+      overflowWrap: "anywhere"
+    }
+  }, err), data && data.error && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] text-amber-700",
+    style: {
+      marginTop: 8
+    }
+  }, errMsg_(data.error)), !data && !err && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] text-slate-400",
+    style: {
+      marginTop: 8
+    }
+  }, "\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026"), last && /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 10
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 8
+    }
+  }, stat("50kg", VIZ.s1), stat("20kg", VIZ.s2)), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 11,
+      color: VIZ.ink2,
+      margin: "10px 0 2px",
+      textAlign: "right"
+    },
+    "data-backlog-pick": "1"
+  }, sel ? vizShortDate(sel.日付) + "：50kg " + vizComma(sel["50kg"]) + "本 / 20kg " + vizComma(sel["20kg"]) + "本（全サイズ " + vizComma(sel.合計) + "本・" + sel.件数 + "件）" : vizShortDate(last.日付) + " 時点。グラフを押すとその日の本数"), /*#__PURE__*/React.createElement(InventoryTrendMini, {
+    label: "50kg",
+    color: VIZ.s1,
+    dataKey: "50kg",
+    days: days,
+    bounds: bounds,
+    pick: pick,
+    setPick: setPick,
+    showX: false,
+    fromZero: true
+  }), /*#__PURE__*/React.createElement(InventoryTrendMini, {
+    label: "20kg",
+    color: VIZ.s2,
+    dataKey: "20kg",
+    days: days,
+    bounds: bounds,
+    pick: pick,
+    setPick: setPick,
+    showX: true,
+    fromZero: true
+  }), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 10,
+      color: VIZ.muted,
+      marginTop: 2
+    }
+  }, "\u203B \u7E26\u306E\u7DDA\u306F\u6708\u306E\u533A\u5207\u308A\u3002\u6CE8\u6587\u306F\u51FA\u8377\u5E0C\u671B\u65E5\u306E\u304A\u3088\u305D1\u9031\u9593\u524D\u306B\u8A08\u753B\u8868\u304B\u3089\u6D88\u3048\u307E\u3059")), data && !data.error && !last && all.length > 0 && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] text-slate-500",
+    style: {
+      marginTop: 8
+    }
+  }, "\u30B5\u30A4\u30BA\u5225\u306E\u672C\u6570\u30927\u6708\u307E\u3067\u3055\u304B\u306E\u307C\u3063\u3066\u8AAD\u3093\u3067\u3044\u308B\u9014\u4E2D\u3067\u3059\u30021\u6642\u9593\u3054\u3068\u306B\u9032\u307F\u307E\u3059\u3002"), data && data.missing > 0 && last && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-slate-400",
+    style: {
+      marginTop: 6
+    },
+    "data-backlog-missing": "1"
+  }, "\u53E4\u3044\u65E5\u306E\u30B5\u30A4\u30BA\u5225\u3092\u3055\u304B\u306E\u307C\u3063\u3066\u8AAD\u3093\u3067\u3044\u308B\u9014\u4E2D\u3067\u3059\uFF08\u3042\u3068 ", data.missing, " \u65E5\u5206\u30021\u6642\u9593\u3054\u3068\u306B\u9032\u307F\u307E\u3059\uFF09")));
+}
 function OrdersTab({
   orders,
   total,
@@ -4609,6 +4789,11 @@ function OrdersTab({
       marginBottom: 12
     }
   }, /*#__PURE__*/React.createElement(OrderWatch, null)), /*#__PURE__*/React.createElement("div", {
+    className: "nd-full",
+    style: {
+      marginBottom: 12
+    }
+  }, /*#__PURE__*/React.createElement(OrderBacklogCard, null)), /*#__PURE__*/React.createElement("div", {
     className: "nd-full"
   }, /*#__PURE__*/React.createElement(Collapsible, {
     title: "\u5927\u53E3\u306E\u6CE8\u6587",
@@ -7843,7 +8028,8 @@ function InventoryTrendMini({
   bounds,
   pick,
   setPick,
-  showX
+  showX,
+  fromZero
 }) {
   const W = 340,
     H = 96;
@@ -7859,8 +8045,9 @@ function InventoryTrendMini({
   // 変動が読めるように、データの範囲に少し余白を足した範囲を使う
   const span = Math.max(hi - lo, 1);
   const pad = span * 0.35;
-  const yMin = Math.max(0, lo - pad),
-    yMax = hi + pad;
+  // fromZero：0から（受注残のように「どれだけ積み上がったか」を見せたいとき）
+  const yMin = fromZero ? 0 : Math.max(0, lo - pad),
+    yMax = fromZero ? vizNiceTicks(Math.max(hi, 1), 3).max : hi + pad;
   const mid = Math.round((yMin + yMax) / 2);
   const axisVals = [yMax, mid, yMin];
 

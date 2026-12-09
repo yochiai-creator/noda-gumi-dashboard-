@@ -84,6 +84,9 @@
     - エラーは `errMsg_(e)` で利用者の言葉に（TypeError などは出さない。日本語のメッセージはそのまま。元は console.warn）。`ErrorBoundary` も「もう一度試す／読み込み直す／くわしく」。
     - 野外置場はスマホ（1024px 未満）で 地図・動かす・ロット登録・本数を直す を1つずつ（`data-jump` が切り替え、`aria-pressed`、localStorage `nodaYardView`）。広い画面は今までどおり全部並べる。
     - 上の KPI はスマホで低く（`.nd-kpi*`）、タブの並びは `position: sticky`（`.nd-tabbar` `data-tabbar`）。CSS は gas/noda_dashboard.html の style 末尾。
+  - **12/9 受注残の推移**（落合さん「受注残の推移入れて」）：受注タブの `OrderBacklogCard`（`data-order-backlog`）。`getOrderBacklogTrend(force)`（30分キャッシュ `orderBacklog1`）が
+    「受注推移」シートを読むだけ。シートに 受注残50kg〜5kg の列を足し（`ORD_HIST_CONFIG.SIZES`）、前からある行は `ordhist_fillSizes_` が1時間ごとの取込の残り時間で
+    その日の計画表を読み直して埋める（新しい日から。100日分で2時間ほど）。テストの `tools/fixtures_order_backlog.json` は7/1〜12/8の実データから数えたサイズ別の受注残。
   - 以下の表と説明は整理の前のタブ名のまま（中身の部品は同じ）。
 
 - **今日**（12/5 落合さん「もっと分かりやすく簡単で完成度の高いアプリにして」。開いたら最初に出る）：`noda_home.js`
