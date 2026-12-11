@@ -2250,6 +2250,28 @@ function OrderWatch() {
   );
 }
 
+/* ---------- 受注出荷計画表が届いているか（12/11 落合さん「受注前日比が変わってない」） ----------
+   計画表は毎日（平日）翌朝9時ごろにフォルダへ入る。12/9・12/10分が入らず、12/8分の前日比がそのまま出ていた。
+   ファイル名の日付と、今日から見た「前の平日」を比べて、届いていない平日を数える（朝10時までは前の前の平日まで） */
+function planFileDate_(name) {
+  const m = /受注出荷計画表\((\d+)\.(\d+)\.(\d+)受注終了分\)/.exec(String(name || ""));
+  if (!m) return null;
+  const p2 = (n) => (n < 10 ? "0" : "") + n;
+  return (2000 + Number(m[1])) + "-" + p2(Number(m[2])) + "-" + p2(Number(m[3]));
+}
+function planStale_(name, now) {
+  const d = planFileDate_(name);
+  if (!d) return null;
+  const t = new Date(now || Date.now());
+  const ymd = (x) => x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0");
+  const prevWeekday = (x) => { const y = new Date(x.getFullYear(), x.getMonth(), x.getDate() - 1); while (y.getDay() === 0 || y.getDay() === 6) y.setDate(y.getDate() - 1); return y; };
+  let expect = prevWeekday(t);
+  if (t.getHours() < 10) expect = prevWeekday(expect);
+  const missing = [];
+  for (let x = expect; ymd(x) > d; x = prevWeekday(x)) missing.unshift(ymd(x));
+  return { date: d, missing };
+}
+
 /* ---------- 受注残の推移（12/9 落合さん「受注残の推移入れて」） ----------
    受注出荷計画表（毎日）のLP容器の残り本数を、サーバの「受注推移」シートに1日1行貯めたもの。
    50kg・20kg を上下2段の線で。縦軸は0から（どれだけ積み上がったかを見るため） */
@@ -2325,13 +2347,21 @@ function OrderBacklogCard() {
   );
 }
 
-function OrdersTab({ orders, total, today, planBySize, planRecent, planOrders, monthLabel }) {
+function OrdersTab({ orders, total, today, planBySize, planRecent, planOrders, monthLabel, planStale }) {
   // サイズ別が読めていなければ「—」（0本と見分ける）
   const planLpTotal = planBySize.length ? planBySize.reduce((sum, s) => sum + s.count, 0) : null;
   const fmt = (n) => (n == null ? "—" : n.toLocaleString());
   return (
     <div className="nd-tab">
       {/* パソコンでは横いっぱい（下の「受注出荷計画表 概要」と「出荷作業指図書 最新」は今までどおり横に並べる） */}
+      {planStale && planStale.missing.length > 0 && (
+        <div className="nd-full" style={{ marginBottom: 12 }} data-plan-stale="1">
+          <p className="text-[12px] rounded-md" style={{ background: "#fef3c7", color: "#92400e", padding: "8px 10px", margin: 0 }}>
+            受注出荷計画表が {vizShortDate(planStale.date)} 分から届いていません（{planStale.missing.map(vizShortDate).join("・")} 分なし）。
+            前日比・注文の動き・受注残は {vizShortDate(planStale.date)} 分のままです。
+          </p>
+        </div>
+      )}
       <div className="nd-full" style={{ marginBottom: 12 }}>
         <OrderWatch />
       </div>
@@ -7057,6 +7087,7 @@ export default function App() {
   }
   // サイズ別が1つも無い（読めていない）なら合計は出さない（0本と見分けるため）
   const planLpTotalForKpi = planBySize.length ? planBySize.reduce((sum, s) => sum + s.count, 0) : null;
+  const planStale = live.orderPlan && !live.orderPlan.error ? planStale_(live.orderPlan.file, now) : null;
 
   const dispatchDateLabel = live.dispatch && live.dispatch.dateLabel ? live.dispatch.dateLabel : (useDummy ? DISPATCH_DATE_FALLBACK : "—");
   const dispatchShipments = live.dispatch && live.dispatch.shipments ? live.dispatch.shipments : (useDummy ? DISPATCH_SHIPMENTS_FALLBACK : []);
@@ -7215,13 +7246,14 @@ export default function App() {
     orders: [
       { label: `指図書 保存済(${shippingMonthLabel})`, value: shippingTotal == null ? "—" : String(shippingTotal), unit: "件", icon: FileText, tone: "ok" },
       {
-        label: "受注計画 前日比",
+        // ★ 12/11 どの日の表の前日比かを書く。新しい表が届いていなければ「新しい表なし」と黄色に
+        label: "受注計画 前日比" + (planStale && planStale.date ? "（" + vizShortDate(planStale.date) + (planStale.missing.length ? "・新しい表なし" : "") + "）" : ""),
         value: (() => {
           const d = live.orderPlan && live.orderPlan.yesterdayDiff != null ? live.orderPlan.yesterdayDiff : null;
           if (d == null) return "—";
           return (d > 0 ? "+" : "") + d.toLocaleString();
         })(),
-        unit: "本", icon: Package, tone: "ok"
+        unit: "本", icon: Package, tone: planStale && planStale.missing.length ? "warn" : "ok"
       },
       // ★ 受注出荷計画表のサイズ別受注本数の合計。「LP容器 合計本数」だと在庫と見分けが付かなかった
       { label: "受注 合計本数（LP容器）", value: fmtN(planLpTotalForKpi), unit: "本", icon: Boxes, tone: "neutral" },
@@ -7463,7 +7495,7 @@ export default function App() {
               <YardTab inventory={inventory} invTotal={invTotal} byYear={invByYear} oldest={invOldest} yardLive={yardLive} onRefresh={() => fetchLiveData(true)} bySize={invBySize} /></div>}
             </div>
           )}
-          {tab === "orders" && <OrdersTab orders={shippingOrders} total={shippingTotal} today={shippingToday} planBySize={planBySize} planRecent={planRecent} planOrders={live.orderPlan ? (live.orderPlan.orders || null) : null} monthLabel={shippingMonthLabel} />}
+          {tab === "orders" && <OrdersTab orders={shippingOrders} total={shippingTotal} today={shippingToday} planBySize={planBySize} planRecent={planRecent} planOrders={live.orderPlan ? (live.orderPlan.orders || null) : null} monthLabel={shippingMonthLabel}  planStale={planStale} />}
           {/* ★ 生産・実績：生産計画 → 生産の推移・月別 → 在庫の推移（置場・日ごと） */}
           {tab === "prod" && (
             <div data-tab-prod="1">

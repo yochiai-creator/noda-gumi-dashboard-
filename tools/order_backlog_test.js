@@ -81,6 +81,38 @@ chk('★12/8：50kg 11,431・20kg 5,104・311件', tr[99]['50kg'] === 11431 && t
   await page.locator('[data-order-backlog]').scrollIntoViewIfNeeded();
   await page.locator('[data-order-backlog]').screenshot({ path: SP + '/order_backlog.png' });
   chk('画面のエラーなし', errs.length === 0, errs);
+
+  // ★ 12/11 落合さん「受注前日比が変わってない」：計画表が届いていない平日があれば、どの日の表かと「新しい表なし」を出す
+  console.log('■ 計画表が届いていない');
+  const planAt = async (iso, file) => {
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Tokyo' });
+    const pg = await ctx.newPage();
+    await pg.clock.setFixedTime(new Date(iso));
+    const d2 = JSON.parse(JSON.stringify(data)); d2.getOrderPlanDashboardData = { ...d2.getOrderPlanDashboardData, file, yesterdayDiff: 1164 };
+    await pg.addInitScript(({ d, reply }) => {
+      const H = { getOrderBacklogTrend: () => reply };
+      function mk() { let ok = null; const px = new Proxy({}, { get(t, fn) {
+        if (fn === 'withSuccessHandler') return (f) => { ok = f; return px; }; if (fn === 'withFailureHandler') return () => px;
+        if (H[fn]) return () => { setTimeout(() => { if (ok) ok(JSON.parse(JSON.stringify(H[fn]()))); }, 20); return px; };
+        if (!(fn in d)) return undefined; return () => { setTimeout(() => { if (ok) ok(d[fn]); }, 0); return px; }; } }); return px; }
+      window.google = { script: { get run() { return mk(); }, host: {} } };
+    }, { d: d2, reply });
+    await pg.goto('file://' + SP + '/ob_page.html');
+    await pg.waitForTimeout(1500);
+    await pg.click('[data-tab="orders"]');
+    await pg.waitForTimeout(500);
+    const t = await pg.evaluate(() => document.body.innerText);
+    const banner = await pg.evaluate(() => (document.querySelector('[data-plan-stale]') || {}).innerText || '');
+    await ctx.close();
+    return { t, banner };
+  };
+  let r = await planAt('2026-12-11T11:50:00+09:00', '受注出荷計画表(26.12.8受注終了分).PDF');
+  chk('★前日比にどの日の表かと「新しい表なし」（12/11 に 12/8 の表）', /受注計画 前日比（12\/8・新しい表なし）\s*\+1,164/.test(r.t), r.t.slice(0, 300));
+  chk('★受注タブに「12/9・12/10 分なし」', /12\/8 分から届いていません（12\/9・12\/10 分なし）/.test(r.banner), r.banner);
+  r = await planAt('2026-12-14T08:30:00+09:00', '受注出荷計画表(26.12.10受注終了分).PDF');
+  chk('★月曜の朝（10時まで）は金曜分がまだでも出さない', /受注計画 前日比（12\/10）/.test(r.t) && r.banner === '', r.banner || r.t.slice(0, 200));
+  r = await planAt('2026-12-09T11:00:00+09:00', '受注出荷計画表(26.12.8受注終了分).PDF');
+  chk('届いていれば帯は出さない', r.banner === '' && /受注計画 前日比（12\/8）/.test(r.t), r.banner);
   await b.close();
   console.log('\n===== ' + pass + ' PASS / ' + fail + ' FAIL =====');
   process.exit(fail ? 1 : 0);
