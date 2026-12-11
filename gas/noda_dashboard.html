@@ -4428,7 +4428,7 @@ function HomeTab({
   }, "\u751F\u7523"), "未受検 " + fmt(data.lots.未受検本数) + "本・受検済 " + fmt(data.lots.受検済本数) + "本", "まだ入庫していない生産ロット", "yardcap")), /*#__PURE__*/React.createElement(TraceBox, null));
 }
 
-/* ---------- 受注：注文の変化・希望日を過ぎた注文（12/5 落合さん） ----------
+/* ---------- 受注：注文の動き（12/5 落合さん。12/11 新しい注文・引当済みの注文・希望日を過ぎた の3つに） ----------
    受注出荷計画表のいちばん新しいものと1つ前を比べる。タブを開いたら読む（変化は知らせたいので開いた状態で出す）。 */
 const OVERDUE_TONE = {
   引当が足りない: ["#fee2e2", "#b91c1c"],
@@ -4440,8 +4440,7 @@ function OrderWatch() {
   const [data, setData] = useState(() => memoData_("orderWatch"));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [tab, setTab] = useState("変化");
-  const [show, setShow] = useState({});
+  const [tab, setTab] = useState("新しい");
   const load = force => {
     if (typeof google === "undefined" || !google.script || !google.script.run) {
       setErr("サーバにつながっていません");
@@ -4461,8 +4460,9 @@ function OrderWatch() {
     setErr("");
     run.getOrderWatch(!!force);
   };
+  // ★ 12/11 引当済みを足した。前の形（assigned が無い）を覚えていたら読み直す
   useEffect(() => {
-    if (memoStale_("orderWatch", data)) load(false);
+    if (memoStale_("orderWatch", data) || data && !data.error && !data.assigned) load(false);
   }, []);
   const fmt = n => Number(n || 0).toLocaleString();
   const md = d => {
@@ -4472,6 +4472,7 @@ function OrderWatch() {
   const no = o => o.依頼No + (o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : "");
   const c = data && data.counts || {};
   const ch = data && data.changes;
+  const asg = data && data.assigned;
   const line = (o, right, color, key) => /*#__PURE__*/React.createElement("div", {
     key: key,
     className: "text-[11px] tabular-nums flex gap-2 items-baseline",
@@ -4509,37 +4510,6 @@ function OrderWatch() {
       textAlign: "right"
     }
   }, right));
-  const group = (key, title, list, render, color) => {
-    if (!list || !list.length) return null;
-    const on = show[key] !== false;
-    return /*#__PURE__*/React.createElement("div", {
-      "data-ow-group": key,
-      style: {
-        marginTop: 6
-      }
-    }, /*#__PURE__*/React.createElement("button", {
-      type: "button",
-      onClick: () => setShow(Object.assign({}, show, {
-        [key]: !on
-      })),
-      className: "w-full text-left flex items-baseline gap-2",
-      style: {
-        background: "none",
-        border: "none",
-        padding: 0
-      }
-    }, /*#__PURE__*/React.createElement("span", {
-      className: "text-[12px] font-bold",
-      style: {
-        color: color || NAVY
-      }
-    }, title), /*#__PURE__*/React.createElement("span", {
-      className: "text-[11px] ml-auto",
-      style: {
-        color: NAVY
-      }
-    }, on ? "▲" : "▼")), on && /*#__PURE__*/React.createElement("div", null, list.map(render)));
-  };
   return /*#__PURE__*/React.createElement(Card, {
     className: "p-3",
     "data-card": "order-watch"
@@ -4573,7 +4543,7 @@ function OrderWatch() {
     style: {
       marginTop: 6
     }
-  }, [["変化", "前の日からの変化" + (ch ? "（" + ((c.新しい || 0) + (c.変わった || 0) + (c.消えた || 0)) + "）" : "")], ["過ぎた", "希望日を過ぎた（" + (c.過ぎた || 0) + "）"]].map(([k, lab]) => /*#__PURE__*/React.createElement("button", {
+  }, [["新しい", "新しい注文" + (ch ? "（" + (c.新しい || 0) + "）" : "")], ["引当", "引当済みの注文（" + (c.引当済 || 0) + "）"], ["過ぎた", "希望日を過ぎた（" + (c.過ぎた || 0) + "）"]].map(([k, lab]) => /*#__PURE__*/React.createElement("button", {
     key: k,
     type: "button",
     onClick: () => setTab(k),
@@ -4584,19 +4554,58 @@ function OrderWatch() {
       background: tab === k ? NAVY : "#fff",
       color: tab === k ? "#fff" : "#475569"
     }
-  }, lab))), tab === "変化" && /*#__PURE__*/React.createElement("div", {
-    "data-ow-changes": "1"
+  }, lab))), tab === "新しい" && /*#__PURE__*/React.createElement("div", {
+    "data-ow-new": "1"
   }, data.prevFile && /*#__PURE__*/React.createElement("p", {
     className: "text-[10px] text-slate-400",
     style: {
       marginTop: 4
     }
-  }, "\u524D\uFF1A", data.prevFile), ch && !c.新しい && !c.変わった && !c.消えた && /*#__PURE__*/React.createElement("p", {
+  }, "\u524D\u306E\u65E5\u306E\u8A08\u753B\u8868\uFF08", data.prevFile.replace(/^受注出荷計画表/, "").replace(/\.pdf$/i, ""), "\uFF09\u306B\u7121\u304B\u3063\u305F\u6CE8\u6587"), ch && !c.新しい && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-slate-500",
     style: {
       marginTop: 6
     }
-  }, "\u524D\u306E\u65E5\u304B\u3089\u5909\u308F\u3063\u305F\u6CE8\u6587\u306F\u3042\u308A\u307E\u305B\u3093"), ch && group("新しい", "新しい注文 " + c.新しい + "件・" + fmt(c.新しい本数) + "本", ch.新しい, (o, i) => line(o, o.引当数 ? "引当 " + o.引当数 : "", null, i), "#15803d"), ch && group("変わった", "変わった注文 " + c.変わった + "件", ch.変わった, (o, i) => line(o, o.変わった, "#b45309", i), "#b45309"), ch && group("消えた", "計画表から消えた注文 " + c.消えた + "件", ch.消えた, (o, i) => line(o, o.なぜ, o.出荷 ? "#475569" : "#b91c1c", i), "#475569")), tab === "過ぎた" && /*#__PURE__*/React.createElement("div", {
+  }, "\u524D\u306E\u65E5\u304B\u3089\u5897\u3048\u305F\u6CE8\u6587\u306F\u3042\u308A\u307E\u305B\u3093"), ch && c.新しい > 0 && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] font-bold",
+    style: {
+      color: "#15803d",
+      marginTop: 6
+    }
+  }, c.新しい, "\u4EF6\u30FB", fmt(c.新しい本数), "\u672C"), ch && (ch.新しい || []).map((o, i) => line(o, o.引当数 ? "引当 " + fmt(o.引当数) : "", null, i)), ch && c.新しい > (ch.新しい || []).length && /*#__PURE__*/React.createElement("p", {
+    className: "text-[10px] text-slate-400",
+    style: {
+      marginTop: 4
+    }
+  }, "\u307B\u304B ", c.新しい - ch.新しい.length, "\u4EF6")), tab === "引当" && /*#__PURE__*/React.createElement("div", {
+    "data-ow-assigned": "1"
+  }, !asg && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-slate-500",
+    style: {
+      marginTop: 6
+    }
+  }, "\u8AAD\u307F\u76F4\u3059\u3068\u51FA\u307E\u3059"), asg && !asg.length && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] text-slate-500",
+    style: {
+      marginTop: 6
+    }
+  }, "\u5F15\u5F53\u6E08\u307F\u306E\u6CE8\u6587\u306F\u3042\u308A\u307E\u305B\u3093"), asg && asg.length > 0 && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] font-bold tabular-nums",
+    style: {
+      color: NAVY,
+      marginTop: 6
+    }
+  }, c.引当済, "\u4EF6\u30FB\u5F15\u5F53 ", fmt(c.引当済本数), "\u672C", /*#__PURE__*/React.createElement("span", {
+    className: "text-[11px] font-normal text-slate-500",
+    style: {
+      marginLeft: 6
+    }
+  }, Object.keys(c.引当済サイズ || {}).map(z => z + " " + fmt(c.引当済サイズ[z]) + "本").join("・"))), asg && asg.map((o, i) => line(o, o.引当数 >= o.本数 ? "引当済" : "引当 " + fmt(o.引当数) + "/" + fmt(o.本数), o.引当数 >= o.本数 ? "#15803d" : "#b45309", i)), asg && c.引当済 > asg.length && /*#__PURE__*/React.createElement("p", {
+    className: "text-[10px] text-slate-400",
+    style: {
+      marginTop: 4
+    }
+  }, "\u307B\u304B ", c.引当済 - asg.length, "\u4EF6")), tab === "過ぎた" && /*#__PURE__*/React.createElement("div", {
     "data-ow-overdue": "1"
   }, !data.overdue.length && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-slate-500",

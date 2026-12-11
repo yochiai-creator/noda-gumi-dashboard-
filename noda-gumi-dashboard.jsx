@@ -2148,15 +2148,14 @@ function HomeTab({ data, onGo, onRefresh }) {
   );
 }
 
-/* ---------- 受注：注文の変化・希望日を過ぎた注文（12/5 落合さん） ----------
+/* ---------- 受注：注文の動き（12/5 落合さん。12/11 新しい注文・引当済みの注文・希望日を過ぎた の3つに） ----------
    受注出荷計画表のいちばん新しいものと1つ前を比べる。タブを開いたら読む（変化は知らせたいので開いた状態で出す）。 */
 const OVERDUE_TONE = { 引当が足りない: ["#fee2e2", "#b91c1c"], 指図書待ち: ["#fef3c7", "#b45309"], 指図書で日がずれた: ["#ede9fe", "#6d28d9"], 出荷済のはず: ["#f1f5f9", "#475569"] };
 function OrderWatch() {
   const [data, setData] = useState(() => memoData_("orderWatch"));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [tab, setTab] = useState("変化");
-  const [show, setShow] = useState({});
+  const [tab, setTab] = useState("新しい");
   const load = (force) => {
     if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
     /* ★ 受注タブは最初に開くタブ。サーバに関数が無い（古い版・テストの見本）ときに落ちると画面ぜんぶが出なくなるので確かめてから呼ぶ */
@@ -2166,12 +2165,14 @@ function OrderWatch() {
     setBusy(true); setErr("");
     run.getOrderWatch(!!force);
   };
-  useEffect(() => { if (memoStale_("orderWatch", data)) load(false); }, []);
+  // ★ 12/11 引当済みを足した。前の形（assigned が無い）を覚えていたら読み直す
+  useEffect(() => { if (memoStale_("orderWatch", data) || (data && !data.error && !data.assigned)) load(false); }, []);
   const fmt = (n) => Number(n || 0).toLocaleString();
   const md = (d) => { const x = String(d || ""); return x ? Number(x.slice(5, 7)) + "/" + Number(x.slice(8, 10)) : "—"; };
   const no = (o) => o.依頼No + (o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : "");
   const c = (data && data.counts) || {};
   const ch = data && data.changes;
+  const asg = data && data.assigned;
   const line = (o, right, color, key) => (
     <div key={key} className="text-[11px] tabular-nums flex gap-2 items-baseline" style={{ color: VIZ.ink, paddingTop: 3 }}>
       <span className="shrink-0" style={{ minWidth: 34 }}>{md(o.希望日)}</span>
@@ -2181,19 +2182,6 @@ function OrderWatch() {
       {right && <span className="shrink-0 text-[10px]" style={{ color: color || "#475569", maxWidth: 150, textAlign: "right" }}>{right}</span>}
     </div>
   );
-  const group = (key, title, list, render, color) => {
-    if (!list || !list.length) return null;
-    const on = show[key] !== false;
-    return (
-      <div data-ow-group={key} style={{ marginTop: 6 }}>
-        <button type="button" onClick={() => setShow(Object.assign({}, show, { [key]: !on }))} className="w-full text-left flex items-baseline gap-2" style={{ background: "none", border: "none", padding: 0 }}>
-          <span className="text-[12px] font-bold" style={{ color: color || NAVY }}>{title}</span>
-          <span className="text-[11px] ml-auto" style={{ color: NAVY }}>{on ? "▲" : "▼"}</span>
-        </button>
-        {on && <div>{list.map(render)}</div>}
-      </div>
-    );
-  };
   return (
     <Card className="p-3" data-card="order-watch">
       <div data-order-watch="1">
@@ -2208,19 +2196,34 @@ function OrderWatch() {
         {data && !data.error && (
           <div>
             <div className="flex gap-1 flex-wrap" style={{ marginTop: 6 }}>
-              {[["変化", "前の日からの変化" + (ch ? "（" + ((c.新しい || 0) + (c.変わった || 0) + (c.消えた || 0)) + "）" : "")], ["過ぎた", "希望日を過ぎた（" + (c.過ぎた || 0) + "）"]].map(([k, lab]) => (
+              {[["新しい", "新しい注文" + (ch ? "（" + (c.新しい || 0) + "）" : "")], ["引当", "引当済みの注文（" + (c.引当済 || 0) + "）"], ["過ぎた", "希望日を過ぎた（" + (c.過ぎた || 0) + "）"]].map(([k, lab]) => (
                 <button key={k} type="button" onClick={() => setTab(k)} data-ow-tab={k}
                   className="text-[11px] px-2 py-1 rounded-md border"
                   style={{ borderColor: tab === k ? NAVY : "#cbd5e1", background: tab === k ? NAVY : "#fff", color: tab === k ? "#fff" : "#475569" }}>{lab}</button>
               ))}
             </div>
-            {tab === "変化" && (
-              <div data-ow-changes="1">
-                {data.prevFile && <p className="text-[10px] text-slate-400" style={{ marginTop: 4 }}>前：{data.prevFile}</p>}
-                {ch && !c.新しい && !c.変わった && !c.消えた && <p className="text-[11px] text-slate-500" style={{ marginTop: 6 }}>前の日から変わった注文はありません</p>}
-                {ch && group("新しい", "新しい注文 " + c.新しい + "件・" + fmt(c.新しい本数) + "本", ch.新しい, (o, i) => line(o, o.引当数 ? "引当 " + o.引当数 : "", null, i), "#15803d")}
-                {ch && group("変わった", "変わった注文 " + c.変わった + "件", ch.変わった, (o, i) => line(o, o.変わった, "#b45309", i), "#b45309")}
-                {ch && group("消えた", "計画表から消えた注文 " + c.消えた + "件", ch.消えた, (o, i) => line(o, o.なぜ, o.出荷 ? "#475569" : "#b91c1c", i), "#475569")}
+            {tab === "新しい" && (
+              <div data-ow-new="1">
+                {data.prevFile && <p className="text-[10px] text-slate-400" style={{ marginTop: 4 }}>前の日の計画表（{data.prevFile.replace(/^受注出荷計画表/, "").replace(/\.pdf$/i, "")}）に無かった注文</p>}
+                {ch && !c.新しい && <p className="text-[11px] text-slate-500" style={{ marginTop: 6 }}>前の日から増えた注文はありません</p>}
+                {ch && c.新しい > 0 && <p className="text-[12px] font-bold" style={{ color: "#15803d", marginTop: 6 }}>{c.新しい}件・{fmt(c.新しい本数)}本</p>}
+                {ch && (ch.新しい || []).map((o, i) => line(o, o.引当数 ? "引当 " + fmt(o.引当数) : "", null, i))}
+                {ch && c.新しい > (ch.新しい || []).length && <p className="text-[10px] text-slate-400" style={{ marginTop: 4 }}>ほか {c.新しい - ch.新しい.length}件</p>}
+              </div>
+            )}
+            {tab === "引当" && (
+              <div data-ow-assigned="1">
+                {!asg && <p className="text-[11px] text-slate-500" style={{ marginTop: 6 }}>読み直すと出ます</p>}
+                {asg && !asg.length && <p className="text-[11px] text-slate-500" style={{ marginTop: 6 }}>引当済みの注文はありません</p>}
+                {asg && asg.length > 0 && (
+                  <p className="text-[12px] font-bold tabular-nums" style={{ color: NAVY, marginTop: 6 }}>
+                    {c.引当済}件・引当 {fmt(c.引当済本数)}本
+                    <span className="text-[11px] font-normal text-slate-500" style={{ marginLeft: 6 }}>
+                      {Object.keys(c.引当済サイズ || {}).map((z) => z + " " + fmt(c.引当済サイズ[z]) + "本").join("・")}</span>
+                  </p>
+                )}
+                {asg && asg.map((o, i) => line(o, o.引当数 >= o.本数 ? "引当済" : "引当 " + fmt(o.引当数) + "/" + fmt(o.本数), o.引当数 >= o.本数 ? "#15803d" : "#b45309", i))}
+                {asg && c.引当済 > asg.length && <p className="text-[10px] text-slate-400" style={{ marginTop: 4 }}>ほか {c.引当済 - asg.length}件</p>}
               </div>
             )}
             {tab === "過ぎた" && (

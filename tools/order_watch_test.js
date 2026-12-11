@@ -27,6 +27,12 @@ chk('★新しい注文（枝番ちがいも別の注文）', ch.新しい.map((
 chk('★本数・希望日・引当の変更', ch.変わった.length === 2 && ch.変わった[0].変わった === '本数 100→120' && ch.変わった[1].変わった === '希望日 12/12→12/18・引当 0→50', ch.変わった);
 chk('★消えた：指図書があれば出荷、無ければ取消か（取消かを先に）', ch.消えた.map((o) => o.依頼No + ':' + o.なぜ).join() === '26-4:取消か（指図書なし）,26-3:出荷（指図書 12/4）', ch.消えた);
 
+console.log('■ 引当済みの注文');
+const as = sb.ordw_assigned_(cur);
+chk('★引当数が1本以上の注文だけ・希望日の早い順', as.length === 1 && as[0].依頼No === '26-2' && as[0].引当数 === 50 && as[0].本数 === 200 && as[0].希望日 === '2026-12-18', as);
+const as2 = sb.ordw_assigned_([O('26-20', '0', '２０', 30, 30, '26/12/09'), O('26-21', '0', '５０', 100, 40, '26/12/08'), O('26-22', '0', '５０', 10, 0, '26/12/01')]);
+chk('★全部引当・一部引当どちらも入る', as2.map((o) => o.依頼No).join() === '26-21,26-20' && as2[1].サイズ === '20kg', as2);
+
 console.log('■ 希望日を過ぎた注文');
 const late = [O('26-7', '0', '５０', 100, 40, '26/12/01'), O('26-8', '0', '２０', 50, 50, '26/12/02'), O('26-9', '0', '５０', 80, 80, '26/11/28'),
   O('26-10', '0', '５０', 60, 60, '26/12/03'), O('26-11', '0', '５０', 10, 0, '26/12/05'), O('26-12', '0', '５０', 500, 0, '26/12/04')];
@@ -38,7 +44,8 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
 (async () => {
   const data = {}; Object.keys(REPLY).forEach((kk) => { data[kk] = REPLY[kk](); });
   const reply = JSON.parse(JSON.stringify({ error: null, today: '2026-12-05', at: '', file: '受注出荷計画表(26.12.4受注終了分).pdf', prevFile: '受注出荷計画表(26.12.3受注終了分).pdf',
-    changes: ch, overdue: od, notes: [], counts: { 新しい: 2, 新しい本数: 305, 変わった: 2, 消えた: 2, 過ぎた: od.length, 過ぎた本数: 800 } }));
+    changes: { 新しい: ch.新しい }, assigned: as2, overdue: od, notes: [],
+    counts: { 新しい: 2, 新しい本数: 305, 変わった: 2, 消えた: 2, 過ぎた: od.length, 過ぎた本数: 800, 引当済: 2, 引当済本数: 70, 引当済サイズ: { '50kg': 40, '20kg': 30 } } }));
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
@@ -59,7 +66,13 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
   console.log('■ 画面');
   let t = await page.evaluate(() => (document.querySelector('[data-order-watch]') || {}).innerText || '');
   chk('★受注タブの一番上に「注文の動き」（開いたら読む）', /注文の動き/.test(t) && JSON.stringify(await page.evaluate(() => window.__calls)) === '[false]', t.slice(0, 100));
-  chk('★前の日からの変化：新しい・変わった・消えた', /前の日からの変化（6）/.test(t) && /新しい注文 2件・305本/.test(t) && /12\/22\s+26-6\s+50kg 300本\s+商店26-6/.test(t) && /本数 100→120/.test(t) && /希望日 12\/12→12\/18・引当 0→50/.test(t) && /取消か（指図書なし）/.test(t), t);
+  chk('★タブは 新しい注文・引当済みの注文・希望日を過ぎた（変わった・消えたは出さない）', /新しい注文（2）/.test(t) && /引当済みの注文（2）/.test(t) && /希望日を過ぎた（5）/.test(t) && !/変わった|消えた|取消か|前の日からの変化/.test(t), t);
+  chk('★新しい注文：件数・本数と一覧', /2件・305本/.test(t) && /12\/22\s+26-6\s+50kg 300本\s+商店26-6/.test(t) && /\(26\.12\.3受注終了分\)/.test(t), t);
+  await page.click('[data-ow-tab="引当"]'); await page.waitForTimeout(150);
+  t = await page.evaluate(() => document.querySelector('[data-order-watch]').innerText);
+  chk('★引当済みの注文：件数・本数・サイズ別と、全部引当／一部引当', /2件・引当 70本/.test(t) && /50kg 40本・20kg 30本/.test(t) && /26-21\s+50kg 100本[\s\S]*引当 40\/100/.test(t) && /26-20\s+20kg 30本[\s\S]*引当済/.test(t), t);
+  await page.evaluate(() => document.querySelector('[data-order-watch]').scrollIntoView());
+  await page.screenshot({ path: SP + '/order_watch_assigned.png' });
   await page.click('[data-ow-tab="過ぎた"]'); await page.waitForTimeout(150);
   t = await page.evaluate(() => document.querySelector('[data-order-watch]').innerText);
   chk('★希望日を過ぎた：種類・何日過ぎ・理由', /希望日を過ぎた（5）/.test(t) && /引当が足りない\s+4日過ぎ\s+希望日 12\/1/.test(t) && /未引当 500本（基幹の50kg引当可能 300本・足りない）/.test(t) && /指図書で日がずれた\s+7日過ぎ/.test(t) && /指図書の出荷希望日 12\/8・容器に保留 20本/.test(t), t);
