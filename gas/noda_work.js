@@ -46,7 +46,7 @@ var WORK_CONFIG = {
   // ★ 過ぎた日は押さなくても出荷済なので出さない（10/26 落合さん「23日になってる」）
   PAST_DAYS: 0,
   NEXT_DAYS: 7,
-  BASE_CACHE: 'shipProgBase4',   // 指図書とチェックの状態（重い）。作業記録は毎回読み直す。12/12 作業指示一覧表の出荷済みを足した
+  BASE_CACHE: 'shipProgBase5',   // 指図書とチェックの状態（重い）。作業記録は毎回読み直す。12/12 作業指示一覧表の出荷済みを足した
   BASE_TTL: 600
 };
 
@@ -348,10 +348,18 @@ function getShipProgressBase(force) {
          （指図書は版ごとに分かれるので、依頼No-枝番だけでなく日も合わせる） */
     try {
       var sd = getShipDone(false);
-      if (sd && !sd.error) orders.forEach(function (o) {
-        var q = shpd_onDate_(sd.index, o.no, o.eda, o.date);
-        if (q) o.listShip = { 本数: q, 日: o.date };
-      });
+      // ★ 12/12 見直し：同じ日の版（(1)(2)…）に、その日の一覧表の本数を版の順に割り当てる（少しでも載ったら全部の版、をやめた）
+      if (sd && !sd.error) {
+        var grp = {};
+        orders.forEach(function (o) { var kk = shpd_key_(o.no, o.eda) + '|' + shpd_size_(o.size) + '|' + o.date; (grp[kk] = grp[kk] || []).push(o); });
+        Object.keys(grp).forEach(function (kk) {
+          var os = grp[kk].sort(function (a, b) { return (a.ver || 0) - (b.ver || 0); });
+          var left = shpd_onDate_(sd.index, os[0].no, os[0].eda, os[0].date, shpd_size_(os[0].size));
+          os.forEach(function (o) {
+            if (o.qty > 0 && left >= o.qty) { o.listShip = { 本数: o.qty, 日: o.date }; left -= o.qty; }
+          });
+        });
+      }
     } catch (e3) { Logger.log('作業指示一覧表が読めない: ' + e3); }
     return { updated: work_now_(), from: from, to: to, orders: orders, error: null };
   });

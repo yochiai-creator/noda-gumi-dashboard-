@@ -51,10 +51,21 @@ const idx = sb.shpd_index_([{ date: '2026-12-08', name: '26.12.08_作業指示�
   { date: '2026-12-08', name: '26.12.08_作業指示一覧表_2.pdf', rows: rows.slice(0, 2) },        // 出し直し：同じ行は1回
   { date: '2026-12-04', name: '26.12.04_作業指示一覧表.pdf', rows: [{ no: '26-61088', eda: '0', line: '1', qty: 50, from: 'HXR10001', to: 'HXR10050' }] }]);
 chk('★行番号（-1 -2 -3）は足し合わせる・出し直しは2回数えない', idx['26-30792-0'].本数 === 100 && idx['26-30792-0'].日.join() === '2026-12-08' && idx['26-30792-0'].範囲.length === 3, idx['26-30792-0']);
-chk('★別の日に分けて出したものも足す（日別も残す）', idx['26-61088-0'].本数 === 150 && idx['26-61088-0'].日.join() === '2026-12-04,2026-12-08' && idx['26-61088-0'].日別['2026-12-04'] === 50, idx['26-61088-0']);
-chk('★本数がそろえば出荷済み、足りなければ一部', JSON.stringify(sb.shpd_state_(idx, '26-30792', '0', 100)) === JSON.stringify({ 済: true, 本数: 100, 日: '2026-12-08' })
+chk('★別の日に分けて出したものも足す（日・サイズごとの明細も残す）', idx['26-61088-0'].本数 === 150 && idx['26-61088-0'].日.join() === '2026-12-04,2026-12-08' && JSON.stringify(idx['26-61088-0'].明細) === JSON.stringify([{ 日: '2026-12-04', サイズ: '', 本数: 50 }, { 日: '2026-12-08', サイズ: '20kg', 本数: 100 }]), idx['26-61088-0']);
+chk('★サイズは8kg・10kg・5kgも読む（全角も）', sb.shpd_size_('１９Ｌ （８ｋｇ） ＬＰガス容器（ＰＴ軽量）') === '8kg' && sb.shpd_size_('２４Ｌ（１０ｋｇ）ＬＰガス容器') === '10kg' && sb.shpd_size_('新軽量１１８Ｌ（５０ｋｇ）') === '50kg' && sb.shpd_size_('5kg') === '5kg' && sb.shpd_size_('縦型空気槽') === '');
+chk('★本数がそろえば出荷済み、足りなければ一部', JSON.stringify(sb.shpd_state_(idx, '26-30792', '0', 100, '50kg')) === JSON.stringify({ 済: true, 本数: 100, 日: '2026-12-08' })
   && sb.shpd_state_(idx, '26-70439', 0, 400).済 === false && sb.shpd_state_(idx, '26-70439', '0', 400).本数 === 200 && sb.shpd_state_(idx, '26-99999', '0', 10) === null);
-chk('その日の一覧表に載った本数', sb.shpd_onDate_(idx, '26-61088', 0, '2026-12-04') === 50 && sb.shpd_onDate_(idx, '26-61088', 0, '2026-12-05') === 0);
+chk('その日の一覧表に載った本数', sb.shpd_onDate_(idx, '26-61088', 0, '2026-12-04') === 50 && sb.shpd_onDate_(idx, '26-61088', 0, '2026-12-05') === 0 && sb.shpd_onDate_(idx, '26-61088', 0, '2026-12-08', '20kg') === 100 && sb.shpd_onDate_(idx, '26-61088', 0, '2026-12-08', '50kg') === 0);
+// レビューで見つかった3つ（12/12）
+const ix3 = sb.shpd_index_([{ date: '2026-11-25', name: 'x', rows: [{ no: '26-70439', eda: '0', line: '1', qty: 200, from: 'HEP1', to: 'HEP200', item: '新軽量（５０ｋｇ）ＬＰガス容器' }] },
+  { date: '2026-12-08', name: 'y', rows: [{ no: '26-30792', eda: '0', line: '1', qty: 100, from: 'HEP9', to: 'HEP108', item: '新軽量（５０ｋｇ）ＬＰガス容器' }] }]);
+chk('★① 同じ依頼No-枝番の50kgだけ出したとき、20kgの行は出荷済みにしない', sb.shpd_state_(ix3, '26-30792', 0, 100, '50kg').済 === true && sb.shpd_state_(ix3, '26-30792', 0, 50, '20kg') === null);
+chk('★② 計画表の注文は計画表の日付より後の一覧表だけ数える', sb.shpd_state_(ix3, '26-70439', 0, 200, '50kg', '2026-12-01') === null && sb.shpd_state_(ix3, '26-70439', 0, 200, '50kg', '2026-11-20').済 === true);
+const al = sb.shpd_allocate_([{ date: '2026-11-25', qty: 200 }, { date: '2026-12-20', qty: 200 }], [{ 日: '2026-11-25', サイズ: '50kg', 本数: 200 }]);
+chk('★② 分納：11/25 の一覧表は 11/25 の指図書だけ。12/20 の分は出荷にしない', al[0].本数 === 200 && al[1].本数 === 0, al);
+const al2 = sb.shpd_allocate_([{ date: '2026-12-03', qty: 100 }], [{ 日: '2026-12-07', サイズ: '20kg', 本数: 100 }]);
+const al3 = sb.shpd_allocate_([{ date: '2026-10-01', qty: 100 }], [{ 日: '2026-12-07', サイズ: '20kg', 本数: 100 }]);
+chk('★日がずれて出した分は前後30日以内だけ', al2[0].本数 === 100 && al2[0].日 === '2026-12-07' && al3[0].本数 === 0, [al2, al3]);
 
 console.log('■ 全部の注文に付ける');
 const O = (no, eda, size, qty, asg, date) => ({ orderNo: no, eda, name: '新軽量（' + size + 'ｋｇ）ＬＰガス容器', qty, assigned: asg, date, dest: '商店' + no, full: '商店' + no + ' 鳥取県倉吉市 有' });
@@ -70,7 +81,7 @@ const sz = [{ no: '26-30792', eda: 0, ver: 1, date: '2026-12-08', size: '50kg', 
   { no: '26-50000', eda: 0, ver: 1, date: '2026-12-20', size: '50kg', qty: 100, dest: 'まだ出していない' },
   { no: '26-30900', eda: 0, ver: 1, date: '2026-12-15', size: '50kg', qty: 50, dest: '計画表にもある' },
   { no: '26-AIR', eda: 0, ver: 1, date: '2026-12-15', size: '', qty: 2, dest: '空気槽（サイズ無し）' }];
-const idx2 = sb.shpd_index_([{ date: '2026-12-08', name: 'a', rows }, { date: '2026-12-07', name: 'b', rows: [{ no: '26-11094', eda: '0', line: '1', qty: 100, from: 'HXR13601', to: 'HXR13700' }] }]);
+const idx2 = sb.shpd_index_([{ date: '2026-12-08', name: 'a', rows }, { date: '2026-12-07', name: 'b', rows: [{ no: '26-11094', eda: '0', line: '1', qty: 100, from: 'HXR13601', to: 'HXR13700', item: '新軽量４７Ｌ（２０ｋｇ）ＬＰガス容器' }] }]);
 const ins = sb.ordw_instructed_(sz, [O('26-30900', '0', '５０', 50, 0, '26/12/15')], { '30792': [{ 日: '2026-12-07', 車: '10ｔ平 金田' }] }, idx2);
 const ib = {}; ins.forEach((o) => { ib[o.依頼No] = o; });
 chk('★計画表に無い指図書だけ・同じ日の版は足す・サイズの無いものは出さない', ins.length === 4 && !ib['26-30900'] && !ib['26-AIR'] && ib['26-30792'].本数 === 100 && ib['26-30792'].引当数 === 100 && ib['26-30792'].指図書 === true && ib['26-30792'].住所 === '栃木県小山市', ins);
@@ -79,7 +90,11 @@ chk('★日がずれて出したもの（12/3 の指図書を 12/7 の一覧表�
 chk('★出荷済みは一覧表の名前と本数（指図書の出荷先名は空・化けがある）', ib['26-30792'].出荷先 === '（株）ホームエネルギー関 ＨＥ関東 小山' && ib['26-30792'].本数 === 100 && ib['26-11094'].出荷先 === 'イワタニ四国', [ib['26-30792'], ib['26-11094']]);
 chk('★一覧表が足りなければ一部出荷・まだのものは出荷なし', ib['26-70439'].出荷.済 === false && ib['26-70439'].出荷.本数 === 200 && !ib['26-50000'].出荷, [ib['26-70439'], ib['26-50000']]);
 chk('一覧表が読めないときは出荷を付けない', sb.ordw_instructed_(sz, [], null, null).every((o) => !o.出荷));
-chk('★数量0の指図書（12/7 26-80039）で落ちない・出荷済みにしない', (() => { try { const z = sb.ordw_instructed_([{ no: '26-80039', eda: 0, ver: 1, date: '2026-12-07', size: 'LP', qty: 0, dest: '' }], [], null, idx2); return z.length === 1 && !z[0].出荷; } catch (e) { return false; } })());
+const mix = sb.ordw_instructed_([{ no: '26-90001', eda: 0, ver: 1, date: '2026-12-15', size: '50kg', qty: 30, dest: 'A' }, { no: '26-90001', eda: 0, ver: 2, date: '2026-12-15', size: '20kg', qty: 10, dest: 'A' }], [], null, null);
+chk('★③ 同じ日の50kgと20kgの指図書は別の行（本数を足さない）', mix.length === 2 && mix.map((o) => o.サイズ + ':' + o.本数).sort().join() === '20kg:10,50kg:30', mix);
+const win = sb.ordw_instructed_([{ no: '26-70439', eda: 0, ver: 1, date: '2026-11-25', size: '50kg', qty: 200, dest: 'B' }, { no: '26-70439', eda: 0, ver: 2, date: '2026-12-20', size: '50kg', qty: 200, dest: 'B' }], [], null, ix3, '2026-11-28');
+chk('★② 2週間より前の指図書は出さないが割り当てには使う（12/20 の分納は未出荷のまま）', win.length === 1 && win[0].希望日 === '2026-12-20' && !win[0].出荷, win);
+chk('★数量0の指図書（12/7 26-80039）で落ちない・出荷済みにしない', (() => { try { const z = sb.ordw_instructed_([{ no: '26-80039', eda: 0, ver: 1, date: '2026-12-07', size: '50kg', qty: 0, dest: '' }], [], null, idx2); return z.length === 1 && !z[0].出荷; } catch (e) { return false; } })());
 
 console.log('■ 出荷の進捗に付ける');
 const steps = { マーク: {}, ダブルチェック: {}, 出荷済: { '26-1-0': { id: 'r1', at: '2026-12-10 09:00', by: '落合' } } };
@@ -90,6 +105,13 @@ const ords = [{ key: '26-1-0', no: '26-1', eda: 0, date: '2026-12-15', qty: 10 }
 const days = sb.work_progressDays_(ords, steps, '2026-12-12');
 const by = {}; days.forEach((d) => d.items.forEach((o) => { by[o.no] = o.shipped; }));
 chk('★押した記録 → 一覧表チェック → 出荷希望日の当日 の順', by['26-1'].id === 'r1' && by['26-30792'].list === true && by['26-30792'].at === '2026-12-15' && by['26-2'].auto === true && by['26-3'] === null, by);
+
+console.log('■ 出荷の進捗：同じ日の版に順に割り当てる');
+// work_progressDays_ の前段（getShipProgressBase の中）と同じ割り当てを、純関数の部品で確かめる
+const vers = [{ no: '26-30792', eda: 0, ver: 1, date: '2026-12-08', size: '50kg', qty: 60 }, { no: '26-30792', eda: 0, ver: 2, date: '2026-12-08', size: '50kg', qty: 60 }];
+let left = sb.shpd_onDate_(ix3, '26-30792', 0, '2026-12-08', '50kg');
+const marks = vers.map((o) => { if (left >= o.qty) { left -= o.qty; return true; } return false; });
+chk('★一覧表100本・版が60本×2 → 1枚目だけ出荷済み', marks.join() === 'true,false', marks);
 
 console.log('\n===== ' + pass + ' PASS / ' + fail + ' FAIL =====');
 process.exit(fail ? 1 : 0);

@@ -2105,8 +2105,9 @@ function AllOrders({ ow }) {
           <div className="flex gap-1.5 tabular-nums" style={{ marginTop: 8 }} data-ao-sum="1">
             {(() => {
               const op = all.filter((o) => !aoShipped_(o)), sh = all.filter(aoShipped_);
-              return [["未出荷", fmt(op.length) + "件", fmt(op.reduce((t, o) => t + o.本数, 0)) + "本", NAVY],
-                ["出荷済み", data.shipDoneOk ? fmt(sh.length) + "件" : "—", data.shipDoneOk ? fmt(sh.reduce((t, o) => t + o.本数, 0)) + "本" : "一覧表が読めません", "#166534"],
+              // ★ 12/12 見直し：一部出荷の注文は残りの本数で数える。出荷済みは「済 N件・一部 M件」（絞り込みの件数＝N＋M）
+              return [["未出荷", fmt(op.length) + "件", fmt(op.reduce((t, o) => t + Math.max(0, o.本数 - (o.出荷 ? o.出荷.本数 : 0)), 0)) + "本", NAVY],
+                ["出荷済み", data.shipDoneOk ? fmt(sh.length) + "件" : "—", data.shipDoneOk ? "一部 " + fmt(all.filter((o) => o.出荷 && !o.出荷.済).length) + "件" : "一覧表が読めません", "#166534"],
                 ["配車済み", fmt(op.filter((o) => o.配車).length) + "件", data.dispatchOk ? "未出荷分" : "配車表が読めません", "#0369a1"],
                 ["引当済み", fmt(op.filter((o) => o.引当数 >= o.本数 && o.本数 > 0).length) + "件", "一部 " + fmt(op.filter((o) => o.引当数 > 0 && o.引当数 < o.本数).length) + "件", "#15803d"]];
             })().map(([k, v, sub, col]) => (
@@ -2210,7 +2211,7 @@ function useOrderWatch_() {
     setBusy(true); setErr("");
     run.getOrderWatch(!!force);
   };
-  // ★ 12/12 全部の注文・新しい印・出荷済みを足した。前の形（shipDoneLast が無い）を覚えていたら読み直す
+  // ★ 12/12 全部の注文・新しい印・出荷済み・指図書ありを足した。前の形（sashizuFrom が無い）を覚えていたら読み直す
   useEffect(() => { if (memoStale_("orderWatch", data) || (data && !data.error && !("sashizuFrom" in data) && !(data.notes || []).some((n) => /指図書が読めません/.test(n)))) load(false); }, []);
   return { data, busy, err, load };
 }

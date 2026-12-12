@@ -34,7 +34,7 @@ var ORDW_CONFIG = { LIST_MAX: 80, ASSIGNED_MAX: 300, SASHIZU_PAST_DAYS: 14 };
      日によって別の鍵になり「新しい」に出ていた。品名からはサイズだけ取る（同じ依頼No・枝番に品名ちがいが
      あるのはサイズちがいのとき） */
 function ordw_key_(o) {
-  return String(o.orderNo || '') + '-' + String(o.eda == null ? '' : Number(o.eda)) + '|' + (srdy_size_(o.name) || '');
+  return String(o.orderNo || '') + '-' + String(o.eda == null ? '' : Number(o.eda)) + '|' + (shpd_size_(o.name) || '');
 }
 
 /* 前の計画表と今の計画表を比べる（純関数）。shipNos: 指図書が出ている依頼No（年度付き）→ 出荷希望日 */
@@ -98,7 +98,7 @@ function ordw_place_(full, fallback) {
    readTrucks: dgrid_readTrucks_。→ { '30802': [{ 日: '2026-12-14', 車: '10ｔ平 金田' }] }（下5けた → 出す日の早い順） */
 function ordw_dispatchNos_(values, blocks, readTrucks) {
   var out = {};
-  (blocks || []).forEach(function (b) {
+  (blocks || []).forEach(function (b, bi) {
     readTrucks(values, b).forEach(function (t) {
       var row = values[t.row] || [];
       var truck = String(t.truck || '').replace(/\s+/g, ' ').trim();
@@ -109,7 +109,8 @@ function ordw_dispatchNos_(values, blocks, readTrucks) {
         if (!nos) return;
         // ← は左の日に出した便の注文、→ は右の日に出す便の注文
         var day = d;
-        if (text.indexOf('←') !== -1) { if (i > 0) day = b.days[i - 1]; }
+        // ★ 週の最初の列の「←」は、前の週の最後の日（金曜）に出した便
+        if (text.indexOf('←') !== -1) { if (i > 0) day = b.days[i - 1]; else if (bi > 0 && blocks[bi - 1].days.length) day = blocks[bi - 1].days[blocks[bi - 1].days.length - 1]; }
         else if (text.indexOf('→') !== -1) { if (i < b.days.length - 1) day = b.days[i + 1]; }
         nos.forEach(function (n) {
           var list = out[n] = out[n] || [];
@@ -125,19 +126,20 @@ function ordw_dispatchNos_(values, blocks, readTrucks) {
 
 /* 計画表の注文ぜんぶ（純関数）。disp: ordw_dispatchNos_ の結果（読めなければ null）。希望日の早い順。
    prev: 1つ前の計画表の注文（あれば、前に無かった注文に 新しい: true。12/12「新しい注文のタブ増やして」） */
-function ordw_all_(cur, disp, prev, shipIdx) {
+function ordw_all_(cur, disp, prev, shipIdx, after) {
   var P = null;
   if (prev) { P = {}; prev.forEach(function (o) { P[ordw_key_(o)] = true; }); }
   var out = (cur || []).map(function (o) {
     var pl = ordw_place_(o.full, o.dest);
     var no5 = String(o.orderNo || '').split('-').pop();
-    var v = { 依頼No: o.orderNo, 枝番: o.eda == null ? '' : String(o.eda), サイズ: srdy_size_(o.name) || '',
+    var v = { 依頼No: o.orderNo, 枝番: o.eda == null ? '' : String(o.eda), サイズ: shpd_size_(o.name) || '',
               出荷先: pl.name || o.dest || '', 住所: pl.addr, 本数: Number(o.qty) || 0, 引当数: Number(o.assigned) || 0,
               希望日: srdy_date_(o.date) };
     if (disp && disp[no5]) v.配車 = disp[no5].slice(0, 3);
     if (P && !P[ordw_key_(o)]) v.新しい = true;
     // ★ 12/12 チェック済の作業指示一覧表に載っていれば出荷済み（足りなければ一部）。noda_ship_done.js
-    var sh = shipIdx ? shpd_state_(shipIdx, o.orderNo, o.eda, o.qty) : null;
+    // ★ 12/12 見直し：サイズを合わせ、計画表の日付より後の一覧表だけ数える（計画表に残っている＝その日までは出ていない）
+    var sh = shipIdx ? shpd_state_(shipIdx, o.orderNo, o.eda, o.qty, shpd_size_(o.name), after) : null;
     if (sh) v.出荷 = sh;
     return v;
   });
@@ -154,43 +156,51 @@ function ordw_byDate_(a, b) {
    依頼No-枝番＋出荷希望日で1行（同じ日の版は足す）。指図書が出ている＝引当済みとして 引当数＝本数。
    出荷済み：その日の一覧表に本数ぶん載った、または 依頼No-枝番の一覧表の合計が指図書の合計以上（日がずれて出したとき）。
    その日の一覧表に少しだけ載っていれば一部出荷 */
-function ordw_instructed_(sz, cur, disp, shipIdx) {
+function ordw_instructed_(sz, cur, disp, shipIdx, fromDate) {
   var inPlan = {};
-  (cur || []).forEach(function (o) { inPlan[String(o.orderNo) + '-' + String(Number(o.eda) || 0)] = true; });
-  var g = {}, total = {};
+  (cur || []).forEach(function (o) { inPlan[shpd_key_(o.orderNo, o.eda)] = true; });
+  // ★ 12/12 見直し：依頼No-枝番＋サイズ＋日で1行（50kg と 20kg を足さない）
+  var g = {}, keys = [];
   (sz || []).forEach(function (o) {
-    if (!o.size) return;
-    var k = String(o.no) + '-' + String(Number(o.eda) || 0);
+    var size = shpd_size_(o.size);
+    if (!size) return;
+    var k = shpd_key_(o.no, o.eda);
     if (inPlan[k]) return;
-    total[k] = (total[k] || 0) + (Number(o.qty) || 0);
-    var gk = k + '|' + o.date;
+    var gk = k + '|' + size + '|' + o.date;
     var v = g[gk];
     if (!v) {
-      v = g[gk] = { 依頼No: o.no, 枝番: String(Number(o.eda) || 0), サイズ: o.size, 出荷先: o.dest || '', 住所: o.addr || '',
-                    本数: 0, 引当数: 0, 希望日: o.date, 指図書: true };
+      v = g[gk] = { 依頼No: o.no, 枝番: String(Number(o.eda) || 0), サイズ: size, 出荷先: o.dest || '', 住所: o.addr || '',
+                    本数: 0, 引当数: 0, 希望日: o.date, 指図書: true, __k: k };
+      keys.push(gk);
       var no5 = String(o.no).split('-').pop();
       if (disp && disp[no5]) v.配車 = disp[no5].slice(0, 3);
     }
     v.本数 += Number(o.qty) || 0;
     v.引当数 = v.本数;
   });
-  return Object.keys(g).map(function (gk) {
-    var v = g[gk], k = v.依頼No + '-' + v.枝番;
-    if (shipIdx) {
-      var on = shpd_onDate_(shipIdx, v.依頼No, v.枝番, v.希望日), e = shipIdx[k];
-      // ★ 数量0の指図書（12/7 26-80039 など）は「載った本数 ≥ 0」で出荷済みにしない
-      if (on > 0 && on >= v.本数) v.出荷 = { 済: true, 本数: on, 日: v.希望日 };
-      else if (e && total[k] > 0 && e.本数 >= total[k]) v.出荷 = { 済: true, 本数: v.本数, 日: e.日[e.日.length - 1] };
-      /* ★ 12/12 落合さん「注文おかし」：出荷済みは作業指示一覧表を正とする。名前は一覧表の「マーク名称 出荷先」
-           （指図書の出荷先名は空いていたり化けていたりする）、本数はその日に一覧表に載った本数 */
-      if (v.出荷 && v.出荷.済) {
-        if (e && e.名前) v.出荷先 = e.名前;
-        if (on > 0) { v.指図書本数 = v.本数; v.本数 = on; v.引当数 = on; }
-      }
-      else if (on > 0) v.出荷 = { 済: false, 本数: on, 日: v.希望日 };
-    }
-    return v;
-  });
+  if (shipIdx) {
+    // 同じ依頼No-枝番・サイズの指図書に、一覧表の本数を割り当てる（分納を次の回まで出荷済みにしない）
+    var bySz = {};
+    keys.forEach(function (gk) { var v = g[gk], kk = v.__k + '|' + v.サイズ; (bySz[kk] = bySz[kk] || []).push(v); });
+    Object.keys(bySz).forEach(function (kk) {
+      var vs = bySz[kk], e = shipIdx[vs[0].__k];
+      if (!e) return;
+      var got = shpd_allocate_(vs.map(function (v) { return { date: v.希望日, qty: v.本数 }; }), shpd_rows_(e, vs[0].サイズ, null));
+      vs.forEach(function (v, i) {
+        var a = got[i];
+        if (!(a.本数 > 0)) return;
+        if (v.本数 > 0 && a.本数 >= v.本数) {
+          v.出荷 = { 済: true, 本数: a.本数, 日: a.日 };
+          // ★ 出荷済みは作業指示一覧表を正とする：名前は一覧表の「マーク名称 出荷先」（指図書の出荷先名は空・化けがある）
+          if (e.名前) v.出荷先 = e.名前;
+        } else {
+          v.出荷 = { 済: false, 本数: a.本数, 日: a.日 };
+        }
+      });
+    });
+  }
+  return keys.map(function (gk) { var v = g[gk]; delete v.__k; return v; })
+    .filter(function (v) { return !fromDate || v.希望日 >= fromDate; });
 }
 
 /* 配車表を読む（今週の2週前〜5週先）。行き先の欄だけ要るので、トラックの行（34行目）まで */
@@ -245,7 +255,8 @@ function ordw_days_(from, to) {
 
 /* 画面から */
 function getOrderWatch(force) {
-  return nc_cached_('orderWatch8', force, 2400, function () {
+  if (!force) { var hit = nc_peek_('orderWatch9'); if (hit) return hit; }
+  var data = (function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 file: '', prevFile: '', changes: null, assigned: [], all: [], dispatchOk: false, shipDoneOk: false, shipDoneLast: '', overdue: [], counts: {}, notes: [] };
@@ -295,13 +306,15 @@ function getOrderWatch(force) {
       try {
         shipDone = getShipDone(false);
         if (shipDone.error) { out.notes.push('作業指示一覧表が読めませんでした（出荷済みは出せません）'); shipDone = null; }
-        else { out.shipDoneOk = true; out.shipDoneLast = shipDone.files.length ? shipDone.files[0].date : ''; (shipDone.notes || []).forEach(function (n) { out.notes.push(n); }); }
+        else { out.shipDoneOk = true; out.shipPartial = !!shipDone.partial; out.shipDoneLast = shipDone.files.length ? shipDone.files[0].date : ''; (shipDone.notes || []).forEach(function (n) { out.notes.push(n); }); }
       } catch (e5) { out.notes.push('作業指示一覧表が読めませんでした（出荷済みは出せません）'); }
-      out.all = ordw_all_(cur, disp, prevOrders, shipDone && shipDone.index);
+      var planDate = (function (m) { return m ? '20' + m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2) : ''; })(/受注出荷計画表\((\d+)\.(\d+)\.(\d+)受注終了分\)/.exec(out.file));
+      out.all = ordw_all_(cur, disp, prevOrders, shipDone && shipDone.index, planDate);
       // ★ 12/12 計画表から消えた注文も（指図書がある・出荷希望日が2週間前から先）
       try {
-        var sz = work_orders_(shipact_getSheet_().getDataRange().getValues(), dgrid_shiftDate_(today, -ORDW_CONFIG.SASHIZU_PAST_DAYS), '9999-12-31');
-        var ins = ordw_instructed_(sz, cur, disp, shipDone && shipDone.index);
+        // 割り当ては一覧表を読む範囲（今月と前の2か月）の指図書で行い、出すのは2週間前から先
+        var sz = work_orders_(shipact_getSheet_().getDataRange().getValues(), shpd_oldest_(new Date()), '9999-12-31');
+        var ins = ordw_instructed_(sz, cur, disp, shipDone && shipDone.index, dgrid_shiftDate_(today, -ORDW_CONFIG.SASHIZU_PAST_DAYS));
         out.all = out.all.concat(ins).sort(ordw_byDate_);
         out.counts.指図書 = ins.length;
         out.sashizuFrom = dgrid_shiftDate_(today, -ORDW_CONFIG.SASHIZU_PAST_DAYS);
@@ -327,5 +340,11 @@ function getOrderWatch(force) {
       out.error = String(e && e.message || e);
     }
     return out;
-  });
+  })();
+  // ★ 12/12 見直し：作業指示一覧表を読み終わっていないときは5分だけ置く（40分おくと、その間ずっと出荷済みが欠ける）
+  var floor = NC_TTL_FLOOR_SEC;
+  if (data && data.shipPartial) NC_TTL_FLOOR_SEC = 0;
+  try { nc_put_('orderWatch9', data, data && data.shipPartial ? 300 : 2400); } finally { NC_TTL_FLOOR_SEC = floor; }
+  if (data) data.cached = false;
+  return data;
 }

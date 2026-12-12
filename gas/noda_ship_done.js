@@ -40,7 +40,7 @@ var SHPD_CONFIG = {
   CACHE: 'shipDone3',   // 12/12 出荷日超過も足した
   TTL: 1800,
   FILE_TTL: 21600,
-  BUDGET_MS: 150000    // 1回で文字にする時間の上限。超えたら残りは次の回（先読みが30分おき）
+  BUDGET_MS: 90000     // 1回で文字にする時間の上限。超えたら残りは次の回（先読みが30分おき）。12/12 先読み全体が6分を超えないよう150→90秒
 };
 
 // ===== 純関数 =====
@@ -80,21 +80,34 @@ function shpd_parseText_(text) {
   return out;
 }
 
+/* 品名・サイズの字 → '50kg' '8kg' など（純関数）。全角も読む。
+   ★ 12/12 見直し：srdy_size_ は 20/30/50kg しか返さないので、8kg・10kg・5kg・2kg の一覧表・指図書・計画表が
+     ちがうサイズとして突き合わなかった。照合はすべてこれで（同じ依頼No-枝番に 50kg と 20kg が載ることがある） */
+function shpd_size_(name) {
+  var t = String(name || '').replace(/[０-９．Ａ-Ｚａ-ｚ]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); });
+  var m = /(\d+(?:\.\d+)?)\s*kg/i.exec(t);
+  return m ? Number(m[1]) + 'kg' : '';
+}
+
+function shpd_key_(no, eda) { return String(no) + '-' + String(eda == null || eda === '' ? 0 : Number(eda)); }
+
 /* 一覧表ごとの行 → 依頼No-枝番ごと（純関数）。lists: [{ date, name, rows }]
-   同じ日の出し直し（_2）は、行（依頼No-枝番-行番号）が同じなら1回だけ数える */
+   明細 = [{ 日, サイズ, 本数 }]（サイズは一覧表の品名の見出しから）。同じ日の同じ行（依頼No-枝番-行番号・容器番号の頭）は1回だけ数える */
 function shpd_index_(lists) {
   var idx = {}, seen = {};
   (lists || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }).forEach(function (L) {
     (L.rows || []).forEach(function (r) {
-      var k = r.no + '-' + r.eda;
+      var k = shpd_key_(r.no, r.eda);
       var once = L.date + '|' + k + '-' + r.line + '|' + r.from;
       if (seen[once]) return;
       seen[once] = true;
-      var e = idx[k] = idx[k] || { 本数: 0, 日: [], 日別: {}, 範囲: [], 名前: '', サイズ: '' };
+      var size = shpd_size_(r.item) || r.size || '';
+      var e = idx[k] = idx[k] || { 本数: 0, 日: [], 明細: [], 範囲: [], 名前: '', サイズ: '' };
       if (!e.名前 && r.who) e.名前 = r.who;
-      if (!e.サイズ && r.size) e.サイズ = r.size;
+      if (!e.サイズ && size) e.サイズ = size;
       e.本数 += r.qty;
-      e.日別[L.date] = (e.日別[L.date] || 0) + r.qty;
+      var m = e.明細.filter(function (x) { return x.日 === L.date && x.サイズ === size; })[0];
+      if (m) m.本数 += r.qty; else e.明細.push({ 日: L.date, サイズ: size, 本数: r.qty });
       if (e.日.indexOf(L.date) === -1) e.日.push(L.date);
       if (e.範囲.length < 20) e.範囲.push(r.from === r.to ? r.from : r.from + '〜' + r.to);
     });
@@ -102,17 +115,57 @@ function shpd_index_(lists) {
   return idx;
 }
 
-/* 注文（本数）に出荷の状態を付ける（純関数）。→ null / { 済: true|false, 本数, 日 } */
-function shpd_state_(idx, no, eda, qty) {
-  var e = idx && idx[String(no) + '-' + String(eda == null || eda === '' ? '0' : Number(eda))];
-  if (!e) return null;
-  return { 済: e.本数 >= (Number(qty) || 0), 本数: e.本数, 日: e.日[e.日.length - 1] };
+/* 明細のうち、サイズが合い（size が null ならサイズを問わない）、日が after より後のもの（純関数） */
+function shpd_rows_(e, size, after) {
+  return ((e && e.明細) || []).filter(function (m) {
+    return (size == null || m.サイズ === size) && (!after || m.日 > after);
+  });
 }
 
-/* その日の一覧表に載った本数（純関数）。出荷の進捗は指図書（版ごと・出荷希望日あり）なので、日も合わせて見る */
-function shpd_onDate_(idx, no, eda, date) {
-  var e = idx && idx[String(no) + '-' + String(eda == null || eda === '' ? '0' : Number(eda))];
-  return e && e.日別[date] ? e.日別[date] : 0;
+/* 注文（本数）に出荷の状態を付ける（純関数）。→ null / { 済, 本数, 日 }
+   size：注文のサイズ（shpd_size_ の形）。after：計画表の日付など、それより後の一覧表だけ数えるとき */
+function shpd_state_(idx, no, eda, qty, size, after) {
+  var rows = shpd_rows_(idx && idx[shpd_key_(no, eda)], size, after);
+  if (!rows.length) return null;
+  var q = rows.reduce(function (a, m) { return a + m.本数; }, 0);
+  var last = rows.reduce(function (a, m) { return m.日 > a ? m.日 : a; }, '');
+  return { 済: q > 0 && q >= (Number(qty) || 0), 本数: q, 日: last };
+}
+
+/* その日の一覧表に載った本数（純関数） */
+function shpd_onDate_(idx, no, eda, date, size) {
+  return shpd_rows_(idx && idx[shpd_key_(no, eda)], size, null)
+    .filter(function (m) { return m.日 === date; })
+    .reduce(function (a, m) { return a + m.本数; }, 0);
+}
+
+/* 指図書（同じ依頼No-枝番・サイズの何枚か）に一覧表の本数を割り当てる（純関数）。
+   ★ 12/12 見直し：分納（11/25 に 200本出して、12/20 にもう 200本）のとき、前の回の一覧表で次の回まで
+     出荷済みにしていた。① 同じ日の一覧表をその日の指図書に ② 残りを日の近い順に、前後30日以内の指図書に（希望日より
+     早く・遅く出したもの）。items: [{ date, qty }] → 同じ並びで [{ 本数, 日 }] */
+function shpd_allocate_(items, rows) {
+  var DAY = 864e5, t = function (d) { var x = String(d).split('-').map(Number); return Date.UTC(x[0], x[1] - 1, x[2]); };
+  var avail = {};
+  (rows || []).forEach(function (m) { avail[m.日] = (avail[m.日] || 0) + m.本数; });
+  var out = items.map(function () { return { 本数: 0, 日: '' }; });
+  items.forEach(function (it, i) {
+    var q = Math.min(avail[it.date] || 0, it.qty);
+    if (q > 0) { out[i].本数 = q; out[i].日 = it.date; avail[it.date] -= q; }
+  });
+  var order = items.map(function (it, i) { return i; }).sort(function (a, b) { return items[a].date < items[b].date ? -1 : items[a].date > items[b].date ? 1 : 0; });
+  order.forEach(function (i) {
+    var it = items[i];
+    Object.keys(avail).sort(function (a, b) {
+      return Math.abs(t(a) - t(it.date)) - Math.abs(t(b) - t(it.date)) || (a < b ? -1 : 1);
+    }).forEach(function (d) {
+      var need = it.qty - out[i].本数;
+      if (need <= 0 || !(avail[d] > 0) || Math.abs(t(d) - t(it.date)) > 30 * DAY) return;
+      var q = Math.min(avail[d], need);
+      out[i].本数 += q; avail[d] -= q;
+      if (d > out[i].日) out[i].日 = d;
+    });
+  });
+  return out;
 }
 
 // ===== Drive =====
@@ -171,12 +224,22 @@ function getShipDone(force) {
     var oldest = shpd_oldest_(now);
     var folders = shpd_checkedFolders_(now).map(function (id) { return { id: id, src: 'チェック済' }; });
     folders.push({ id: SHPD_CONFIG.OVERDUE_FOLDER, src: '出荷日超過' });
+    /* ★ 12/12 見直し：時間切れのとき抜けるのが新しい日にならないよう、全部のファイルを集めて新しい日から読む。
+         同じ名前がチェック済と出荷日超過の両方にあれば、チェック済のほうだけ */
+    var files = [], byName = {};
     folders.forEach(function (fo) {
-      var fid = fo.id;
-      ychk_list_("'" + fid + "' in parents and mimeType = 'application/pdf' and trashed = false", 'id, name, modifiedTime')
+      ychk_list_("'" + fo.id + "' in parents and mimeType = 'application/pdf' and trashed = false", 'id, name, modifiedTime')
         .forEach(function (f) {
           var date = shpd_fileDate_(f.name);
-          if (!date || date < oldest) return;
+          if (!date || date < oldest || byName[f.name]) return;
+          byName[f.name] = true;
+          files.push({ f: f, date: date, src: fo.src });
+        });
+    });
+    files.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+    files.forEach(function (x) {
+      var fo = { src: x.src }, f = x.f, date = x.date;
+      (function () {
           var cached = nc_peek_('shpdF2_' + f.id + '_' + String(f.modifiedTime || '').replace(/\D/g, ''));
           if (!cached && Date.now() - start > SHPD_CONFIG.BUDGET_MS) { out.partial = true; return; }
           try {
@@ -184,7 +247,7 @@ function getShipDone(force) {
             lists.push({ date: date, name: f.name, rows: rows });
             out.files.push({ date: date, name: f.name, rows: rows.length, src: fo.src });
           } catch (e1) { out.notes.push(f.name + ' が読めませんでした'); }
-        });
+      })();
     });
     out.files.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
     out.index = shpd_index_(lists);
@@ -192,7 +255,10 @@ function getShipDone(force) {
   } catch (e) {
     out.error = String(e && e.message || e);
   }
-  nc_put_(SHPD_CONFIG.CACHE, out, out.partial ? 300 : SHPD_CONFIG.TTL);
+  // ★ 読み終わっていない答えは夜の長い期限（NC_TTL_FLOOR_SEC）でも5分だけ置く（すぐ続きを読む）
+  var floor = NC_TTL_FLOOR_SEC;
+  if (out.partial) NC_TTL_FLOOR_SEC = 0;
+  try { nc_put_(SHPD_CONFIG.CACHE, out, out.partial ? 300 : SHPD_CONFIG.TTL); } finally { NC_TTL_FLOOR_SEC = floor; }
   return out;
 }
 

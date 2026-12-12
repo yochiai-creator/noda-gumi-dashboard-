@@ -10,7 +10,7 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); } else {
 
 const sb = { Logger: { log() {} }, JSON, Object, Number, String, Math, Date, RegExp, Array, isNaN, isFinite, Boolean, Error, parseInt };
 vm.createContext(sb);
-['noda_orderplan_engine.js', 'noda_ship_ready.js', 'noda_dispatch_engine.js', 'noda_dispatch_grid.js', 'noda_order_watch.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
+['noda_orderplan_engine.js', 'noda_ship_ready.js', 'noda_dispatch_engine.js', 'noda_dispatch_grid.js', 'noda_order_watch.js', 'noda_ship_done.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
 
 console.log('■ 計画表の行を読む（枝番も）');
 const P = (t) => ({ getText: () => t });
@@ -56,6 +56,16 @@ const dn = sb.ordw_dispatchNos_(V, blocks, sb.dgrid_readTrucks_);
 chk('★← は左の日（出した日）', JSON.stringify(dn['30828']) === JSON.stringify([{ 日: '2026-12-16', 車: '10ｔ平 金田' }]) && dn['61093'][0].日 === '2026-12-14', dn);
 chk('★→ は右の日', dn['70472'][0].日 === '2026-12-15' && dn['61027'][0].日 === '2026-12-17' && dn['70472'][0].車 === '10ｔ平 ①', dn);
 chk('★(1) は依頼Noにしない・住所のマスの数字（7000L）は拾わない', dn['11163'][0].日 === '2026-12-14' && !dn['7000'] && !Object.keys(dn).some((k) => k.length !== 5), Object.keys(dn));
+
+const V2 = V.map((row) => row.slice());
+// 次の週のブロックを右に足して、その最初の列（月曜）に「←」を置く → 前の週の最後の日（金曜・月着の列）
+const nb = ['2026年', '2026年', '2026年', '2026年', '2026年', '2026年', '2026年', '2026年'];
+V2[0] = V2[0].concat(nb); V2[1] = V2[1].concat(['', '', '', '', '', '', '', '']);
+V2[2] = V2[2].concat(['貸切便', '', '12/21(月)出\n 12/22(火)着', '12/22(火)出\n 12/23(水)着', '', '', '', '']);
+V2[3] = V2[3].concat(['', '10ｔ平\n 金田', '←30999', '', '', '', '', '']);
+for (let r = 4; r < V2.length; r++) V2[r] = V2[r].concat(['', '', '', '', '', '', '', '']);
+const dn2 = sb.ordw_dispatchNos_(V2, sb.dgrid_findBlocks_(V2), sb.dgrid_readTrucks_);
+chk('★週の最初の列の「←」は前の週の最後の日', dn2['30999'] && dn2['30999'][0].日 === '2026-12-18', dn2['30999']);
 
 console.log('■ 全部の注文');
 const allCur = [Object.assign(O('26-30828', '0', '２０', 400, 0, '26/12/16'), { full: '㈱セントラルガス小山 栃木県小山市花垣町２ 有' }),
@@ -111,7 +121,7 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
   let rows;
   let t = await page.evaluate(() => (document.querySelector('[data-all-orders]') || {}).innerText || '');
   chk('★大口の注文は無い', !/大口の注文/.test(await page.evaluate(() => document.body.innerText)) && !(await page.$('[data-big-orders]')));
-  chk('★ふだんは未出荷だけ：未出荷・出荷済み・配車済み・引当済みの件数', /未出荷\s+3件\s+620本/.test(t) && /出荷済み\s+2件\s+300本/.test(t) && /配車済み\s+2件\s+未出荷分/.test(t) && /引当済み\s+1件\s+一部 1件/.test(t) && !/花川エネルギーセンタ/.test(t), t);
+  chk('★ふだんは未出荷だけ：未出荷・出荷済み・配車済み・引当済みの件数', /未出荷\s+3件\s+470本/.test(t) && /出荷済み\s+2件\s+一部 1件/.test(t) && /配車済み\s+2件\s+未出荷分/.test(t) && /引当済み\s+1件\s+一部 1件/.test(t) && !/花川エネルギーセンタ/.test(t), t);
   chk('★日ごと（配車 n/m・引当 n/m）と、行ごとの 配車・引当・一部出荷', /12\/15（火）[\s\S]*1件・100本[\s\S]*配車 0\/1・引当 0\/1/.test(t) && /トーエル 土浦[\s\S]*未配車[\s\S]*引当 40\/100/.test(t) && /セントラルガス小山[\s\S]*一部出荷 150\/400[\s\S]*配車 12\/16 10ｔ平 金田[\s\S]*未引当/.test(t), t);
   chk('★月ごとの見出し（件数・本数・配車・引当）。来月はたたんで、サイズ別だけ', /2026年12月\s+2件・500本\s+配車 1\/2・引当 0\/2 ▲/.test(t) && /2027年1月\s+1件・120本\s+配車 1\/1・引当 1\/1 ▼\s+50kg 120本/.test(t) && !/一月商店/.test(t), t);
   await page.$eval('[data-ao-month-btn="2027-01"]', (e) => e.click()); await page.waitForTimeout(100);
