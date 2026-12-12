@@ -28,7 +28,7 @@
  *   容器番号の範囲は行ごとに残す（あとで容器単位にしたくなったとき・確かめるとき用）。
  *
  * 30分キャッシュ（shipDone2。読み終わっていなければ5分）。先読み（30分おき）で作る。PDFを文字にするのは1ファイル数秒かかるので、ファイルごとに
- * id＋更新日時で6時間キャッシュ（shpdF_…）。名前の衝突に注意：内部関数はすべて shpd_ 接頭辞。
+ * id＋更新日時で6時間キャッシュ（shpdF2_…。12/12 名前を足したので鍵を変えた）。名前の衝突に注意：内部関数はすべて shpd_ 接頭辞。
  */
 
 var SHPD_CONFIG = {
@@ -37,7 +37,7 @@ var SHPD_CONFIG = {
   //   '004_要確認 / 出荷日超過 に移す（12/1・12/9・12/10・12/11 がそうだった）。これも出荷済みとして数える
   OVERDUE_FOLDER: '1-r5wN5162_n3cXa6iHh8b9d1l-KRIeSN',
   MONTHS_BACK: 2,      // 今月と、その前の2か月（計画表に残っている古い注文のため）
-  CACHE: 'shipDone2',   // 12/12 出荷日超過も足した
+  CACHE: 'shipDone3',   // 12/12 出荷日超過も足した
   TTL: 1800,
   FILE_TTL: 21600,
   BUDGET_MS: 150000    // 1回で文字にする時間の上限。超えたら残りは次の回（先読みが30分おき）
@@ -71,8 +71,10 @@ function shpd_parseText_(text) {
       var chunk = seg.slice(h.end, i + 1 < heads.length ? heads[i + 1].at : seg.length).split(/作業指示一覧表/)[0].replace(/\s+/g, ' ');
       var r = /\s(\d{1,4})\s+([A-Z]{2,4}\d{3,7})\s+([A-Z]{2,4}\d{3,7})\s*$/.exec(' ' + chunk.trim());
       if (!r) return;   // 容器番号の無い行（空気槽・アームなど）
+      // ★ 12/12「注文おかし」：指図書の出荷先名は空いていたり化けていたりする。一覧表の「マーク名称 出荷先」（運送の前まで）も持つ
+      var wm = /^(.*?)\s+\S+\s+---\s/.exec(chunk.trim());
       out.push({ no: h.m[1] + '-' + h.m[2], eda: String(Number(h.m[3])), line: h.m[4], qty: Number(r[1]),
-                 from: r[2], to: r[3], item: item, size: size });
+                 from: r[2], to: r[3], item: item, size: size, who: wm ? wm[1].trim() : '' });
     });
   });
   return out;
@@ -88,7 +90,9 @@ function shpd_index_(lists) {
       var once = L.date + '|' + k + '-' + r.line + '|' + r.from;
       if (seen[once]) return;
       seen[once] = true;
-      var e = idx[k] = idx[k] || { 本数: 0, 日: [], 日別: {}, 範囲: [] };
+      var e = idx[k] = idx[k] || { 本数: 0, 日: [], 日別: {}, 範囲: [], 名前: '', サイズ: '' };
+      if (!e.名前 && r.who) e.名前 = r.who;
+      if (!e.サイズ && r.size) e.サイズ = r.size;
       e.本数 += r.qty;
       e.日別[L.date] = (e.日別[L.date] || 0) + r.qty;
       if (e.日.indexOf(L.date) === -1) e.日.push(L.date);
@@ -137,7 +141,7 @@ function shpd_checkedFolders_(now) {
 
 /* 1ファイルを文字にして行を読む（ファイルごとにキャッシュ） */
 function shpd_readFile_(f) {
-  var key = 'shpdF_' + f.id + '_' + String(f.modifiedTime || '').replace(/\D/g, '');
+  var key = 'shpdF2_' + f.id + '_' + String(f.modifiedTime || '').replace(/\D/g, '');
   var hit = nc_peek_(key);
   if (hit && hit.rows) return hit.rows;
   var file = DriveApp.getFileById(f.id), tmp = null, rows = [];
@@ -173,7 +177,7 @@ function getShipDone(force) {
         .forEach(function (f) {
           var date = shpd_fileDate_(f.name);
           if (!date || date < oldest) return;
-          var cached = nc_peek_('shpdF_' + f.id + '_' + String(f.modifiedTime || '').replace(/\D/g, ''));
+          var cached = nc_peek_('shpdF2_' + f.id + '_' + String(f.modifiedTime || '').replace(/\D/g, ''));
           if (!cached && Date.now() - start > SHPD_CONFIG.BUDGET_MS) { out.partial = true; return; }
           try {
             var rows = cached && cached.rows ? cached.rows : shpd_readFile_(f);

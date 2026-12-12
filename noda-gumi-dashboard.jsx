@@ -2032,24 +2032,28 @@ function HomeTab({ data, onGo, onRefresh }) {
 /* ---------- 受注：全部の注文（12/12 落合さん「大口の注文をなくして全部の注文だして配車済み引当済みわかるよぉにして」） ----------
    いちばん新しい受注出荷計画表のLP容器の注文ぜんぶを出荷希望日ごとに。配車表に依頼Noがあれば「配車 12/14 金田」、引当は 済／一部／まだ。
    日ごとにたためる（最初は今日から先の3日だけ開く）。上の絞り込みで「配車まだ」「引当まだ」だけにできる */
-const AO_FILTERS = [["all", "全部"], ["new", "新しい注文"], ["shipped", "出荷済み"], ["nodisp", "配車まだ"], ["noasg", "引当まだ"], ["50kg", "50kg"], ["20kg", "20kg"]];
+/* ★ 12/12 落合さん「注文おかし」：ふだんは出荷まだの注文だけ。出荷済みは「出荷済み」で見る（作業指示一覧表が正） */
+const AO_FILTERS = [["open", "出荷まだ"], ["new", "新しい注文"], ["shipped", "出荷済み"], ["nodisp", "配車まだ"], ["noasg", "引当まだ"], ["50kg", "50kg"], ["20kg", "20kg"]];
+const aoShipped_ = (o) => !!(o.出荷 && o.出荷.済);
 function allOrdersFilter_(list, f) {
-  return (list || []).filter((o) => f === "new" ? !!o.新しい : f === "shipped" ? !!o.出荷 : f === "nodisp" ? !o.配車 : f === "noasg" ? o.引当数 < o.本数 : f === "50kg" || f === "20kg" ? o.サイズ === f : true);
+  return (list || []).filter((o) => f === "shipped" ? !!o.出荷 : aoShipped_(o) ? false
+    : f === "new" ? !!o.新しい : f === "nodisp" ? !o.配車 : f === "noasg" ? o.引当数 < o.本数 : f === "50kg" || f === "20kg" ? o.サイズ === f : true);
 }
 function allOrdersDays_(list) {
   const g = {}, keys = [];
   (list || []).forEach((o) => { const k = o.希望日 || ""; if (!g[k]) { g[k] = []; keys.push(k); } g[k].push(o); });
   return keys.map((k) => ({ date: k, items: g[k], qty: g[k].reduce((a, o) => a + o.本数, 0),
-    disp: g[k].filter((o) => o.配車).length, asg: g[k].filter((o) => o.引当数 >= o.本数 && o.本数 > 0).length }));
+    disp: g[k].filter((o) => o.配車 || aoShipped_(o)).length, asg: g[k].filter((o) => o.引当数 >= o.本数 && o.本数 > 0).length,
+    ship: g[k].filter(aoShipped_).length }));
 }
 /* 日ごとのまとまりを月ごとに（純関数）。by はサイズ別の本数（たたんだときに出す） */
 function allOrdersMonths_(days) {
   const g = {}, keys = [];
   (days || []).forEach((d) => {
     const k = d.date ? d.date.slice(0, 7) : "";
-    if (!g[k]) { g[k] = { month: k, label: k ? Number(k.slice(0, 4)) + "年" + Number(k.slice(5, 7)) + "月" : "日付なし", days: [], count: 0, qty: 0, disp: 0, asg: 0, size: {} }; keys.push(k); }
+    if (!g[k]) { g[k] = { month: k, label: k ? Number(k.slice(0, 4)) + "年" + Number(k.slice(5, 7)) + "月" : "日付なし", days: [], count: 0, qty: 0, disp: 0, asg: 0, ship: 0, size: {} }; keys.push(k); }
     const m = g[k];
-    m.days.push(d); m.count += d.items.length; m.qty += d.qty; m.disp += d.disp; m.asg += d.asg;
+    m.days.push(d); m.count += d.items.length; m.qty += d.qty; m.disp += d.disp; m.asg += d.asg; m.ship += d.ship || 0;
     d.items.forEach((o) => { const z = o.サイズ || "その他"; m.size[z] = (m.size[z] || 0) + o.本数; });
   });
   return keys.map((k) => {
@@ -2060,7 +2064,7 @@ function allOrdersMonths_(days) {
 }
 function AllOrders({ ow }) {
   const { data, busy, err, load } = ow;
-  const [f, setF] = useState("all");
+  const [f, setF] = useState("open");
   const [open, setOpen] = useState({});
   const [mOpen, setMOpen] = useState({});   // ★ 12/12「月でタブを畳める様にして」：月ごとにたためる
   const W = ["日", "月", "火", "水", "木", "金", "土"];
@@ -2098,10 +2102,13 @@ function AllOrders({ ow }) {
       {all && (
         <div>
           <div className="flex gap-1.5 tabular-nums" style={{ marginTop: 8 }} data-ao-sum="1">
-            {[["注文", fmt(c.全部) + "件", c.指図書 ? "うち指図書 " + fmt(c.指図書) + "件" : fmt(c.全部本数) + "本", NAVY],
-              ["出荷済み", data.shipDoneOk ? fmt(all.filter((o) => o.出荷 && o.出荷.済).length) + "件" : "—", data.shipDoneOk ? "一部 " + fmt(all.filter((o) => o.出荷 && !o.出荷.済).length) + "件" : "一覧表が読めません", "#166534"],
-              ["配車済み", fmt(c.配車済) + "件", data.dispatchOk ? "配車表に番号" : "配車表が読めません", "#0369a1"],
-              ["引当済み", fmt(all.filter((o) => o.引当数 >= o.本数 && o.本数 > 0).length) + "件", "一部 " + fmt(all.filter((o) => o.引当数 > 0 && o.引当数 < o.本数).length) + "件", "#15803d"]].map(([k, v, sub, col]) => (
+            {(() => {
+              const op = all.filter((o) => !aoShipped_(o)), sh = all.filter(aoShipped_);
+              return [["出荷まだ", fmt(op.length) + "件", fmt(op.reduce((t, o) => t + o.本数, 0)) + "本", NAVY],
+                ["出荷済み", data.shipDoneOk ? fmt(sh.length) + "件" : "—", data.shipDoneOk ? fmt(sh.reduce((t, o) => t + o.本数, 0)) + "本" : "一覧表が読めません", "#166534"],
+                ["配車済み", fmt(op.filter((o) => o.配車).length) + "件", data.dispatchOk ? "出荷まだ分" : "配車表が読めません", "#0369a1"],
+                ["引当済み", fmt(op.filter((o) => o.引当数 >= o.本数 && o.本数 > 0).length) + "件", "一部 " + fmt(op.filter((o) => o.引当数 > 0 && o.引当数 < o.本数).length) + "件", "#15803d"]];
+            })().map(([k, v, sub, col]) => (
               <div key={k} className="rounded-md border border-slate-200" style={{ flex: 1, minWidth: 0, padding: "6px 6px" }}>
                 <div className="text-[10px] text-slate-500">{k}</div>
                 <div className="font-bold" style={{ color: col, fontSize: 15 }}>{v}</div>
@@ -2113,7 +2120,7 @@ function AllOrders({ ow }) {
             {AO_FILTERS.map(([k, lab]) => (
               <button key={k} type="button" data-ao-filter={k} onClick={() => setF(k)} className="text-[11px] px-2 py-1 rounded-md border"
                 style={{ borderColor: f === k ? NAVY : "#cbd5e1", background: f === k ? NAVY : "#fff", color: f === k ? "#fff" : "#475569" }}>
-                {lab}{k === "new" && data.allNew ? "（" + all.filter((o) => o.新しい).length + "）" : k === "shipped" && data.shipDoneOk ? "（" + all.filter((o) => o.出荷).length + "）" : ""}</button>
+                {lab}{k === "new" && data.allNew ? "（" + allOrdersFilter_(all, "new").length + "）" : k === "shipped" && data.shipDoneOk ? "（" + all.filter((o) => o.出荷).length + "）" : ""}</button>
             ))}
             {days.length > 0 && (
               <button type="button" data-ao-all="1" className="text-[11px] px-2 py-1 rounded-md" style={{ marginLeft: "auto", background: "#f1f5f9", color: NAVY, border: "none" }}
@@ -2121,7 +2128,7 @@ function AllOrders({ ow }) {
             )}
           </div>
           {f === "shipped" && <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }} data-ao-shipnote="1">
-            {data.shipDoneOk ? "チェック済の作業指示一覧表（最後は " + md(data.shipDoneLast) + "）に載った注文" : "作業指示一覧表が読めていません"}</p>}
+            {data.shipDoneOk ? "作業指示一覧表（チェック済・出荷日超過。最後は " + md(data.shipDoneLast) + "）に載った注文。名前と本数は一覧表のとおり" : "作業指示一覧表が読めていません"}</p>}
           {f === "new" && data.prevFile && <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }} data-ao-newfrom="1">前の計画表（{data.prevFile.replace(/^受注出荷計画表/, "").replace(/\.pdf$/i, "")}）に無かった注文</p>}
           {days.length === 0 && <p className="text-[11px] text-slate-500" style={{ marginTop: 8 }}>{f === "new" && !data.allNew ? "前の計画表が無いので、新しい注文は出せません" : f === "new" ? "前の計画表から増えた注文はありません" : f === "shipped" ? "計画表に残っている注文で、出荷済みのものはありません" : "当てはまる注文はありません"}</p>}
           <div style={{ marginTop: 6 }}>
@@ -2134,12 +2141,12 @@ function AllOrders({ ow }) {
                     <span className="flex items-baseline gap-2 flex-wrap">
                       <span className="text-[13px] font-bold">{m.label}</span>
                       <span className="text-[11px] tabular-nums" style={{ color: "#cbd5e1" }}>{m.count}件・{fmt(m.qty)}本</span>
-                      <span className="text-[11px] tabular-nums" style={{ marginLeft: "auto", color: "#e2e8f0" }}>配車 {m.disp}/{m.count}・引当 {m.asg}/{m.count} {mon ? "▲" : "▼"}</span>
+                      <span className="text-[11px] tabular-nums" style={{ marginLeft: "auto", color: "#e2e8f0" }}>{f === "shipped" ? "出荷 " + m.ship + "/" + m.count : "配車 " + m.disp + "/" + m.count + "・引当 " + m.asg + "/" + m.count} {mon ? "▲" : "▼"}</span>
                     </span>
                     {!mon && m.by && <span className="block text-[11px] tabular-nums" style={{ color: "#cbd5e1" }}>{m.by}</span>}
                   </button>
                   {mon && m.days.map((d) => {
-              const past = d.date && d.date < today, on = isOpen(d.date);
+              const past = d.date && d.date < today && d.ship < d.items.length, on = isOpen(d.date);
               return (
                 <div key={d.date} className="border-t border-slate-100" data-ao-day={d.date}>
                   <button type="button" onClick={() => setOpen(Object.assign({}, open, { [d.date]: !on }))} className="w-full text-left flex items-baseline gap-2 flex-wrap"
@@ -2148,7 +2155,7 @@ function AllOrders({ ow }) {
                     {past && <span className="text-[10px] font-semibold" style={{ color: "#c2410c" }}>希望日を過ぎた</span>}
                     <span className="text-[11px] text-slate-500 tabular-nums">{d.items.length}件・{fmt(d.qty)}本</span>
                     <span className="text-[11px] tabular-nums" style={{ marginLeft: "auto", color: "#475569" }}>
-                      配車 {d.disp}/{d.items.length}・引当 {d.asg}/{d.items.length} {on ? "▲" : "▼"}</span>
+                      {f === "shipped" ? "出荷 " + d.ship + "/" + d.items.length : "配車 " + d.disp + "/" + d.items.length + "・引当 " + d.asg + "/" + d.items.length} {on ? "▲" : "▼"}</span>
                   </button>
                   {on && d.items.map((o, i) => {
                     const full = o.引当数 >= o.本数 && o.本数 > 0;
@@ -2156,15 +2163,15 @@ function AllOrders({ ow }) {
                       <div key={i} className="flex items-start gap-2" style={{ padding: "4px 0 4px 4px", borderTop: i ? "1px dashed #f1f5f9" : "none" }} data-ao-row={o.依頼No}>
                         <span className="text-[12px] font-semibold shrink-0 tabular-nums" style={{ color: VIZ.ink, minWidth: 40 }}>{o.サイズ || "—"}</span>
                         <span className="min-w-0" style={{ flex: 1 }}>
-                          <span className="block text-[12px] truncate" style={{ color: VIZ.ink }}>{o.出荷先}</span>
-                          <span className="block text-[10px] text-slate-500 truncate">{o.依頼No}{o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : ""}{o.住所 ? "・" + o.住所 : ""}</span>
+                          <span className="block text-[12px] truncate" style={{ color: VIZ.ink }}>{o.出荷先 || o.住所 || "（出荷先不明）"}</span>
+                          <span className="block text-[10px] text-slate-500 truncate">{o.依頼No}{o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : ""}{o.住所 && o.出荷先 ? "・" + o.住所 : ""}</span>
                           <span className="flex gap-1 flex-wrap" style={{ marginTop: 2 }}>
                             {o.出荷 && (o.出荷.済 ? badge("✓出荷済 " + md(o.出荷.日), "#15803d", "#fff", "s")
                               : badge("一部出荷 " + fmt(o.出荷.本数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "s"))}
                             {o.新しい && badge("新しい", "#dcfce7", "#15803d", "n")}
                             {o.配車 ? badge("配車 " + md(o.配車[0].日) + " " + o.配車[0].車 + (o.配車.length > 1 ? " ほか" : ""), "#e0f2fe", "#0369a1", "d")
-                              : badge(data.dispatchOk ? "配車まだ" : "配車 —", "#f1f5f9", "#64748b", "d")}
-                            {o.指図書 ? badge("指図書あり", "#ede9fe", "#6d28d9", "a")
+                              : aoShipped_(o) ? null : badge(data.dispatchOk ? "配車まだ" : "配車 —", "#f1f5f9", "#64748b", "d")}
+                            {aoShipped_(o) ? null : o.指図書 ? badge("指図書あり", "#ede9fe", "#6d28d9", "a")
                               : full ? badge("引当済", "#dcfce7", "#15803d", "a")
                               : o.引当数 > 0 ? badge("引当 " + fmt(o.引当数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "a")
                               : badge("引当まだ", "#f1f5f9", "#64748b", "a")}

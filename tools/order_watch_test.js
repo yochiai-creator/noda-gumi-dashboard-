@@ -111,9 +111,9 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
   let rows;
   let t = await page.evaluate(() => (document.querySelector('[data-all-orders]') || {}).innerText || '');
   chk('★大口の注文は無い', !/大口の注文/.test(await page.evaluate(() => document.body.innerText)) && !(await page.$('[data-big-orders]')));
-  chk('★注文・配車済み・引当済みの件数', /注文\s+3件\s+うち指図書 1件/.test(t) && /配車済み\s+2件/.test(t) && /引当済み\s+3件\s+一部 1件/.test(t), t);
-  chk('★日ごと（配車 n/m・引当 n/m）と、行ごとの 配車・引当', /12\/15（火）[\s\S]*2件・300本[\s\S]*配車 1\/2・引当 1\/2/.test(t) && /花川エネルギーセンタ[\s\S]*配車 12\/15 10ｔ平 ①[\s\S]*引当済/.test(t) && /トーエル 土浦[\s\S]*配車まだ[\s\S]*引当 40\/100/.test(t) && /セントラルガス小山[\s\S]*配車 12\/16 10ｔ平 金田[\s\S]*引当まだ/.test(t), t);
-  chk('★月ごとの見出し（件数・本数・配車・引当）。来月はたたんで、サイズ別だけ', /2026年12月\s+3件・700本\s+配車 2\/3・引当 1\/3 ▲/.test(t) && /2027年1月\s+2件・220本\s+配車 2\/2・引当 2\/2 ▼\s+50kg 220本/.test(t) && !/一月商店/.test(t), t);
+  chk('★ふだんは出荷まだだけ：出荷まだ・出荷済み・配車済み・引当済みの件数', /出荷まだ\s+3件\s+620本/.test(t) && /出荷済み\s+2件\s+300本/.test(t) && /配車済み\s+2件\s+出荷まだ分/.test(t) && /引当済み\s+1件\s+一部 1件/.test(t) && !/花川エネルギーセンタ/.test(t), t);
+  chk('★日ごと（配車 n/m・引当 n/m）と、行ごとの 配車・引当・一部出荷', /12\/15（火）[\s\S]*1件・100本[\s\S]*配車 0\/1・引当 0\/1/.test(t) && /トーエル 土浦[\s\S]*配車まだ[\s\S]*引当 40\/100/.test(t) && /セントラルガス小山[\s\S]*一部出荷 150\/400[\s\S]*配車 12\/16 10ｔ平 金田[\s\S]*引当まだ/.test(t), t);
+  chk('★月ごとの見出し（件数・本数・配車・引当）。来月はたたんで、サイズ別だけ', /2026年12月\s+2件・500本\s+配車 1\/2・引当 0\/2 ▲/.test(t) && /2027年1月\s+1件・120本\s+配車 1\/1・引当 1\/1 ▼\s+50kg 120本/.test(t) && !/一月商店/.test(t), t);
   await page.$eval('[data-ao-month-btn="2027-01"]', (e) => e.click()); await page.waitForTimeout(100);
   await page.$eval('[data-ao-month-btn="2026-12"]', (e) => e.click()); await page.waitForTimeout(100);
   t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
@@ -124,12 +124,12 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
   await page.$eval('[data-ao-filter="new"]', (e) => e.click()); await page.waitForTimeout(100);
   rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
   t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
-  chk('★新しい注文のタブ（件数・前の計画表・日を全部開く・「新しい」印）', rows === '26-30900,26-70472' && /新しい注文（2）/.test(t) && /前の計画表（\(26\.12\.3受注終了分\)）に無かった注文/.test(t) && /新しい/.test(t), { rows, t });
+  chk('★新しい注文のタブ（出荷まだ分・件数・前の計画表・「新しい」印）', rows === '26-30900' && /新しい注文（1）/.test(t) && /前の計画表（\(26\.12\.3受注終了分\)）に無かった注文/.test(t) && /新しい/.test(t), { rows, t });
   await page.screenshot({ path: SP + '/all_orders_new.png' });
   await page.$eval('[data-ao-filter="shipped"]', (e) => e.click()); await page.waitForTimeout(100);
   rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
   t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
-  chk('★出荷済みのタブ（件数・一覧表の日・出荷済／一部出荷の印）', rows === '26-70472,26-30828,26-30792' && /出荷済み（3）/.test(t) && /ＨＥ関東 小山[\s\S]*✓出荷済 1\/12[\s\S]*指図書あり/.test(t) && /最後は 12\/8/.test(t) && /花川エネルギーセンタ[\s\S]*✓出荷済 12\/8/.test(t) && /セントラルガス小山[\s\S]*一部出荷 150\/400/.test(t) && /出荷済み\s+2件\s+一部 1件/.test(t), { rows, t });
+  chk('★出荷済みのタブ（件数・一覧表の日・出荷済／一部出荷・見出しは出荷 n/m・配車まだ／指図書ありは出さない）', rows === '26-70472,26-30828,26-30792' && /出荷済み（3）/.test(t) && /ＨＥ関東 小山[\s\S]*✓出荷済 1\/12/.test(t) && !/✓出荷済[^\n]*\n(配車 [^\n]*\n)?(指図書あり|配車まだ|引当)/.test(t) && /最後は 12\/8/.test(t) && /花川エネルギーセンタ[\s\S]*✓出荷済 12\/8/.test(t) && /セントラルガス小山[\s\S]*一部出荷 150\/400/.test(t) && /12\/15（火）[\s\S]*出荷 1\/1/.test(t) && /2027年1月\s+1件・100本\s+出荷 1\/1/.test(t) && !/希望日を過ぎた/.test(t), { rows, t });
   await page.screenshot({ path: SP + '/all_orders_shipped.png' });
   await page.$eval('[data-ao-filter="nodisp"]', (e) => e.click()); await page.waitForTimeout(100);
   rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
@@ -137,7 +137,7 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
   await page.$eval('[data-ao-filter="noasg"]', (e) => e.click()); await page.waitForTimeout(100);
   rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
   chk('★「引当まだ」（一部も入る）', rows === '26-30900,26-30828', rows);
-  await page.$eval('[data-ao-filter="all"]', (e) => e.click()); await page.waitForTimeout(100);
+  await page.$eval('[data-ao-filter="open"]', (e) => e.click()); await page.waitForTimeout(100);
   await page.evaluate(() => document.querySelector('[data-all-orders]').scrollIntoView());
   await page.screenshot({ path: SP + '/all_orders.png' });
   chk('★開いたら1回読む', JSON.stringify(await page.evaluate(() => window.__calls)) === '[false]', await page.evaluate(() => window.__calls));

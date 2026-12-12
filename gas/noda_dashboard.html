@@ -4206,9 +4206,11 @@ function HomeTab({
 /* ---------- 受注：全部の注文（12/12 落合さん「大口の注文をなくして全部の注文だして配車済み引当済みわかるよぉにして」） ----------
    いちばん新しい受注出荷計画表のLP容器の注文ぜんぶを出荷希望日ごとに。配車表に依頼Noがあれば「配車 12/14 金田」、引当は 済／一部／まだ。
    日ごとにたためる（最初は今日から先の3日だけ開く）。上の絞り込みで「配車まだ」「引当まだ」だけにできる */
-const AO_FILTERS = [["all", "全部"], ["new", "新しい注文"], ["shipped", "出荷済み"], ["nodisp", "配車まだ"], ["noasg", "引当まだ"], ["50kg", "50kg"], ["20kg", "20kg"]];
+/* ★ 12/12 落合さん「注文おかし」：ふだんは出荷まだの注文だけ。出荷済みは「出荷済み」で見る（作業指示一覧表が正） */
+const AO_FILTERS = [["open", "出荷まだ"], ["new", "新しい注文"], ["shipped", "出荷済み"], ["nodisp", "配車まだ"], ["noasg", "引当まだ"], ["50kg", "50kg"], ["20kg", "20kg"]];
+const aoShipped_ = o => !!(o.出荷 && o.出荷.済);
 function allOrdersFilter_(list, f) {
-  return (list || []).filter(o => f === "new" ? !!o.新しい : f === "shipped" ? !!o.出荷 : f === "nodisp" ? !o.配車 : f === "noasg" ? o.引当数 < o.本数 : f === "50kg" || f === "20kg" ? o.サイズ === f : true);
+  return (list || []).filter(o => f === "shipped" ? !!o.出荷 : aoShipped_(o) ? false : f === "new" ? !!o.新しい : f === "nodisp" ? !o.配車 : f === "noasg" ? o.引当数 < o.本数 : f === "50kg" || f === "20kg" ? o.サイズ === f : true);
 }
 function allOrdersDays_(list) {
   const g = {},
@@ -4225,8 +4227,9 @@ function allOrdersDays_(list) {
     date: k,
     items: g[k],
     qty: g[k].reduce((a, o) => a + o.本数, 0),
-    disp: g[k].filter(o => o.配車).length,
-    asg: g[k].filter(o => o.引当数 >= o.本数 && o.本数 > 0).length
+    disp: g[k].filter(o => o.配車 || aoShipped_(o)).length,
+    asg: g[k].filter(o => o.引当数 >= o.本数 && o.本数 > 0).length,
+    ship: g[k].filter(aoShipped_).length
   }));
 }
 /* 日ごとのまとまりを月ごとに（純関数）。by はサイズ別の本数（たたんだときに出す） */
@@ -4244,6 +4247,7 @@ function allOrdersMonths_(days) {
         qty: 0,
         disp: 0,
         asg: 0,
+        ship: 0,
         size: {}
       };
       keys.push(k);
@@ -4254,6 +4258,7 @@ function allOrdersMonths_(days) {
     m.qty += d.qty;
     m.disp += d.disp;
     m.asg += d.asg;
+    m.ship += d.ship || 0;
     d.items.forEach(o => {
       const z = o.サイズ || "その他";
       m.size[z] = (m.size[z] || 0) + o.本数;
@@ -4274,7 +4279,7 @@ function AllOrders({
     err,
     load
   } = ow;
-  const [f, setF] = useState("all");
+  const [f, setF] = useState("open");
   const [open, setOpen] = useState({});
   const [mOpen, setMOpen] = useState({}); // ★ 12/12「月でタブを畳める様にして」：月ごとにたためる
   const W = ["日", "月", "火", "水", "木", "金", "土"];
@@ -4357,7 +4362,11 @@ function AllOrders({
       marginTop: 8
     },
     "data-ao-sum": "1"
-  }, [["注文", fmt(c.全部) + "件", c.指図書 ? "うち指図書 " + fmt(c.指図書) + "件" : fmt(c.全部本数) + "本", NAVY], ["出荷済み", data.shipDoneOk ? fmt(all.filter(o => o.出荷 && o.出荷.済).length) + "件" : "—", data.shipDoneOk ? "一部 " + fmt(all.filter(o => o.出荷 && !o.出荷.済).length) + "件" : "一覧表が読めません", "#166534"], ["配車済み", fmt(c.配車済) + "件", data.dispatchOk ? "配車表に番号" : "配車表が読めません", "#0369a1"], ["引当済み", fmt(all.filter(o => o.引当数 >= o.本数 && o.本数 > 0).length) + "件", "一部 " + fmt(all.filter(o => o.引当数 > 0 && o.引当数 < o.本数).length) + "件", "#15803d"]].map(([k, v, sub, col]) => /*#__PURE__*/React.createElement("div", {
+  }, (() => {
+    const op = all.filter(o => !aoShipped_(o)),
+      sh = all.filter(aoShipped_);
+    return [["出荷まだ", fmt(op.length) + "件", fmt(op.reduce((t, o) => t + o.本数, 0)) + "本", NAVY], ["出荷済み", data.shipDoneOk ? fmt(sh.length) + "件" : "—", data.shipDoneOk ? fmt(sh.reduce((t, o) => t + o.本数, 0)) + "本" : "一覧表が読めません", "#166534"], ["配車済み", fmt(op.filter(o => o.配車).length) + "件", data.dispatchOk ? "出荷まだ分" : "配車表が読めません", "#0369a1"], ["引当済み", fmt(op.filter(o => o.引当数 >= o.本数 && o.本数 > 0).length) + "件", "一部 " + fmt(op.filter(o => o.引当数 > 0 && o.引当数 < o.本数).length) + "件", "#15803d"]];
+  })().map(([k, v, sub, col]) => /*#__PURE__*/React.createElement("div", {
     key: k,
     className: "rounded-md border border-slate-200",
     style: {
@@ -4391,7 +4400,7 @@ function AllOrders({
       background: f === k ? NAVY : "#fff",
       color: f === k ? "#fff" : "#475569"
     }
-  }, lab, k === "new" && data.allNew ? "（" + all.filter(o => o.新しい).length + "）" : k === "shipped" && data.shipDoneOk ? "（" + all.filter(o => o.出荷).length + "）" : "")), days.length > 0 && /*#__PURE__*/React.createElement("button", {
+  }, lab, k === "new" && data.allNew ? "（" + allOrdersFilter_(all, "new").length + "）" : k === "shipped" && data.shipDoneOk ? "（" + all.filter(o => o.出荷).length + "）" : "")), days.length > 0 && /*#__PURE__*/React.createElement("button", {
     type: "button",
     "data-ao-all": "1",
     className: "text-[11px] px-2 py-1 rounded-md",
@@ -4419,7 +4428,7 @@ function AllOrders({
       marginTop: 6
     },
     "data-ao-shipnote": "1"
-  }, data.shipDoneOk ? "チェック済の作業指示一覧表（最後は " + md(data.shipDoneLast) + "）に載った注文" : "作業指示一覧表が読めていません"), f === "new" && data.prevFile && /*#__PURE__*/React.createElement("p", {
+  }, data.shipDoneOk ? "作業指示一覧表（チェック済・出荷日超過。最後は " + md(data.shipDoneLast) + "）に載った注文。名前と本数は一覧表のとおり" : "作業指示一覧表が読めていません"), f === "new" && data.prevFile && /*#__PURE__*/React.createElement("p", {
     className: "text-[10px] text-slate-400",
     style: {
       marginTop: 6
@@ -4470,13 +4479,13 @@ function AllOrders({
         marginLeft: "auto",
         color: "#e2e8f0"
       }
-    }, "\u914D\u8ECA ", m.disp, "/", m.count, "\u30FB\u5F15\u5F53 ", m.asg, "/", m.count, " ", mon ? "▲" : "▼")), !mon && m.by && /*#__PURE__*/React.createElement("span", {
+    }, f === "shipped" ? "出荷 " + m.ship + "/" + m.count : "配車 " + m.disp + "/" + m.count + "・引当 " + m.asg + "/" + m.count, " ", mon ? "▲" : "▼")), !mon && m.by && /*#__PURE__*/React.createElement("span", {
       className: "block text-[11px] tabular-nums",
       style: {
         color: "#cbd5e1"
       }
     }, m.by)), mon && m.days.map(d => {
-      const past = d.date && d.date < today,
+      const past = d.date && d.date < today && d.ship < d.items.length,
         on = isOpen(d.date);
       return /*#__PURE__*/React.createElement("div", {
         key: d.date,
@@ -4511,7 +4520,7 @@ function AllOrders({
           marginLeft: "auto",
           color: "#475569"
         }
-      }, "\u914D\u8ECA ", d.disp, "/", d.items.length, "\u30FB\u5F15\u5F53 ", d.asg, "/", d.items.length, " ", on ? "▲" : "▼")), on && d.items.map((o, i) => {
+      }, f === "shipped" ? "出荷 " + d.ship + "/" + d.items.length : "配車 " + d.disp + "/" + d.items.length + "・引当 " + d.asg + "/" + d.items.length, " ", on ? "▲" : "▼")), on && d.items.map((o, i) => {
         const full = o.引当数 >= o.本数 && o.本数 > 0;
         return /*#__PURE__*/React.createElement("div", {
           key: i,
@@ -4537,14 +4546,14 @@ function AllOrders({
           style: {
             color: VIZ.ink
           }
-        }, o.出荷先), /*#__PURE__*/React.createElement("span", {
+        }, o.出荷先 || o.住所 || "（出荷先不明）"), /*#__PURE__*/React.createElement("span", {
           className: "block text-[10px] text-slate-500 truncate"
-        }, o.依頼No, o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : "", o.住所 ? "・" + o.住所 : ""), /*#__PURE__*/React.createElement("span", {
+        }, o.依頼No, o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : "", o.住所 && o.出荷先 ? "・" + o.住所 : ""), /*#__PURE__*/React.createElement("span", {
           className: "flex gap-1 flex-wrap",
           style: {
             marginTop: 2
           }
-        }, o.出荷 && (o.出荷.済 ? badge("✓出荷済 " + md(o.出荷.日), "#15803d", "#fff", "s") : badge("一部出荷 " + fmt(o.出荷.本数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "s")), o.新しい && badge("新しい", "#dcfce7", "#15803d", "n"), o.配車 ? badge("配車 " + md(o.配車[0].日) + " " + o.配車[0].車 + (o.配車.length > 1 ? " ほか" : ""), "#e0f2fe", "#0369a1", "d") : badge(data.dispatchOk ? "配車まだ" : "配車 —", "#f1f5f9", "#64748b", "d"), o.指図書 ? badge("指図書あり", "#ede9fe", "#6d28d9", "a") : full ? badge("引当済", "#dcfce7", "#15803d", "a") : o.引当数 > 0 ? badge("引当 " + fmt(o.引当数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "a") : badge("引当まだ", "#f1f5f9", "#64748b", "a"))), /*#__PURE__*/React.createElement("span", {
+        }, o.出荷 && (o.出荷.済 ? badge("✓出荷済 " + md(o.出荷.日), "#15803d", "#fff", "s") : badge("一部出荷 " + fmt(o.出荷.本数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "s")), o.新しい && badge("新しい", "#dcfce7", "#15803d", "n"), o.配車 ? badge("配車 " + md(o.配車[0].日) + " " + o.配車[0].車 + (o.配車.length > 1 ? " ほか" : ""), "#e0f2fe", "#0369a1", "d") : aoShipped_(o) ? null : badge(data.dispatchOk ? "配車まだ" : "配車 —", "#f1f5f9", "#64748b", "d"), aoShipped_(o) ? null : o.指図書 ? badge("指図書あり", "#ede9fe", "#6d28d9", "a") : full ? badge("引当済", "#dcfce7", "#15803d", "a") : o.引当数 > 0 ? badge("引当 " + fmt(o.引当数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "a") : badge("引当まだ", "#f1f5f9", "#64748b", "a"))), /*#__PURE__*/React.createElement("span", {
           className: "text-[13px] font-bold tabular-nums shrink-0",
           style: {
             color: VIZ.ink

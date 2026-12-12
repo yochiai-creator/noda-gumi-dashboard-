@@ -181,6 +181,12 @@ function ordw_instructed_(sz, cur, disp, shipIdx) {
       // ★ 数量0の指図書（12/7 26-80039 など）は「載った本数 ≥ 0」で出荷済みにしない
       if (on > 0 && on >= v.本数) v.出荷 = { 済: true, 本数: on, 日: v.希望日 };
       else if (e && total[k] > 0 && e.本数 >= total[k]) v.出荷 = { 済: true, 本数: v.本数, 日: e.日[e.日.length - 1] };
+      /* ★ 12/12 落合さん「注文おかし」：出荷済みは作業指示一覧表を正とする。名前は一覧表の「マーク名称 出荷先」
+           （指図書の出荷先名は空いていたり化けていたりする）、本数はその日に一覧表に載った本数 */
+      if (v.出荷 && v.出荷.済) {
+        if (e && e.名前) v.出荷先 = e.名前;
+        if (on > 0) { v.指図書本数 = v.本数; v.本数 = on; v.引当数 = on; }
+      }
       else if (on > 0) v.出荷 = { 済: false, 本数: on, 日: v.希望日 };
     }
     return v;
@@ -239,7 +245,7 @@ function ordw_days_(from, to) {
 
 /* 画面から */
 function getOrderWatch(force) {
-  return nc_cached_('orderWatch7', force, 2400, function () {
+  return nc_cached_('orderWatch8', force, 2400, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 file: '', prevFile: '', changes: null, assigned: [], all: [], dispatchOk: false, shipDoneOk: false, shipDoneLast: '', overdue: [], counts: {}, notes: [] };
