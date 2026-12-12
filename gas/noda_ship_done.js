@@ -9,6 +9,8 @@
  * ★ どこを見るのか（12/12 Drive で確かめた）
  *     ◆チェック完了 / 2026年 / 12月 / 作業指示一覧表 / 26.12.08_作業指示一覧表.pdf   … チェック済（書き込みアプリが置く）
  *     ◆容器種類別 / 作業指示一覧表 / 26.12.16_作業指示一覧表.pdf                     … チェック前（ここは見ない）
+ *     '004_要確認 / 出荷日超過 / 26.12.09_作業指示一覧表.pdf                        … チェックされずに出荷日が過ぎたもの。
+ *       12/12 落合さん「出荷済みだよ」で、これも出荷済み（出荷日超過）として数える
  *   名前は「YY.MM.DD_作業指示一覧表.pdf」。出し直しは「…_作業指示一覧表_2.pdf」。
  *   チェックは出荷日の朝（8時ごろ）に付いている（11/20・11/27・12/4・12/8 の作成時刻）＝積み込みの確認。
  *
@@ -25,14 +27,17 @@
  *   ・数量の合計が注文の本数以上なら「出荷済み」、足りなければ「一部出荷 x/y」
  *   容器番号の範囲は行ごとに残す（あとで容器単位にしたくなったとき・確かめるとき用）。
  *
- * 30分キャッシュ（shipDone1。読み終わっていなければ5分）。先読み（30分おき）で作る。PDFを文字にするのは1ファイル数秒かかるので、ファイルごとに
+ * 30分キャッシュ（shipDone2。読み終わっていなければ5分）。先読み（30分おき）で作る。PDFを文字にするのは1ファイル数秒かかるので、ファイルごとに
  * id＋更新日時で6時間キャッシュ（shpdF_…）。名前の衝突に注意：内部関数はすべて shpd_ 接頭辞。
  */
 
 var SHPD_CONFIG = {
   FOLDER_NAME: '作業指示一覧表',
+  // ★ 12/12 落合さん「出荷済みだよ」：チェックされないまま出荷日が過ぎた一覧表は、振り分けが次の朝に
+  //   '004_要確認 / 出荷日超過 に移す（12/1・12/9・12/10・12/11 がそうだった）。これも出荷済みとして数える
+  OVERDUE_FOLDER: '1-r5wN5162_n3cXa6iHh8b9d1l-KRIeSN',
   MONTHS_BACK: 2,      // 今月と、その前の2か月（計画表に残っている古い注文のため）
-  CACHE: 'shipDone1',
+  CACHE: 'shipDone2',   // 12/12 出荷日超過も足した
   TTL: 1800,
   FILE_TTL: 21600,
   BUDGET_MS: 150000    // 1回で文字にする時間の上限。超えたら残りは次の回（先読みが30分おき）
@@ -108,6 +113,13 @@ function shpd_onDate_(idx, no, eda, date) {
 
 // ===== Drive =====
 
+/* 読む一番古い日（今月と前の2か月の1日） */
+function shpd_oldest_(now) {
+  var y = Number(Utilities.formatDate(now, 'Asia/Tokyo', 'yyyy')), m = Number(Utilities.formatDate(now, 'Asia/Tokyo', 'M')) - SHPD_CONFIG.MONTHS_BACK;
+  while (m < 1) { m += 12; y -= 1; }
+  return y + '-' + (m < 10 ? '0' : '') + m + '-01';
+}
+
 function shpd_checkedFolders_(now) {
   var y = Number(Utilities.formatDate(now, 'Asia/Tokyo', 'yyyy'));
   var m = Number(Utilities.formatDate(now, 'Asia/Tokyo', 'M'));
@@ -151,17 +163,22 @@ function getShipDone(force) {
   var start = Date.now();
   try {
     var lists = [];
-    shpd_checkedFolders_(new Date()).forEach(function (fid) {
+    var now = new Date();
+    var oldest = shpd_oldest_(now);
+    var folders = shpd_checkedFolders_(now).map(function (id) { return { id: id, src: 'チェック済' }; });
+    folders.push({ id: SHPD_CONFIG.OVERDUE_FOLDER, src: '出荷日超過' });
+    folders.forEach(function (fo) {
+      var fid = fo.id;
       ychk_list_("'" + fid + "' in parents and mimeType = 'application/pdf' and trashed = false", 'id, name, modifiedTime')
         .forEach(function (f) {
           var date = shpd_fileDate_(f.name);
-          if (!date) return;
+          if (!date || date < oldest) return;
           var cached = nc_peek_('shpdF_' + f.id + '_' + String(f.modifiedTime || '').replace(/\D/g, ''));
           if (!cached && Date.now() - start > SHPD_CONFIG.BUDGET_MS) { out.partial = true; return; }
           try {
             var rows = cached && cached.rows ? cached.rows : shpd_readFile_(f);
             lists.push({ date: date, name: f.name, rows: rows });
-            out.files.push({ date: date, name: f.name, rows: rows.length });
+            out.files.push({ date: date, name: f.name, rows: rows.length, src: fo.src });
           } catch (e1) { out.notes.push(f.name + ' が読めませんでした'); }
         });
     });
