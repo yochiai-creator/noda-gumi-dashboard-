@@ -28,9 +28,13 @@
 
 var ORDW_CONFIG = { LIST_MAX: 80, ASSIGNED_MAX: 300, SASHIZU_PAST_DAYS: 14 };
 
-/* 注文の鍵（純関数）。依頼No-枝番と品名（同じ依頼No・枝番に品名ちがいがあることがある） */
+/* 注文の鍵（純関数）。依頼No-枝番とサイズ。
+   ★ 12/12 落合さん「これ新しいわけじゃないよな？」：前は品名を丸ごと鍵にしていた。計画表のPDFの並びで
+     O.No.（「26-123-0G」）が品名にくっついたり、品名が次の行に回ったりして、同じ注文（26-61117 など）が
+     日によって別の鍵になり「新しい」に出ていた。品名からはサイズだけ取る（同じ依頼No・枝番に品名ちがいが
+     あるのはサイズちがいのとき） */
 function ordw_key_(o) {
-  return String(o.orderNo || '') + '-' + String(o.eda == null ? '' : o.eda) + '|' + String(o.name || '').replace(/[\s　]+/g, '');
+  return String(o.orderNo || '') + '-' + String(o.eda == null ? '' : Number(o.eda)) + '|' + (srdy_size_(o.name) || '');
 }
 
 /* 前の計画表と今の計画表を比べる（純関数）。shipNos: 指図書が出ている依頼No（年度付き）→ 出荷希望日 */
@@ -235,7 +239,7 @@ function ordw_days_(from, to) {
 
 /* 画面から */
 function getOrderWatch(force) {
-  return nc_cached_('orderWatch6', force, 2400, function () {
+  return nc_cached_('orderWatch7', force, 2400, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 file: '', prevFile: '', changes: null, assigned: [], all: [], dispatchOk: false, shipDoneOk: false, shipDoneLast: '', overdue: [], counts: {}, notes: [] };
