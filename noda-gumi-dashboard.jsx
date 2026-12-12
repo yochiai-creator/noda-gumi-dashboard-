@@ -2098,7 +2098,7 @@ function AllOrders({ ow }) {
       {all && (
         <div>
           <div className="flex gap-1.5 tabular-nums" style={{ marginTop: 8 }} data-ao-sum="1">
-            {[["注文", fmt(c.全部) + "件", fmt(c.全部本数) + "本", NAVY],
+            {[["注文", fmt(c.全部) + "件", c.指図書 ? "うち指図書 " + fmt(c.指図書) + "件" : fmt(c.全部本数) + "本", NAVY],
               ["出荷済み", data.shipDoneOk ? fmt(all.filter((o) => o.出荷 && o.出荷.済).length) + "件" : "—", data.shipDoneOk ? "一部 " + fmt(all.filter((o) => o.出荷 && !o.出荷.済).length) + "件" : "一覧表が読めません", "#166534"],
               ["配車済み", fmt(c.配車済) + "件", data.dispatchOk ? "配車表に番号" : "配車表が読めません", "#0369a1"],
               ["引当済み", fmt(all.filter((o) => o.引当数 >= o.本数 && o.本数 > 0).length) + "件", "一部 " + fmt(all.filter((o) => o.引当数 > 0 && o.引当数 < o.本数).length) + "件", "#15803d"]].map(([k, v, sub, col]) => (
@@ -2121,7 +2121,7 @@ function AllOrders({ ow }) {
             )}
           </div>
           {f === "shipped" && <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }} data-ao-shipnote="1">
-            {data.shipDoneOk ? "チェック済の作業指示一覧表（最後は " + md(data.shipDoneLast) + "）に載った注文。計画表からはまだ消えていないもの" : "作業指示一覧表が読めていません"}</p>}
+            {data.shipDoneOk ? "チェック済の作業指示一覧表（最後は " + md(data.shipDoneLast) + "）に載った注文" : "作業指示一覧表が読めていません"}</p>}
           {f === "new" && data.prevFile && <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }} data-ao-newfrom="1">前の計画表（{data.prevFile.replace(/^受注出荷計画表/, "").replace(/\.pdf$/i, "")}）に無かった注文</p>}
           {days.length === 0 && <p className="text-[11px] text-slate-500" style={{ marginTop: 8 }}>{f === "new" && !data.allNew ? "前の計画表が無いので、新しい注文は出せません" : f === "new" ? "前の計画表から増えた注文はありません" : f === "shipped" ? "計画表に残っている注文で、出荷済みのものはありません" : "当てはまる注文はありません"}</p>}
           <div style={{ marginTop: 6 }}>
@@ -2164,7 +2164,8 @@ function AllOrders({ ow }) {
                             {o.新しい && badge("新しい", "#dcfce7", "#15803d", "n")}
                             {o.配車 ? badge("配車 " + md(o.配車[0].日) + " " + o.配車[0].車 + (o.配車.length > 1 ? " ほか" : ""), "#e0f2fe", "#0369a1", "d")
                               : badge(data.dispatchOk ? "配車まだ" : "配車 —", "#f1f5f9", "#64748b", "d")}
-                            {full ? badge("引当済", "#dcfce7", "#15803d", "a")
+                            {o.指図書 ? badge("指図書あり", "#ede9fe", "#6d28d9", "a")
+                              : full ? badge("引当済", "#dcfce7", "#15803d", "a")
                               : o.引当数 > 0 ? badge("引当 " + fmt(o.引当数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "a")
                               : badge("引当まだ", "#f1f5f9", "#64748b", "a")}
                           </span>
@@ -2180,7 +2181,7 @@ function AllOrders({ ow }) {
               );
             })}
           </div>
-          <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }}>※ 配車済み＝配車表（トラック運行スケジュール）に依頼Noが書いてある注文。住所だけの便はつないでいません。出荷済み＝チェック済の作業指示一覧表に載った注文</p>
+          <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }}>※ 配車済み＝配車表（トラック運行スケジュール）に依頼Noが書いてある注文。住所だけの便はつないでいません。指図書あり＝計画表から消えて指図書が出ている注文（出荷希望日が2週間前から先）。出荷済み＝チェック済の作業指示一覧表に載った注文</p>
         </div>
       )}
     </Card></div>
@@ -2202,7 +2203,7 @@ function useOrderWatch_() {
     run.getOrderWatch(!!force);
   };
   // ★ 12/12 全部の注文・新しい印・出荷済みを足した。前の形（shipDoneLast が無い）を覚えていたら読み直す
-  useEffect(() => { if (memoStale_("orderWatch", data) || (data && !data.error && !("shipDoneLast" in data))) load(false); }, []);
+  useEffect(() => { if (memoStale_("orderWatch", data) || (data && !data.error && !("sashizuFrom" in data) && !(data.notes || []).some((n) => /指図書が読めません/.test(n)))) load(false); }, []);
   return { data, busy, err, load };
 }
 /* ---------- 受注出荷計画表が届いているか（12/11 落合さん「受注前日比が変わってない」） ----------

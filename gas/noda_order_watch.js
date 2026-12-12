@@ -26,7 +26,7 @@
  * 40分キャッシュ（orderWatch3。12/12 全部の注文を足したので鍵を変えた。12/11 引当済みを足したので鍵を変えた。先読みが30分おきに作り直す）。名前の衝突に注意：内部関数はすべて ordw_ 接頭辞。
  */
 
-var ORDW_CONFIG = { LIST_MAX: 80, ASSIGNED_MAX: 300 };
+var ORDW_CONFIG = { LIST_MAX: 80, ASSIGNED_MAX: 300, SASHIZU_PAST_DAYS: 14 };
 
 /* 注文の鍵（純関数）。依頼No-枝番と品名（同じ依頼No・枝番に品名ちがいがあることがある） */
 function ordw_key_(o) {
@@ -137,7 +137,50 @@ function ordw_all_(cur, disp, prev, shipIdx) {
     if (sh) v.出荷 = sh;
     return v;
   });
-  return out.sort(function (a, b) { return a.希望日 < b.希望日 ? -1 : a.希望日 > b.希望日 ? 1 : (a.依頼No < b.依頼No ? -1 : a.依頼No > b.依頼No ? 1 : 0); });
+  return out.sort(ordw_byDate_);
+}
+
+/* 全部の注文の並び：希望日 → 依頼No → 枝番 */
+function ordw_byDate_(a, b) {
+  return a.希望日 < b.希望日 ? -1 : a.希望日 > b.希望日 ? 1 : (a.依頼No < b.依頼No ? -1 : a.依頼No > b.依頼No ? 1 : (Number(a.枝番) || 0) - (Number(b.枝番) || 0));
+}
+
+/* ★ 12/12 落合さん「2もやる」：計画表から消えた注文（作業指示が出た＝指図書がある）も全部の注文に残す（純関数）。
+   sz: work_orders_ の指図書（1枚ずつ・版ごと）、cur: いまの計画表の注文（同じ依頼No-枝番は計画表のほうを出す）。
+   依頼No-枝番＋出荷希望日で1行（同じ日の版は足す）。指図書が出ている＝引当済みとして 引当数＝本数。
+   出荷済み：その日の一覧表に本数ぶん載った、または 依頼No-枝番の一覧表の合計が指図書の合計以上（日がずれて出したとき）。
+   その日の一覧表に少しだけ載っていれば一部出荷 */
+function ordw_instructed_(sz, cur, disp, shipIdx) {
+  var inPlan = {};
+  (cur || []).forEach(function (o) { inPlan[String(o.orderNo) + '-' + String(Number(o.eda) || 0)] = true; });
+  var g = {}, total = {};
+  (sz || []).forEach(function (o) {
+    if (!o.size) return;
+    var k = String(o.no) + '-' + String(Number(o.eda) || 0);
+    if (inPlan[k]) return;
+    total[k] = (total[k] || 0) + (Number(o.qty) || 0);
+    var gk = k + '|' + o.date;
+    var v = g[gk];
+    if (!v) {
+      v = g[gk] = { 依頼No: o.no, 枝番: String(Number(o.eda) || 0), サイズ: o.size, 出荷先: o.dest || '', 住所: o.addr || '',
+                    本数: 0, 引当数: 0, 希望日: o.date, 指図書: true };
+      var no5 = String(o.no).split('-').pop();
+      if (disp && disp[no5]) v.配車 = disp[no5].slice(0, 3);
+    }
+    v.本数 += Number(o.qty) || 0;
+    v.引当数 = v.本数;
+  });
+  return Object.keys(g).map(function (gk) {
+    var v = g[gk], k = v.依頼No + '-' + v.枝番;
+    if (shipIdx) {
+      var on = shpd_onDate_(shipIdx, v.依頼No, v.枝番, v.希望日), e = shipIdx[k];
+      // ★ 数量0の指図書（12/7 26-80039 など）は「載った本数 ≥ 0」で出荷済みにしない
+      if (on > 0 && on >= v.本数) v.出荷 = { 済: true, 本数: on, 日: v.希望日 };
+      else if (e && total[k] > 0 && e.本数 >= total[k]) v.出荷 = { 済: true, 本数: v.本数, 日: e.日[e.日.length - 1] };
+      else if (on > 0) v.出荷 = { 済: false, 本数: on, 日: v.希望日 };
+    }
+    return v;
+  });
 }
 
 /* 配車表を読む（今週の2週前〜5週先）。行き先の欄だけ要るので、トラックの行（34行目）まで */
@@ -192,7 +235,7 @@ function ordw_days_(from, to) {
 
 /* 画面から */
 function getOrderWatch(force) {
-  return nc_cached_('orderWatch5', force, 2400, function () {
+  return nc_cached_('orderWatch6', force, 2400, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 file: '', prevFile: '', changes: null, assigned: [], all: [], dispatchOk: false, shipDoneOk: false, shipDoneLast: '', overdue: [], counts: {}, notes: [] };
@@ -245,6 +288,14 @@ function getOrderWatch(force) {
         else { out.shipDoneOk = true; out.shipDoneLast = shipDone.files.length ? shipDone.files[0].date : ''; (shipDone.notes || []).forEach(function (n) { out.notes.push(n); }); }
       } catch (e5) { out.notes.push('作業指示一覧表が読めませんでした（出荷済みは出せません）'); }
       out.all = ordw_all_(cur, disp, prevOrders, shipDone && shipDone.index);
+      // ★ 12/12 計画表から消えた注文も（指図書がある・出荷希望日が2週間前から先）
+      try {
+        var sz = work_orders_(shipact_getSheet_().getDataRange().getValues(), dgrid_shiftDate_(today, -ORDW_CONFIG.SASHIZU_PAST_DAYS), '9999-12-31');
+        var ins = ordw_instructed_(sz, cur, disp, shipDone && shipDone.index);
+        out.all = out.all.concat(ins).sort(ordw_byDate_);
+        out.counts.指図書 = ins.length;
+        out.sashizuFrom = dgrid_shiftDate_(today, -ORDW_CONFIG.SASHIZU_PAST_DAYS);
+      } catch (e6) { out.notes.push('指図書が読めませんでした（計画表から消えた注文は出せません）'); }
       out.allNew = !!prevOrders;   // 新しい注文の印を付けた版（画面が古い形を覚えていたら読み直す目印）
       out.counts.全部 = out.all.length;
       out.counts.全部本数 = out.all.reduce(function (a, o) { return a + o.本数; }, 0);

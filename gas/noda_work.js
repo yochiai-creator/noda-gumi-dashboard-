@@ -264,7 +264,7 @@ function work_orders_(values, from, to) {
     by[key] = {
       key: key, no: r.依頼No, eda: Number(r.枝番) || 0, ver: ver,
       date: date, size: r.サイズ || '', qty: Number(r.数量) || 0,
-      dest: r.出荷先名 || '', destCode: r.出荷先コード || '',
+      dest: r.出荷先名 || '', destCode: r.出荷先コード || '', addr: r.住所 || '',
       url: r.fileId ? 'https://drive.google.com/file/d/' + r.fileId + '/view' : null,
       pdfId: r.fileId || null,   // 元の指図書PDF（マークの写真照合の見本に使う）
       取込日時: r.取込日時

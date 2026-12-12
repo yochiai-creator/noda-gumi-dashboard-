@@ -4357,7 +4357,7 @@ function AllOrders({
       marginTop: 8
     },
     "data-ao-sum": "1"
-  }, [["注文", fmt(c.全部) + "件", fmt(c.全部本数) + "本", NAVY], ["出荷済み", data.shipDoneOk ? fmt(all.filter(o => o.出荷 && o.出荷.済).length) + "件" : "—", data.shipDoneOk ? "一部 " + fmt(all.filter(o => o.出荷 && !o.出荷.済).length) + "件" : "一覧表が読めません", "#166534"], ["配車済み", fmt(c.配車済) + "件", data.dispatchOk ? "配車表に番号" : "配車表が読めません", "#0369a1"], ["引当済み", fmt(all.filter(o => o.引当数 >= o.本数 && o.本数 > 0).length) + "件", "一部 " + fmt(all.filter(o => o.引当数 > 0 && o.引当数 < o.本数).length) + "件", "#15803d"]].map(([k, v, sub, col]) => /*#__PURE__*/React.createElement("div", {
+  }, [["注文", fmt(c.全部) + "件", c.指図書 ? "うち指図書 " + fmt(c.指図書) + "件" : fmt(c.全部本数) + "本", NAVY], ["出荷済み", data.shipDoneOk ? fmt(all.filter(o => o.出荷 && o.出荷.済).length) + "件" : "—", data.shipDoneOk ? "一部 " + fmt(all.filter(o => o.出荷 && !o.出荷.済).length) + "件" : "一覧表が読めません", "#166534"], ["配車済み", fmt(c.配車済) + "件", data.dispatchOk ? "配車表に番号" : "配車表が読めません", "#0369a1"], ["引当済み", fmt(all.filter(o => o.引当数 >= o.本数 && o.本数 > 0).length) + "件", "一部 " + fmt(all.filter(o => o.引当数 > 0 && o.引当数 < o.本数).length) + "件", "#15803d"]].map(([k, v, sub, col]) => /*#__PURE__*/React.createElement("div", {
     key: k,
     className: "rounded-md border border-slate-200",
     style: {
@@ -4419,7 +4419,7 @@ function AllOrders({
       marginTop: 6
     },
     "data-ao-shipnote": "1"
-  }, data.shipDoneOk ? "チェック済の作業指示一覧表（最後は " + md(data.shipDoneLast) + "）に載った注文。計画表からはまだ消えていないもの" : "作業指示一覧表が読めていません"), f === "new" && data.prevFile && /*#__PURE__*/React.createElement("p", {
+  }, data.shipDoneOk ? "チェック済の作業指示一覧表（最後は " + md(data.shipDoneLast) + "）に載った注文" : "作業指示一覧表が読めていません"), f === "new" && data.prevFile && /*#__PURE__*/React.createElement("p", {
     className: "text-[10px] text-slate-400",
     style: {
       marginTop: 6
@@ -4544,7 +4544,7 @@ function AllOrders({
           style: {
             marginTop: 2
           }
-        }, o.出荷 && (o.出荷.済 ? badge("✓出荷済 " + md(o.出荷.日), "#15803d", "#fff", "s") : badge("一部出荷 " + fmt(o.出荷.本数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "s")), o.新しい && badge("新しい", "#dcfce7", "#15803d", "n"), o.配車 ? badge("配車 " + md(o.配車[0].日) + " " + o.配車[0].車 + (o.配車.length > 1 ? " ほか" : ""), "#e0f2fe", "#0369a1", "d") : badge(data.dispatchOk ? "配車まだ" : "配車 —", "#f1f5f9", "#64748b", "d"), full ? badge("引当済", "#dcfce7", "#15803d", "a") : o.引当数 > 0 ? badge("引当 " + fmt(o.引当数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "a") : badge("引当まだ", "#f1f5f9", "#64748b", "a"))), /*#__PURE__*/React.createElement("span", {
+        }, o.出荷 && (o.出荷.済 ? badge("✓出荷済 " + md(o.出荷.日), "#15803d", "#fff", "s") : badge("一部出荷 " + fmt(o.出荷.本数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "s")), o.新しい && badge("新しい", "#dcfce7", "#15803d", "n"), o.配車 ? badge("配車 " + md(o.配車[0].日) + " " + o.配車[0].車 + (o.配車.length > 1 ? " ほか" : ""), "#e0f2fe", "#0369a1", "d") : badge(data.dispatchOk ? "配車まだ" : "配車 —", "#f1f5f9", "#64748b", "d"), o.指図書 ? badge("指図書あり", "#ede9fe", "#6d28d9", "a") : full ? badge("引当済", "#dcfce7", "#15803d", "a") : o.引当数 > 0 ? badge("引当 " + fmt(o.引当数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "a") : badge("引当まだ", "#f1f5f9", "#64748b", "a"))), /*#__PURE__*/React.createElement("span", {
           className: "text-[13px] font-bold tabular-nums shrink-0",
           style: {
             color: VIZ.ink
@@ -4557,7 +4557,7 @@ function AllOrders({
     style: {
       marginTop: 6
     }
-  }, "\u203B \u914D\u8ECA\u6E08\u307F\uFF1D\u914D\u8ECA\u8868\uFF08\u30C8\u30E9\u30C3\u30AF\u904B\u884C\u30B9\u30B1\u30B8\u30E5\u30FC\u30EB\uFF09\u306B\u4F9D\u983CNo\u304C\u66F8\u3044\u3066\u3042\u308B\u6CE8\u6587\u3002\u4F4F\u6240\u3060\u3051\u306E\u4FBF\u306F\u3064\u306A\u3044\u3067\u3044\u307E\u305B\u3093\u3002\u51FA\u8377\u6E08\u307F\uFF1D\u30C1\u30A7\u30C3\u30AF\u6E08\u306E\u4F5C\u696D\u6307\u793A\u4E00\u89A7\u8868\u306B\u8F09\u3063\u305F\u6CE8\u6587"))));
+  }, "\u203B \u914D\u8ECA\u6E08\u307F\uFF1D\u914D\u8ECA\u8868\uFF08\u30C8\u30E9\u30C3\u30AF\u904B\u884C\u30B9\u30B1\u30B8\u30E5\u30FC\u30EB\uFF09\u306B\u4F9D\u983CNo\u304C\u66F8\u3044\u3066\u3042\u308B\u6CE8\u6587\u3002\u4F4F\u6240\u3060\u3051\u306E\u4FBF\u306F\u3064\u306A\u3044\u3067\u3044\u307E\u305B\u3093\u3002\u6307\u56F3\u66F8\u3042\u308A\uFF1D\u8A08\u753B\u8868\u304B\u3089\u6D88\u3048\u3066\u6307\u56F3\u66F8\u304C\u51FA\u3066\u3044\u308B\u6CE8\u6587\uFF08\u51FA\u8377\u5E0C\u671B\u65E5\u304C2\u9031\u9593\u524D\u304B\u3089\u5148\uFF09\u3002\u51FA\u8377\u6E08\u307F\uFF1D\u30C1\u30A7\u30C3\u30AF\u6E08\u306E\u4F5C\u696D\u6307\u793A\u4E00\u89A7\u8868\u306B\u8F09\u3063\u305F\u6CE8\u6587"))));
 }
 
 /* 全部の注文が使うサーバの答え（getOrderWatch）。受注タブで読む（12/12 注文の動きはやめた） */
@@ -4586,7 +4586,7 @@ function useOrderWatch_() {
   };
   // ★ 12/12 全部の注文・新しい印・出荷済みを足した。前の形（shipDoneLast が無い）を覚えていたら読み直す
   useEffect(() => {
-    if (memoStale_("orderWatch", data) || data && !data.error && !("shipDoneLast" in data)) load(false);
+    if (memoStale_("orderWatch", data) || data && !data.error && !("sashizuFrom" in data) && !(data.notes || []).some(n => /指図書が読めません/.test(n))) load(false);
   }, []);
   return {
     data,
