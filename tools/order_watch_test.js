@@ -10,7 +10,7 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); } else {
 
 const sb = { Logger: { log() {} }, JSON, Object, Number, String, Math, Date, RegExp, Array, isNaN, isFinite, Boolean, Error, parseInt };
 vm.createContext(sb);
-['noda_orderplan_engine.js', 'noda_ship_ready.js', 'noda_order_watch.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
+['noda_orderplan_engine.js', 'noda_ship_ready.js', 'noda_dispatch_engine.js', 'noda_dispatch_grid.js', 'noda_order_watch.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
 
 console.log('■ 計画表の行を読む（枝番も）');
 const P = (t) => ({ getText: () => t });
@@ -33,6 +33,38 @@ chk('★引当数が1本以上の注文だけ・希望日の早い順', as.lengt
 const as2 = sb.ordw_assigned_([O('26-20', '0', '２０', 30, 30, '26/12/09'), O('26-21', '0', '５０', 100, 40, '26/12/08'), O('26-22', '0', '５０', 10, 0, '26/12/01')]);
 chk('★全部引当・一部引当どちらも入る', as2.map((o) => o.依頼No).join() === '26-21,26-20' && as2[1].サイズ === '20kg', as2);
 
+console.log('■ 出荷先の名前と住所');
+const pl = sb.ordw_place_('ガスワン   柏崎充填所        新潟県柏崎市東長浜町      有     ﾊﾞｰｺｰﾄﾞ：自社製   26/09/09', 'ガスワン');
+chk('★名前（空白入り）と住所を分ける', pl.name === 'ガスワン 柏崎充填所' && pl.addr === '新潟県柏崎市東長浜町', pl);
+const pl2 = sb.ordw_place_('横山石油 岡山市南区海岸通 有 26/12/01', '横山石油');
+chk('★県の無い住所（岡山市…）も', pl2.name === '横山石油' && pl2.addr === '岡山市南区海岸通', pl2);
+chk('住所が無ければ今までの名前', sb.ordw_place_('', 'イワタニ').name === 'イワタニ' && sb.ordw_place_(undefined, 'X').addr === '');
+
+console.log('■ 配車表の依頼No');
+// 12/14週の実物の形：行き先の次の日に「←依頼No」、行き先の前の日に「依頼No→」
+const hdr = (a, b) => a + '(月)出\n ' + b + '(火)着';
+const V = [
+  ['2026年', '2026年', '2026年', '2026年', '2026年', '2026年', '2026年', '2026年'],
+  ['', '', '', '', '', '', '', ''],
+  ['貸切便', '', '12/14(月)出\n 12/15(火)着', '12/15(火)出\n 12/16(水)着', '12/16(水)出\n 12/17(木)着', '12/17(木)出\n 12/18(金)着', '12/18(金)出\n 12/19(土)着', '12/18(金)出\n 12/21(月)着'],
+  ['浅津運送\n 自社便', '10ｔ平\n 金田', '熊本市中央区萩原町', '←61028,\n 61093', '栃木県小山市', '←30828', '', ''],
+  ['', '10ｔ平\n ①', '70472→', '静岡県浜松市', '61027→', '熊本市中央区萩原町', '30745→', '千葉県八街市'],
+  ['', '4ｔ平ﾜｲﾄﾞ\n 井上', '富山県富山市', '←11163(1)', '兵庫県たつの市\n (7000L竪×1)', '', '', ''],
+];
+const blocks = sb.dgrid_findBlocks_(V);
+const dn = sb.ordw_dispatchNos_(V, blocks, sb.dgrid_readTrucks_);
+chk('★← は左の日（出した日）', JSON.stringify(dn['30828']) === JSON.stringify([{ 日: '2026-12-16', 車: '10ｔ平 金田' }]) && dn['61093'][0].日 === '2026-12-14', dn);
+chk('★→ は右の日', dn['70472'][0].日 === '2026-12-15' && dn['61027'][0].日 === '2026-12-17' && dn['70472'][0].車 === '10ｔ平 ①', dn);
+chk('★(1) は依頼Noにしない・住所のマスの数字（7000L）は拾わない', dn['11163'][0].日 === '2026-12-14' && !dn['7000'] && !Object.keys(dn).some((k) => k.length !== 5), Object.keys(dn));
+
+console.log('■ 全部の注文');
+const allCur = [Object.assign(O('26-30828', '0', '２０', 400, 0, '26/12/16'), { full: '㈱セントラルガス小山 栃木県小山市花垣町２ 有' }),
+  Object.assign(O('26-70472', '0', '５０', 200, 200, '26/12/15'), { full: '花川エネルギーセンタ 静岡県浜松市中央区桜 有' }),
+  Object.assign(O('26-30900', '0', '５０', 100, 40, '26/12/15'), { full: 'トーエル 土浦 茨城県土浦市上高津３ 有' })];
+const ao = sb.ordw_all_(allCur, dn);
+chk('★希望日の順・配車（日・車）・名前と住所', ao.map((o) => o.依頼No).join() === '26-30900,26-70472,26-30828' && ao[1].配車[0].日 === '2026-12-15' && ao[2].配車[0].車 === '10ｔ平 金田' && !ao[0].配車 && ao[0].出荷先 === 'トーエル 土浦' && ao[0].住所 === '茨城県土浦市上高津３', ao);
+chk('配車表が読めないときは配車を付けない', sb.ordw_all_(allCur, null).every((o) => !o.配車));
+
 console.log('■ 希望日を過ぎた注文');
 const late = [O('26-7', '0', '５０', 100, 40, '26/12/01'), O('26-8', '0', '２０', 50, 50, '26/12/02'), O('26-9', '0', '５０', 80, 80, '26/11/28'),
   O('26-10', '0', '５０', 60, 60, '26/12/03'), O('26-11', '0', '５０', 10, 0, '26/12/05'), O('26-12', '0', '５０', 500, 0, '26/12/04')];
@@ -44,8 +76,8 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
 (async () => {
   const data = {}; Object.keys(REPLY).forEach((kk) => { data[kk] = REPLY[kk](); });
   const reply = JSON.parse(JSON.stringify({ error: null, today: '2026-12-05', at: '', file: '受注出荷計画表(26.12.4受注終了分).pdf', prevFile: '受注出荷計画表(26.12.3受注終了分).pdf',
-    changes: { 新しい: ch.新しい }, assigned: as2, overdue: od, notes: [],
-    counts: { 新しい: 2, 新しい本数: 305, 変わった: 2, 消えた: 2, 過ぎた: od.length, 過ぎた本数: 800, 引当済: 2, 引当済本数: 70, 引当済サイズ: { '50kg': 40, '20kg': 30 } } }));
+    changes: { 新しい: ch.新しい }, assigned: as2, all: ao, dispatchOk: true, overdue: od, notes: [],
+    counts: { 新しい: 2, 新しい本数: 305, 変わった: 2, 消えた: 2, 過ぎた: od.length, 過ぎた本数: 800, 引当済: 2, 引当済本数: 70, 引当済サイズ: { '50kg': 40, '20kg': 30 }, 全部: 3, 全部本数: 700, 配車済: 2 } }));
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
@@ -76,6 +108,21 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
   await page.click('[data-ow-tab="過ぎた"]'); await page.waitForTimeout(150);
   t = await page.evaluate(() => document.querySelector('[data-order-watch]').innerText);
   chk('★希望日を過ぎた：種類・何日過ぎ・理由', /希望日を過ぎた（5）/.test(t) && /引当が足りない\s+4日過ぎ\s+希望日 12\/1/.test(t) && /未引当 500本（基幹の50kg引当可能 300本・足りない）/.test(t) && /指図書で日がずれた\s+7日過ぎ/.test(t) && /指図書の出荷希望日 12\/8・容器に保留 20本/.test(t), t);
+  console.log('■ 全部の注文（大口の注文の代わり）');
+  t = await page.evaluate(() => (document.querySelector('[data-all-orders]') || {}).innerText || '');
+  chk('★大口の注文は無い', !/大口の注文/.test(await page.evaluate(() => document.body.innerText)) && !(await page.$('[data-big-orders]')));
+  chk('★注文・配車済み・引当済みの件数', /注文\s+3件\s+700本/.test(t) && /配車済み\s+2件/.test(t) && /引当済み\s+1件\s+一部 1件/.test(t), t);
+  chk('★日ごと（配車 n/m・引当 n/m）と、行ごとの 配車・引当', /12\/15（火）[\s\S]*2件・300本[\s\S]*配車 1\/2・引当 1\/2/.test(t) && /花川エネルギーセンタ[\s\S]*配車 12\/15 10ｔ平 ①[\s\S]*引当済/.test(t) && /トーエル 土浦[\s\S]*配車まだ[\s\S]*引当 40\/100/.test(t) && /セントラルガス小山[\s\S]*配車 12\/16 10ｔ平 金田[\s\S]*引当まだ/.test(t), t);
+  await page.$eval('[data-ao-filter="nodisp"]', (e) => e.click()); await page.waitForTimeout(100);
+  let rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
+  chk('★「配車まだ」だけにできる', rows === '26-30900', rows);
+  await page.$eval('[data-ao-filter="noasg"]', (e) => e.click()); await page.waitForTimeout(100);
+  rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
+  chk('★「引当まだ」（一部も入る）', rows === '26-30900,26-30828', rows);
+  await page.$eval('[data-ao-filter="all"]', (e) => e.click()); await page.waitForTimeout(100);
+  await page.evaluate(() => document.querySelector('[data-all-orders]').scrollIntoView());
+  await page.screenshot({ path: SP + '/all_orders.png' });
+  chk('★読むのは1回（注文の動きと同じ答えを使う）', JSON.stringify(await page.evaluate(() => window.__calls)) === '[false]', await page.evaluate(() => window.__calls));
   await page.click('[data-ow-reload]'); await page.waitForTimeout(200);
   chk('読み直すは force', JSON.stringify(await page.evaluate(() => window.__calls)) === '[false,true]');
   const w = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));

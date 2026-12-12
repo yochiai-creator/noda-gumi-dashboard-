@@ -16,7 +16,14 @@
  *   引当済みの注文 … いちばん新しい計画表で引当数が1本以上の注文ぜんぶ（一部だけ引当も入れて、画面で「引当 x/y」と出す）。
  *   変わった・消えた は画面に出さない（ordw_changes_ は残す。新しい注文に使う）。
  *
- * 40分キャッシュ（orderWatch2。12/11 引当済みを足したので鍵を変えた。先読みが30分おきに作り直す）。名前の衝突に注意：内部関数はすべて ordw_ 接頭辞。
+ * ★ 12/12 落合さん「大口の注文をなくして全部の注文だして配車済み引当済みわかるよぉにして」：
+ *   all … いちばん新しい計画表のLP容器の注文ぜんぶ。引当数と、配車表（トラック運行スケジュール）に依頼Noが書いてあるか。
+ *   配車表の行き先の欄は「茨城県筑西市 栃木県佐野市」の次の日に「←30802 30786」のように、その便で運ぶ注文の
+ *   依頼No（下5けた）が書いてある（12/14週の実物で計画表と突き合わせて確かめた）。「70472→ 静岡県浜松市」のように前に書くこともある。
+ *   ← は左の日（出した日）、→ は右の日、↑↓ はその日として、依頼Noごとに 出す日・トラック を引く（ordw_dispatchNos_）。
+ *   住所だけで依頼Noが書いていない便はつながない（同じ市に何件も注文があるので、推定で配車済みにはしない）。
+ *
+ * 40分キャッシュ（orderWatch3。12/12 全部の注文を足したので鍵を変えた。12/11 引当済みを足したので鍵を変えた。先読みが30分おきに作り直す）。名前の衝突に注意：内部関数はすべて ordw_ 接頭辞。
  */
 
 var ORDW_CONFIG = { LIST_MAX: 80, ASSIGNED_MAX: 300 };
@@ -71,6 +78,73 @@ function ordw_assigned_(cur) {
   return out.sort(function (a, b) { return a.希望日 < b.希望日 ? -1 : a.希望日 > b.希望日 ? 1 : b.本数 - a.本数; });
 }
 
+/* 出荷先の欄（「ガスワン   柏崎充填所  新潟県柏崎市東長浜町  有 …」）を名前と住所に分ける（純関数）。
+   住所は都道府県で始まるか「…市」で始まる最初の語。名前はその前の語を空白1つでつないだもの */
+function ordw_place_(full, fallback) {
+  var w = String(full || '').replace(/\u3000/g, ' ').trim().split(/\s+/);
+  for (var i = 1; i < w.length; i++) {
+    if (/^(北海道|東京都|大阪府|京都府|\S{2,3}県)/.test(w[i]) || /^\S{1,4}市/.test(w[i])) {
+      return { name: w.slice(0, i).join(' '), addr: w[i] };
+    }
+  }
+  return { name: fallback || w[0] || '', addr: '' };
+}
+
+/* 配車表の依頼No（純関数）。values: シートの値（行×列）、blocks: dgrid_findBlocks_ の週ブロック、
+   readTrucks: dgrid_readTrucks_。→ { '30802': [{ 日: '2026-12-14', 車: '10ｔ平 金田' }] }（下5けた → 出す日の早い順） */
+function ordw_dispatchNos_(values, blocks, readTrucks) {
+  var out = {};
+  (blocks || []).forEach(function (b) {
+    readTrucks(values, b).forEach(function (t) {
+      var row = values[t.row] || [];
+      var truck = String(t.truck || '').replace(/\s+/g, ' ').trim();
+      b.days.forEach(function (d, i) {
+        var text = String(row[d.col] == null ? '' : row[d.col]).trim();
+        if (!dgrid_isOrderNoOnly_(text)) return;
+        var nos = text.match(/\d{5}/g);
+        if (!nos) return;
+        // ← は左の日に出した便の注文、→ は右の日に出す便の注文
+        var day = d;
+        if (text.indexOf('←') !== -1) { if (i > 0) day = b.days[i - 1]; }
+        else if (text.indexOf('→') !== -1) { if (i < b.days.length - 1) day = b.days[i + 1]; }
+        nos.forEach(function (n) {
+          var list = out[n] = out[n] || [];
+          if (list.some(function (x) { return x.日 === day.date && x.車 === truck; })) return;
+          list.push({ 日: day.date, 車: truck });
+        });
+      });
+    });
+  });
+  Object.keys(out).forEach(function (n) { out[n].sort(function (a, b) { return a.日 < b.日 ? -1 : a.日 > b.日 ? 1 : 0; }); });
+  return out;
+}
+
+/* 計画表の注文ぜんぶ（純関数）。disp: ordw_dispatchNos_ の結果（読めなければ null）。希望日の早い順 */
+function ordw_all_(cur, disp) {
+  var out = (cur || []).map(function (o) {
+    var pl = ordw_place_(o.full, o.dest);
+    var no5 = String(o.orderNo || '').split('-').pop();
+    var v = { 依頼No: o.orderNo, 枝番: o.eda == null ? '' : String(o.eda), サイズ: srdy_size_(o.name) || '',
+              出荷先: pl.name || o.dest || '', 住所: pl.addr, 本数: Number(o.qty) || 0, 引当数: Number(o.assigned) || 0,
+              希望日: srdy_date_(o.date) };
+    if (disp && disp[no5]) v.配車 = disp[no5].slice(0, 3);
+    return v;
+  });
+  return out.sort(function (a, b) { return a.希望日 < b.希望日 ? -1 : a.希望日 > b.希望日 ? 1 : (a.依頼No < b.依頼No ? -1 : a.依頼No > b.依頼No ? 1 : 0); });
+}
+
+/* 配車表を読む（今週の2週前〜5週先）。行き先の欄だけ要るので、トラックの行（34行目）まで */
+function ordw_readDispatch_() {
+  var src = dgrid_getSourceSheet_();
+  if (!src.sheet) throw new Error('配車表のシートが読めません');
+  var sh = src.sheet;
+  var values = sh.getRange(1, 1, DISP_GRID_CONFIG.ROW_TRUCK_LAST + 1, sh.getLastColumn()).getValues();
+  var blocks = dgrid_findBlocks_(values);
+  if (!blocks.length) throw new Error('配車表の週が見つかりません');
+  var at = dgrid_todayBlockIndex_(blocks);
+  return ordw_dispatchNos_(values, blocks.slice(Math.max(0, at - 2), at + 6), dgrid_readTrucks_);
+}
+
 function ordw_md_(d) { var s = String(d || ''); return s ? Number(s.slice(5, 7)) + '/' + Number(s.slice(8, 10)) : ''; }
 
 /* 希望日を過ぎた注文と理由（純関数）。
@@ -111,10 +185,10 @@ function ordw_days_(from, to) {
 
 /* 画面から */
 function getOrderWatch(force) {
-  return nc_cached_('orderWatch2', force, 2400, function () {
+  return nc_cached_('orderWatch3', force, 2400, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
-                file: '', prevFile: '', changes: null, assigned: [], overdue: [], counts: {}, notes: [] };
+                file: '', prevFile: '', changes: null, assigned: [], all: [], dispatchOk: false, overdue: [], counts: {}, notes: [] };
     try {
       var files = ord_getSortedFiles_(ORDER_CONFIG.FOLDER_ID);
       if (!files.length) throw new Error('受注出荷計画表が見つかりません');
@@ -152,6 +226,13 @@ function getOrderWatch(force) {
       out.counts.引当済サイズ = {};
       asgList.forEach(function (o) { var z = o.サイズ || 'その他'; out.counts.引当済サイズ[z] = (out.counts.引当済サイズ[z] || 0) + o.引当数; });
       out.assigned = asgList.slice(0, ORDW_CONFIG.ASSIGNED_MAX);
+      var disp = null;
+      try { disp = ordw_readDispatch_(); out.dispatchOk = true; }
+      catch (e4) { out.notes.push('配車表が読めませんでした（配車済みは出せません）'); }
+      out.all = ordw_all_(cur, disp);
+      out.counts.全部 = out.all.length;
+      out.counts.全部本数 = out.all.reduce(function (a, o) { return a + o.本数; }, 0);
+      out.counts.配車済 = out.all.filter(function (o) { return o.配車; }).length;
       var cut = function (a) { return a.slice(0, ORDW_CONFIG.LIST_MAX); };
       if (out.changes) {
         out.counts.新しい = out.changes.新しい.length;

@@ -190,7 +190,8 @@ function ord_parseOrdersFromParagraphs_(paragraphs) {
         name: om[4].trim(),
         qty: parseInt(om[5], 10) || 0,
         assigned: parseInt(om[6], 10) || 0,
-        dest: dest
+        dest: dest,
+        full: destFull   // ★ 12/12 出荷先の名前（空白入り）と住所を分けるため。ordw_place_ で使う
       });
     }
   });

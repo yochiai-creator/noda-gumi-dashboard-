@@ -1941,127 +1941,6 @@ function DispatchTab({ grid, onSaveCell, onWeek, saving }) {
   );
 }
 
-/* ★ 11/14 落合さん「受注のとこで大口の注文が何がいつ入っているか見たい」：
-     受注出荷計画表のLP容器の注文から、本数の多いものを出荷希望日ごとに並べる（純関数）。
-     date は「26/11/14」（出荷希望日）。→ [{ date, label, past, qty, items:[…] }] */
-function orderSizeLabel_(name) {
-  const t = String(name || "").replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/ｋｇ|ＫＧ|Ｋｇ/g, "kg");
-  const m = t.match(/(\d+(?:\.\d+)?)\s*kg/i);
-  return m ? m[1] + "kg" : "";
-}
-function bigOrderGroups_(list, min, today) {
-  const W = ["日", "月", "火", "水", "木", "金", "土"];
-  const g = {};
-  (list || []).forEach((o) => {
-    if (!o || !(Number(o.qty) >= min)) return;
-    const d = String(o.date || "");
-    (g[d] = g[d] || []).push(o);
-  });
-  return Object.keys(g).sort().map((d) => {
-    const m = d.match(/^(\d{2})\/(\d{2})\/(\d{2})$/);
-    const iso = m ? "20" + m[1] + "-" + m[2] + "-" + m[3] : "";
-    const wd = m ? W[new Date(Number("20" + m[1]), Number(m[2]) - 1, Number(m[3])).getDay()] : "";
-    const items = g[d].slice().sort((a, b) => b.qty - a.qty);
-    return { date: d, label: m ? Number(m[2]) + "/" + Number(m[3]) + "（" + wd + "）" : (d || "日付なし"), past: !!(iso && today && iso < today),
-             qty: items.reduce((t, o) => t + (Number(o.qty) || 0), 0), items };
-  });
-}
-/* ★ 11/14「月内合計見たい」：月ごとの合計（大口だけ・その月の注文全部）。サイズ別も（純関数）
-   → [{ month: "26/11", label: "2026年11月", count, qty, by: {"20kg": n}, allQty, allCount }] */
-function bigOrderMonths_(list, min) {
-  const m = {};
-  (list || []).forEach((o) => {
-    const d = String((o && o.date) || ""), k = /^\d{2}\/\d{2}\//.test(d) ? d.slice(0, 5) : "";
-    const x = m[k] = m[k] || { month: k, label: k ? "20" + k.slice(0, 2) + "年" + Number(k.slice(3, 5)) + "月" : "日付なし", count: 0, qty: 0, by: {}, allQty: 0, allCount: 0 };
-    const q = Number(o.qty) || 0;
-    x.allQty += q; x.allCount++;
-    if (q < min) return;
-    x.qty += q; x.count++;
-    const sz = orderSizeLabel_(o.name) || "その他";
-    x.by[sz] = (x.by[sz] || 0) + q;
-  });
-  return Object.keys(m).sort().map((k) => m[k]);
-}
-const sizeLine_ = (by) => Object.keys(by).sort((a, b) => parseFloat(a) - parseFloat(b)).map((k) => k + " " + by[k].toLocaleString() + "本").join("・");
-
-function BigOrders({ list }) {
-  const [min, setMin] = useState(100);
-  // ★ 11/14「日にち毎にたためる様にして」：日ごとにたためる。最初はたたんで、日・件数・サイズ別の本数だけ出す
-  const [openDays, setOpenDays] = useState({});
-  const today = (() => { const d = new Date(), p = (n) => (n < 10 ? "0" + n : String(n)); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); })();
-  const groups = bigOrderGroups_(list, min, today);
-  const chip = (on) => ({ background: on ? NAVY : "#f1f5f9", color: on ? "#fff" : VIZ.ink2, border: "none" });
-  const total = groups.reduce((t, x) => t + x.qty, 0), count = groups.reduce((t, x) => t + x.items.length, 0);
-  return (
-    <div className="mb-4" data-big-orders="1">
-      <div className="flex items-center gap-1.5 flex-wrap mb-2">
-        {[[100, "100本以上"], [200, "200本以上"], [50, "50本以上"]].map(([v, lab]) => (
-          <button key={v} onClick={() => setMin(v)} data-big-min={v} className="px-2.5 py-1 rounded-md text-xs font-semibold" style={chip(min === v)}>{lab}</button>
-        ))}
-        <span className="text-[11px] text-slate-500 ml-auto tabular-nums">{count}件・{total.toLocaleString()}本</span>
-      </div>
-      {groups.length > 0 && (() => {
-        const allOpen = groups.every((gp) => openDays[gp.date]);
-        return (
-          <div className="flex mb-1.5" style={{ justifyContent: "flex-end" }}>
-            <button data-big-all="1" onClick={() => { const o = {}; if (!allOpen) groups.forEach((gp) => { o[gp.date] = true; }); setOpenDays(o); }}
-              className="px-2 py-0.5 rounded text-[11px] font-semibold" style={{ background: "#f1f5f9", color: NAVY, border: "none" }}>{allOpen ? "全部たたむ ▲" : "全部ひらく ▼"}</button>
-          </div>
-        );
-      })()}
-      {!list && <p className="text-xs text-slate-400">受注出荷計画表を読み込み中…</p>}
-      {list && groups.length === 0 && <p className="text-xs text-slate-400">{min}本以上の注文はありません。</p>}
-      <div className="space-y-2">
-        {groups.map((gp, gi) => (
-          <React.Fragment key={gp.date}>
-          {(gi === 0 || groups[gi - 1].date.slice(0, 5) !== gp.date.slice(0, 5)) && (() => {
-            const mo = bigOrderMonths_(list, min).find((x) => x.month === gp.date.slice(0, 5));
-            if (!mo) return null;
-            return (
-              <div data-big-month={mo.month} className="rounded-md px-3 py-2" style={{ background: NAVY, color: "#fff" }}>
-                <div className="flex items-baseline flex-wrap" style={{ columnGap: 8 }}>
-                  <span className="text-sm font-bold">{mo.label}</span>
-                  <span className="text-[11px] tabular-nums" style={{ color: "#cbd5e1" }}>{min}本以上 {mo.count}件</span>
-                  <span className="ml-auto text-base font-bold tabular-nums">{mo.qty.toLocaleString()}本</span>
-                </div>
-                <div className="text-[11px] tabular-nums" style={{ color: "#e2e8f0" }}>{sizeLine_(mo.by)}</div>
-                <div className="text-[10px] tabular-nums" style={{ color: "#94a3b8" }}>この月の注文ぜんぶ {mo.allCount}件・{mo.allQty.toLocaleString()}本</div>
-              </div>
-            );
-          })()}
-          <Card className="overflow-hidden">
-            <button type="button" data-big-day={gp.date} onClick={() => setOpenDays((o) => Object.assign({}, o, { [gp.date]: !o[gp.date] }))}
-              className="w-full text-left flex items-baseline flex-wrap px-3 py-1.5" style={{ columnGap: 8, background: gp.past ? "#fff7ed" : "#f1f5f9", border: "none" }}>
-              <span className="text-sm font-bold" style={{ color: gp.past ? "#c2410c" : NAVY }}>{gp.label}</span>
-              {gp.past && <span className="text-[10px] font-semibold" style={{ color: "#c2410c" }}>希望日を過ぎてまだ</span>}
-              <span className="text-[11px] text-slate-500 tabular-nums">{gp.items.length}件</span>
-              <span className="ml-auto text-xs font-bold tabular-nums" style={{ color: NAVY }}>{gp.qty.toLocaleString()}本 {openDays[gp.date] ? "▲" : "▼"}</span>
-              {!openDays[gp.date] && (
-                <span className="block w-full text-[11px] tabular-nums" style={{ color: VIZ.ink2 }}>
-                  {(() => { const by = {}; gp.items.forEach((o) => { const k = orderSizeLabel_(o.name) || "その他"; by[k] = (by[k] || 0) + (Number(o.qty) || 0); });
-                    return sizeLine_(by); })()}
-                </span>
-              )}
-            </button>
-            {openDays[gp.date] && <div className="divide-y divide-slate-100">
-              {gp.items.map((o, i) => (
-                <div key={i} data-big-row="1" className="flex items-baseline gap-2 px-3 py-1.5">
-                  <span className="text-[12px] font-semibold shrink-0" style={{ color: VIZ.ink, minWidth: 40 }}>{orderSizeLabel_(o.name) || "—"}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[12px] truncate" style={{ color: VIZ.ink }}>{o.dest}</span>
-                    <span className="block text-[10px] text-slate-500 truncate">依頼No. {o.orderNo}{o.assigned > 0 ? "　引当 " + o.assigned + "本" : ""}</span>
-                  </span>
-                  <span className="text-sm font-bold tabular-nums shrink-0" style={{ color: VIZ.ink }}>{Number(o.qty).toLocaleString()}</span>
-                </div>
-              ))}
-            </div>}
-          </Card>
-          </React.Fragment>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 /* ---------- 今日（12/5 落合さん「もっと分かりやすく簡単で完成度の高いアプリにして」） ----------
    アプリを開いたら最初に出る画面。今日の出荷と、気をつけること（ほかのタブの数字を集めたもの）を1画面で。
@@ -2151,11 +2030,121 @@ function HomeTab({ data, onGo, onRefresh }) {
 /* ---------- 受注：注文の動き（12/5 落合さん。12/11 新しい注文・引当済みの注文・希望日を過ぎた の3つに） ----------
    受注出荷計画表のいちばん新しいものと1つ前を比べる。タブを開いたら読む（変化は知らせたいので開いた状態で出す）。 */
 const OVERDUE_TONE = { 引当が足りない: ["#fee2e2", "#b91c1c"], 指図書待ち: ["#fef3c7", "#b45309"], 指図書で日がずれた: ["#ede9fe", "#6d28d9"], 出荷済のはず: ["#f1f5f9", "#475569"] };
-function OrderWatch() {
+/* ---------- 受注：全部の注文（12/12 落合さん「大口の注文をなくして全部の注文だして配車済み引当済みわかるよぉにして」） ----------
+   いちばん新しい受注出荷計画表のLP容器の注文ぜんぶを出荷希望日ごとに。配車表に依頼Noがあれば「配車 12/14 金田」、引当は 済／一部／まだ。
+   日ごとにたためる（最初は今日から先の3日だけ開く）。上の絞り込みで「配車まだ」「引当まだ」だけにできる */
+const AO_FILTERS = [["all", "全部"], ["nodisp", "配車まだ"], ["noasg", "引当まだ"], ["50kg", "50kg"], ["20kg", "20kg"]];
+function allOrdersFilter_(list, f) {
+  return (list || []).filter((o) => f === "nodisp" ? !o.配車 : f === "noasg" ? o.引当数 < o.本数 : f === "50kg" || f === "20kg" ? o.サイズ === f : true);
+}
+function allOrdersDays_(list) {
+  const g = {}, keys = [];
+  (list || []).forEach((o) => { const k = o.希望日 || ""; if (!g[k]) { g[k] = []; keys.push(k); } g[k].push(o); });
+  return keys.map((k) => ({ date: k, items: g[k], qty: g[k].reduce((a, o) => a + o.本数, 0),
+    disp: g[k].filter((o) => o.配車).length, asg: g[k].filter((o) => o.引当数 >= o.本数 && o.本数 > 0).length }));
+}
+function AllOrders({ ow }) {
+  const { data, busy, err } = ow;
+  const [f, setF] = useState("all");
+  const [open, setOpen] = useState({});
+  const W = ["日", "月", "火", "水", "木", "金", "土"];
+  const now = new Date(), p2 = (n) => (n < 10 ? "0" : "") + n;
+  const today = now.getFullYear() + "-" + p2(now.getMonth() + 1) + "-" + p2(now.getDate());
+  const md = (d) => { const x = String(d || ""); return x ? Number(x.slice(5, 7)) + "/" + Number(x.slice(8, 10)) : "—"; };
+  const wd = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || "")); return m ? W[new Date(+m[1], +m[2] - 1, +m[3]).getDay()] : ""; };
+  const fmt = (n) => Number(n || 0).toLocaleString();
+  const all = (data && data.all) || null;
+  const c = (data && data.counts) || {};
+  const days = allOrdersDays_(allOrdersFilter_(all, f));
+  // 最初に開く日：今日から先の、注文がある最初の3日
+  const firstOpen = {};
+  days.filter((d) => d.date >= today).slice(0, 3).forEach((d) => { firstOpen[d.date] = true; });
+  const isOpen = (d) => (d in open ? open[d] : !!firstOpen[d]);
+  const allOpen = days.length > 0 && days.every((d) => isOpen(d.date));
+  const badge = (text, bg, color, key) => <span key={key} className="text-[10px] font-semibold rounded px-1 shrink-0" style={{ background: bg, color, whiteSpace: "nowrap" }}>{text}</span>;
+  return (
+    <div data-all-orders="1"><Card className="p-3">
+      <div className="flex items-baseline gap-2">
+        <span className="text-sm font-bold shrink-0" style={{ color: NAVY }}>全部の注文</span>
+        <span className="text-[10px] text-slate-400 truncate">受注出荷計画表のLP容器・出荷希望日の順</span>
+      </div>
+      {err && <p className="text-[11px] text-amber-700">{err}</p>}
+      {data && data.error && <p className="text-[11px] text-amber-700">{errMsg_(data.error)}</p>}
+      {!data && !err && <p className="text-[11px] text-slate-400" style={{ marginTop: 6 }}>{busy ? "読み込み中…（計画表と配車表を読むので少しかかります）" : "読み込み中…"}</p>}
+      {data && !data.error && !all && <p className="text-[11px] text-slate-400" style={{ marginTop: 6 }}>読み込み中…</p>}
+      {all && (
+        <div>
+          <div className="flex gap-2 tabular-nums" style={{ marginTop: 8 }} data-ao-sum="1">
+            {[["注文", fmt(c.全部) + "件", fmt(c.全部本数) + "本", NAVY],
+              ["配車済み", fmt(c.配車済) + "件", data.dispatchOk ? "配車表に依頼No" : "配車表が読めません", "#0369a1"],
+              ["引当済み", fmt(all.filter((o) => o.引当数 >= o.本数 && o.本数 > 0).length) + "件", "一部 " + fmt(all.filter((o) => o.引当数 > 0 && o.引当数 < o.本数).length) + "件", "#15803d"]].map(([k, v, sub, col]) => (
+              <div key={k} className="rounded-md border border-slate-200" style={{ flex: 1, minWidth: 0, padding: "6px 8px" }}>
+                <div className="text-[10px] text-slate-500">{k}</div>
+                <div className="font-bold" style={{ color: col, fontSize: 15 }}>{v}</div>
+                <div className="text-[10px] text-slate-400 truncate">{sub}</div>
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center gap-1 flex-wrap" style={{ marginTop: 8 }}>
+            {AO_FILTERS.map(([k, lab]) => (
+              <button key={k} type="button" data-ao-filter={k} onClick={() => setF(k)} className="text-[11px] px-2 py-1 rounded-md border"
+                style={{ borderColor: f === k ? NAVY : "#cbd5e1", background: f === k ? NAVY : "#fff", color: f === k ? "#fff" : "#475569" }}>{lab}</button>
+            ))}
+            {days.length > 0 && (
+              <button type="button" data-ao-all="1" className="text-[11px] px-2 py-1 rounded-md" style={{ marginLeft: "auto", background: "#f1f5f9", color: NAVY, border: "none" }}
+                onClick={() => { const o = {}; days.forEach((d) => { o[d.date] = !allOpen; }); setOpen(o); }}>{allOpen ? "全部たたむ ▲" : "全部ひらく ▼"}</button>
+            )}
+          </div>
+          {days.length === 0 && <p className="text-[11px] text-slate-500" style={{ marginTop: 8 }}>当てはまる注文はありません</p>}
+          <div style={{ marginTop: 6 }}>
+            {days.map((d) => {
+              const past = d.date && d.date < today, on = isOpen(d.date);
+              return (
+                <div key={d.date} className="border-t border-slate-100" data-ao-day={d.date}>
+                  <button type="button" onClick={() => setOpen(Object.assign({}, open, { [d.date]: !on }))} className="w-full text-left flex items-baseline gap-2 flex-wrap"
+                    style={{ background: "none", border: "none", padding: "6px 0" }}>
+                    <span className="text-[13px] font-bold tabular-nums" style={{ color: past ? "#c2410c" : NAVY }}>{d.date ? md(d.date) + "（" + wd(d.date) + "）" : "日付なし"}</span>
+                    {past && <span className="text-[10px] font-semibold" style={{ color: "#c2410c" }}>希望日を過ぎた</span>}
+                    <span className="text-[11px] text-slate-500 tabular-nums">{d.items.length}件・{fmt(d.qty)}本</span>
+                    <span className="text-[11px] tabular-nums" style={{ marginLeft: "auto", color: "#475569" }}>
+                      配車 {d.disp}/{d.items.length}・引当 {d.asg}/{d.items.length} {on ? "▲" : "▼"}</span>
+                  </button>
+                  {on && d.items.map((o, i) => {
+                    const full = o.引当数 >= o.本数 && o.本数 > 0;
+                    return (
+                      <div key={i} className="flex items-start gap-2" style={{ padding: "4px 0 4px 4px", borderTop: i ? "1px dashed #f1f5f9" : "none" }} data-ao-row={o.依頼No}>
+                        <span className="text-[12px] font-semibold shrink-0 tabular-nums" style={{ color: VIZ.ink, minWidth: 40 }}>{o.サイズ || "—"}</span>
+                        <span className="min-w-0" style={{ flex: 1 }}>
+                          <span className="block text-[12px] truncate" style={{ color: VIZ.ink }}>{o.出荷先}</span>
+                          <span className="block text-[10px] text-slate-500 truncate">{o.依頼No}{o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : ""}{o.住所 ? "・" + o.住所 : ""}</span>
+                          <span className="flex gap-1 flex-wrap" style={{ marginTop: 2 }}>
+                            {o.配車 ? badge("配車 " + md(o.配車[0].日) + " " + o.配車[0].車 + (o.配車.length > 1 ? " ほか" : ""), "#e0f2fe", "#0369a1", "d")
+                              : badge(data.dispatchOk ? "配車まだ" : "配車 —", "#f1f5f9", "#64748b", "d")}
+                            {full ? badge("引当済", "#dcfce7", "#15803d", "a")
+                              : o.引当数 > 0 ? badge("引当 " + fmt(o.引当数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "a")
+                              : badge("引当まだ", "#f1f5f9", "#64748b", "a")}
+                          </span>
+                        </span>
+                        <span className="text-[13px] font-bold tabular-nums shrink-0" style={{ color: VIZ.ink }}>{fmt(o.本数)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }}>※ 配車済み＝配車表（トラック運行スケジュール）に依頼Noが書いてある注文。住所だけの便はつないでいません</p>
+        </div>
+      )}
+    </Card></div>
+  );
+}
+
+/* 注文の動き・全部の注文は同じサーバの答え（getOrderWatch）を使う。受注タブで1回だけ読む */
+function useOrderWatch_() {
   const [data, setData] = useState(() => memoData_("orderWatch"));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [tab, setTab] = useState("新しい");
   const load = (force) => {
     if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
     /* ★ 受注タブは最初に開くタブ。サーバに関数が無い（古い版・テストの見本）ときに落ちると画面ぜんぶが出なくなるので確かめてから呼ぶ */
@@ -2165,8 +2154,13 @@ function OrderWatch() {
     setBusy(true); setErr("");
     run.getOrderWatch(!!force);
   };
-  // ★ 12/11 引当済みを足した。前の形（assigned が無い）を覚えていたら読み直す
-  useEffect(() => { if (memoStale_("orderWatch", data) || (data && !data.error && !data.assigned)) load(false); }, []);
+  // ★ 12/11 引当済み・12/12 全部の注文を足した。前の形（all が無い）を覚えていたら読み直す
+  useEffect(() => { if (memoStale_("orderWatch", data) || (data && !data.error && !data.all)) load(false); }, []);
+  return { data, busy, err, load };
+}
+function OrderWatch({ ow }) {
+  const { data, busy, err, load } = ow;
+  const [tab, setTab] = useState("新しい");
   const fmt = (n) => Number(n || 0).toLocaleString();
   const md = (d) => { const x = String(d || ""); return x ? Number(x.slice(5, 7)) + "/" + Number(x.slice(8, 10)) : "—"; };
   const no = (o) => o.依頼No + (o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : "");
@@ -2350,7 +2344,8 @@ function OrderBacklogCard() {
   );
 }
 
-function OrdersTab({ orders, total, today, planBySize, planRecent, planOrders, monthLabel, planStale }) {
+function OrdersTab({ orders, total, today, planBySize, planRecent, monthLabel, planStale }) {
+  const ow = useOrderWatch_();
   // サイズ別が読めていなければ「—」（0本と見分ける）
   const planLpTotal = planBySize.length ? planBySize.reduce((sum, s) => sum + s.count, 0) : null;
   const fmt = (n) => (n == null ? "—" : n.toLocaleString());
@@ -2366,15 +2361,13 @@ function OrdersTab({ orders, total, today, planBySize, planRecent, planOrders, m
         </div>
       )}
       <div className="nd-full" style={{ marginBottom: 12 }}>
-        <OrderWatch />
+        <OrderWatch ow={ow} />
       </div>
       <div className="nd-full" style={{ marginBottom: 12 }}>
         <OrderBacklogCard />
       </div>
-      <div className="nd-full">
-        <Collapsible title="大口の注文" note="受注出荷計画表のLP容器・出荷希望日の順">
-          <BigOrders list={planOrders} />
-        </Collapsible>
+      <div className="nd-full" style={{ marginBottom: 12 }}>
+        <AllOrders ow={ow} />
       </div>
 
       <Collapsible title="受注出荷計画表 概要" note="基幹の受注出荷計画表（毎日）"
@@ -7498,7 +7491,7 @@ export default function App() {
               <YardTab inventory={inventory} invTotal={invTotal} byYear={invByYear} oldest={invOldest} yardLive={yardLive} onRefresh={() => fetchLiveData(true)} bySize={invBySize} /></div>}
             </div>
           )}
-          {tab === "orders" && <OrdersTab orders={shippingOrders} total={shippingTotal} today={shippingToday} planBySize={planBySize} planRecent={planRecent} planOrders={live.orderPlan ? (live.orderPlan.orders || null) : null} monthLabel={shippingMonthLabel}  planStale={planStale} />}
+          {tab === "orders" && <OrdersTab orders={shippingOrders} total={shippingTotal} today={shippingToday} planBySize={planBySize} planRecent={planRecent} monthLabel={shippingMonthLabel}  planStale={planStale} />}
           {/* ★ 生産・実績：生産計画 → 生産の推移・月別 → 在庫の推移（置場・日ごと） */}
           {tab === "prod" && (
             <div data-tab-prod="1">
