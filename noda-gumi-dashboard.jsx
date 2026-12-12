@@ -2031,9 +2031,10 @@ function HomeTab({ data, onGo, onRefresh }) {
 
 /* ---------- 受注：全部の注文（12/12 落合さん「大口の注文をなくして全部の注文だして配車済み引当済みわかるよぉにして」） ----------
    いちばん新しい受注出荷計画表のLP容器の注文ぜんぶを出荷希望日ごとに。配車表に依頼Noがあれば「配車 12/14 金田」、引当は 済／一部／まだ。
-   日ごとにたためる（最初は今日から先の3日だけ開く）。上の絞り込みで「配車まだ」「引当まだ」だけにできる */
-/* ★ 12/12 落合さん「注文おかし」：ふだんは出荷まだの注文だけ。出荷済みは「出荷済み」で見る（作業指示一覧表が正） */
-const AO_FILTERS = [["open", "出荷まだ"], ["new", "新しい注文"], ["shipped", "出荷済み"], ["nodisp", "配車まだ"], ["noasg", "引当まだ"], ["50kg", "50kg"], ["20kg", "20kg"]];
+   日ごとにたためる（最初は今日から先の3日だけ開く）。上の絞り込みで「未配車」「未引当」だけにできる */
+/* ★ 12/12 会議（配車・引当の画面）「まだ」は分かりにくい →「未配車」「未引当」「未出荷」と具体的に。
+   ★ 12/12 落合さん「注文おかし」：ふだんは未出荷の注文だけ。出荷済みは「出荷済み」で見る（作業指示一覧表が正） */
+const AO_FILTERS = [["open", "未出荷"], ["new", "新しい注文"], ["shipped", "出荷済み"], ["nodisp", "未配車"], ["noasg", "未引当"], ["50kg", "50kg"], ["20kg", "20kg"]];
 const aoShipped_ = (o) => !!(o.出荷 && o.出荷.済);
 function allOrdersFilter_(list, f) {
   return (list || []).filter((o) => f === "shipped" ? !!o.出荷 : aoShipped_(o) ? false
@@ -2104,9 +2105,9 @@ function AllOrders({ ow }) {
           <div className="flex gap-1.5 tabular-nums" style={{ marginTop: 8 }} data-ao-sum="1">
             {(() => {
               const op = all.filter((o) => !aoShipped_(o)), sh = all.filter(aoShipped_);
-              return [["出荷まだ", fmt(op.length) + "件", fmt(op.reduce((t, o) => t + o.本数, 0)) + "本", NAVY],
+              return [["未出荷", fmt(op.length) + "件", fmt(op.reduce((t, o) => t + o.本数, 0)) + "本", NAVY],
                 ["出荷済み", data.shipDoneOk ? fmt(sh.length) + "件" : "—", data.shipDoneOk ? fmt(sh.reduce((t, o) => t + o.本数, 0)) + "本" : "一覧表が読めません", "#166534"],
-                ["配車済み", fmt(op.filter((o) => o.配車).length) + "件", data.dispatchOk ? "出荷まだ分" : "配車表が読めません", "#0369a1"],
+                ["配車済み", fmt(op.filter((o) => o.配車).length) + "件", data.dispatchOk ? "未出荷分" : "配車表が読めません", "#0369a1"],
                 ["引当済み", fmt(op.filter((o) => o.引当数 >= o.本数 && o.本数 > 0).length) + "件", "一部 " + fmt(op.filter((o) => o.引当数 > 0 && o.引当数 < o.本数).length) + "件", "#15803d"]];
             })().map(([k, v, sub, col]) => (
               <div key={k} className="rounded-md border border-slate-200" style={{ flex: 1, minWidth: 0, padding: "6px 6px" }}>
@@ -2170,11 +2171,11 @@ function AllOrders({ ow }) {
                               : badge("一部出荷 " + fmt(o.出荷.本数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "s"))}
                             {o.新しい && badge("新しい", "#dcfce7", "#15803d", "n")}
                             {o.配車 ? badge("配車 " + md(o.配車[0].日) + " " + o.配車[0].車 + (o.配車.length > 1 ? " ほか" : ""), "#e0f2fe", "#0369a1", "d")
-                              : aoShipped_(o) ? null : badge(data.dispatchOk ? "配車まだ" : "配車 —", "#f1f5f9", "#64748b", "d")}
+                              : aoShipped_(o) ? null : badge(data.dispatchOk ? "未配車" : "配車 —", "#f1f5f9", "#64748b", "d")}
                             {aoShipped_(o) ? null : o.指図書 ? badge("指図書あり", "#ede9fe", "#6d28d9", "a")
                               : full ? badge("引当済", "#dcfce7", "#15803d", "a")
                               : o.引当数 > 0 ? badge("引当 " + fmt(o.引当数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "a")
-                              : badge("引当まだ", "#f1f5f9", "#64748b", "a")}
+                              : badge("未引当", "#f1f5f9", "#64748b", "a")}
                           </span>
                         </span>
                         <span className="text-[13px] font-bold tabular-nums shrink-0" style={{ color: VIZ.ink }}>{fmt(o.本数)}</span>
