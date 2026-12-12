@@ -2040,10 +2040,27 @@ function allOrdersDays_(list) {
   return keys.map((k) => ({ date: k, items: g[k], qty: g[k].reduce((a, o) => a + o.本数, 0),
     disp: g[k].filter((o) => o.配車).length, asg: g[k].filter((o) => o.引当数 >= o.本数 && o.本数 > 0).length }));
 }
+/* 日ごとのまとまりを月ごとに（純関数）。by はサイズ別の本数（たたんだときに出す） */
+function allOrdersMonths_(days) {
+  const g = {}, keys = [];
+  (days || []).forEach((d) => {
+    const k = d.date ? d.date.slice(0, 7) : "";
+    if (!g[k]) { g[k] = { month: k, label: k ? Number(k.slice(0, 4)) + "年" + Number(k.slice(5, 7)) + "月" : "日付なし", days: [], count: 0, qty: 0, disp: 0, asg: 0, size: {} }; keys.push(k); }
+    const m = g[k];
+    m.days.push(d); m.count += d.items.length; m.qty += d.qty; m.disp += d.disp; m.asg += d.asg;
+    d.items.forEach((o) => { const z = o.サイズ || "その他"; m.size[z] = (m.size[z] || 0) + o.本数; });
+  });
+  return keys.map((k) => {
+    const m = g[k];
+    m.by = Object.keys(m.size).sort((a, b) => (parseFloat(b) || 0) - (parseFloat(a) || 0)).map((z) => z + " " + m.size[z].toLocaleString() + "本").join("・");
+    return m;
+  });
+}
 function AllOrders({ ow }) {
   const { data, busy, err, load } = ow;
   const [f, setF] = useState("all");
   const [open, setOpen] = useState({});
+  const [mOpen, setMOpen] = useState({});   // ★ 12/12「月でタブを畳める様にして」：月ごとにたためる
   const W = ["日", "月", "火", "水", "木", "金", "土"];
   const now = new Date(), p2 = (n) => (n < 10 ? "0" : "") + n;
   const today = now.getFullYear() + "-" + p2(now.getMonth() + 1) + "-" + p2(now.getDate());
@@ -2058,7 +2075,11 @@ function AllOrders({ ow }) {
   days.filter((d) => d.date >= today).slice(0, 3).forEach((d) => { firstOpen[d.date] = true; });
   // 新しい注文は数が少ないので全部の日を開く
   const isOpen = (d) => (d in open ? open[d] : f === "new" || !!firstOpen[d]);
-  const allOpen = days.length > 0 && days.every((d) => isOpen(d.date));
+  // 月：最初は今月まで（過ぎた月も）を開き、来月から先はたたむ。新しい注文は全部開く
+  const thisMonth = today.slice(0, 7);
+  const months = allOrdersMonths_(days);
+  const isMOpen = (m) => (m in mOpen ? mOpen[m] : f === "new" || m <= thisMonth);
+  const allOpen = days.length > 0 && months.every((m) => isMOpen(m.month)) && days.every((d) => isOpen(d.date));
   const badge = (text, bg, color, key) => <span key={key} className="text-[10px] font-semibold rounded px-1 shrink-0" style={{ background: bg, color, whiteSpace: "nowrap" }}>{text}</span>;
   return (
     <div data-all-orders="1"><Card className="p-3">
@@ -2093,13 +2114,26 @@ function AllOrders({ ow }) {
             ))}
             {days.length > 0 && (
               <button type="button" data-ao-all="1" className="text-[11px] px-2 py-1 rounded-md" style={{ marginLeft: "auto", background: "#f1f5f9", color: NAVY, border: "none" }}
-                onClick={() => { const o = {}; days.forEach((d) => { o[d.date] = !allOpen; }); setOpen(o); }}>{allOpen ? "全部たたむ ▲" : "全部ひらく ▼"}</button>
+                onClick={() => { const o = {}, mo = {}; days.forEach((d) => { o[d.date] = !allOpen; }); months.forEach((m) => { mo[m.month] = !allOpen; }); setOpen(o); setMOpen(mo); }}>{allOpen ? "全部たたむ ▲" : "全部ひらく ▼"}</button>
             )}
           </div>
           {f === "new" && data.prevFile && <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }} data-ao-newfrom="1">前の計画表（{data.prevFile.replace(/^受注出荷計画表/, "").replace(/\.pdf$/i, "")}）に無かった注文</p>}
           {days.length === 0 && <p className="text-[11px] text-slate-500" style={{ marginTop: 8 }}>{f === "new" && !data.allNew ? "前の計画表が無いので、新しい注文は出せません" : f === "new" ? "前の計画表から増えた注文はありません" : "当てはまる注文はありません"}</p>}
           <div style={{ marginTop: 6 }}>
-            {days.map((d) => {
+            {months.map((m) => {
+              const mon = isMOpen(m.month);
+              return (
+                <div key={m.month} data-ao-month={m.month} style={{ marginTop: 6 }}>
+                  <button type="button" data-ao-month-btn={m.month} onClick={() => setMOpen(Object.assign({}, mOpen, { [m.month]: !mon }))}
+                    className="w-full text-left rounded-md" style={{ background: NAVY, color: "#fff", border: "none", padding: "6px 10px" }}>
+                    <span className="flex items-baseline gap-2 flex-wrap">
+                      <span className="text-[13px] font-bold">{m.label}</span>
+                      <span className="text-[11px] tabular-nums" style={{ color: "#cbd5e1" }}>{m.count}件・{fmt(m.qty)}本</span>
+                      <span className="text-[11px] tabular-nums" style={{ marginLeft: "auto", color: "#e2e8f0" }}>配車 {m.disp}/{m.count}・引当 {m.asg}/{m.count} {mon ? "▲" : "▼"}</span>
+                    </span>
+                    {!mon && m.by && <span className="block text-[11px] tabular-nums" style={{ color: "#cbd5e1" }}>{m.by}</span>}
+                  </button>
+                  {mon && m.days.map((d) => {
               const past = d.date && d.date < today, on = isOpen(d.date);
               return (
                 <div key={d.date} className="border-t border-slate-100" data-ao-day={d.date}>
@@ -2132,6 +2166,9 @@ function AllOrders({ ow }) {
                       </div>
                     );
                   })}
+                </div>
+              );
+            })}
                 </div>
               );
             })}

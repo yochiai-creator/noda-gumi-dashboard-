@@ -78,7 +78,7 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
 (async () => {
   const data = {}; Object.keys(REPLY).forEach((kk) => { data[kk] = REPLY[kk](); });
   const reply = JSON.parse(JSON.stringify({ error: null, today: '2026-12-05', at: '', file: '受注出荷計画表(26.12.4受注終了分).pdf', prevFile: '受注出荷計画表(26.12.3受注終了分).pdf',
-    changes: { 新しい: ch.新しい }, assigned: as2, all: ao, allNew: true, dispatchOk: true, overdue: od, notes: [],
+    changes: { 新しい: ch.新しい }, assigned: as2, all: ao.concat([{ 依頼No: '26-11500', 枝番: '0', サイズ: '50kg', 出荷先: '一月商店', 住所: '富山県富山市', 本数: 120, 引当数: 120, 希望日: '2027-01-12', 配車: [{ 日: '2027-01-11', 車: '10ｔ平 ②' }] }]), allNew: true, dispatchOk: true, overdue: od, notes: [],
     counts: { 新しい: 2, 新しい本数: 305, 変わった: 2, 消えた: 2, 過ぎた: od.length, 過ぎた本数: 800, 引当済: 2, 引当済本数: 70, 引当済サイズ: { '50kg': 40, '20kg': 30 }, 全部: 3, 全部本数: 700, 配車済: 2 } }));
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
@@ -104,8 +104,16 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
   let rows;
   let t = await page.evaluate(() => (document.querySelector('[data-all-orders]') || {}).innerText || '');
   chk('★大口の注文は無い', !/大口の注文/.test(await page.evaluate(() => document.body.innerText)) && !(await page.$('[data-big-orders]')));
-  chk('★注文・配車済み・引当済みの件数', /注文\s+3件\s+700本/.test(t) && /配車済み\s+2件/.test(t) && /引当済み\s+1件\s+一部 1件/.test(t), t);
+  chk('★注文・配車済み・引当済みの件数', /注文\s+3件\s+700本/.test(t) && /配車済み\s+2件/.test(t) && /引当済み\s+2件\s+一部 1件/.test(t), t);
   chk('★日ごと（配車 n/m・引当 n/m）と、行ごとの 配車・引当', /12\/15（火）[\s\S]*2件・300本[\s\S]*配車 1\/2・引当 1\/2/.test(t) && /花川エネルギーセンタ[\s\S]*配車 12\/15 10ｔ平 ①[\s\S]*引当済/.test(t) && /トーエル 土浦[\s\S]*配車まだ[\s\S]*引当 40\/100/.test(t) && /セントラルガス小山[\s\S]*配車 12\/16 10ｔ平 金田[\s\S]*引当まだ/.test(t), t);
+  chk('★月ごとの見出し（件数・本数・配車・引当）。来月はたたんで、サイズ別だけ', /2026年12月\s+3件・700本\s+配車 2\/3・引当 1\/3 ▲/.test(t) && /2027年1月\s+1件・120本\s+配車 1\/1・引当 1\/1 ▼\s+50kg 120本/.test(t) && !/一月商店/.test(t), t);
+  await page.$eval('[data-ao-month-btn="2027-01"]', (e) => e.click()); await page.waitForTimeout(100);
+  await page.$eval('[data-ao-month-btn="2026-12"]', (e) => e.click()); await page.waitForTimeout(100);
+  t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
+  chk('★月を押すと開く・たためる', /一月商店/.test(t) && !/トーエル/.test(t) && !(await page.$('[data-ao-day="2026-12-15"]')), t);
+  await page.$eval('[data-ao-all]', (e) => e.click()); await page.waitForTimeout(100);
+  t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
+  chk('★全部ひらく は月も日も開く', /一月商店/.test(t) && /トーエル/.test(t) && /セントラルガス小山/.test(t) && /全部たたむ/.test(t), t);
   await page.$eval('[data-ao-filter="new"]', (e) => e.click()); await page.waitForTimeout(100);
   rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
   t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);

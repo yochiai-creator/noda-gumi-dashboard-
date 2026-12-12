@@ -4226,6 +4226,42 @@ function allOrdersDays_(list) {
     asg: g[k].filter(o => o.引当数 >= o.本数 && o.本数 > 0).length
   }));
 }
+/* 日ごとのまとまりを月ごとに（純関数）。by はサイズ別の本数（たたんだときに出す） */
+function allOrdersMonths_(days) {
+  const g = {},
+    keys = [];
+  (days || []).forEach(d => {
+    const k = d.date ? d.date.slice(0, 7) : "";
+    if (!g[k]) {
+      g[k] = {
+        month: k,
+        label: k ? Number(k.slice(0, 4)) + "年" + Number(k.slice(5, 7)) + "月" : "日付なし",
+        days: [],
+        count: 0,
+        qty: 0,
+        disp: 0,
+        asg: 0,
+        size: {}
+      };
+      keys.push(k);
+    }
+    const m = g[k];
+    m.days.push(d);
+    m.count += d.items.length;
+    m.qty += d.qty;
+    m.disp += d.disp;
+    m.asg += d.asg;
+    d.items.forEach(o => {
+      const z = o.サイズ || "その他";
+      m.size[z] = (m.size[z] || 0) + o.本数;
+    });
+  });
+  return keys.map(k => {
+    const m = g[k];
+    m.by = Object.keys(m.size).sort((a, b) => (parseFloat(b) || 0) - (parseFloat(a) || 0)).map(z => z + " " + m.size[z].toLocaleString() + "本").join("・");
+    return m;
+  });
+}
 function AllOrders({
   ow
 }) {
@@ -4237,6 +4273,7 @@ function AllOrders({
   } = ow;
   const [f, setF] = useState("all");
   const [open, setOpen] = useState({});
+  const [mOpen, setMOpen] = useState({}); // ★ 12/12「月でタブを畳める様にして」：月ごとにたためる
   const W = ["日", "月", "火", "水", "木", "金", "土"];
   const now = new Date(),
     p2 = n => (n < 10 ? "0" : "") + n;
@@ -4260,7 +4297,11 @@ function AllOrders({
   });
   // 新しい注文は数が少ないので全部の日を開く
   const isOpen = d => d in open ? open[d] : f === "new" || !!firstOpen[d];
-  const allOpen = days.length > 0 && days.every(d => isOpen(d.date));
+  // 月：最初は今月まで（過ぎた月も）を開き、来月から先はたたむ。新しい注文は全部開く
+  const thisMonth = today.slice(0, 7);
+  const months = allOrdersMonths_(days);
+  const isMOpen = m => m in mOpen ? mOpen[m] : f === "new" || m <= thisMonth;
+  const allOpen = days.length > 0 && months.every(m => isMOpen(m.month)) && days.every(d => isOpen(d.date));
   const badge = (text, bg, color, key) => /*#__PURE__*/React.createElement("span", {
     key: key,
     className: "text-[10px] font-semibold rounded px-1 shrink-0",
@@ -4358,11 +4399,16 @@ function AllOrders({
       border: "none"
     },
     onClick: () => {
-      const o = {};
+      const o = {},
+        mo = {};
       days.forEach(d => {
         o[d.date] = !allOpen;
       });
+      months.forEach(m => {
+        mo[m.month] = !allOpen;
+      });
       setOpen(o);
+      setMOpen(mo);
     }
   }, allOpen ? "全部たたむ ▲" : "全部ひらく ▼")), f === "new" && data.prevFile && /*#__PURE__*/React.createElement("p", {
     className: "text-[10px] text-slate-400",
@@ -4379,81 +4425,123 @@ function AllOrders({
     style: {
       marginTop: 6
     }
-  }, days.map(d => {
-    const past = d.date && d.date < today,
-      on = isOpen(d.date);
+  }, months.map(m => {
+    const mon = isMOpen(m.month);
     return /*#__PURE__*/React.createElement("div", {
-      key: d.date,
-      className: "border-t border-slate-100",
-      "data-ao-day": d.date
+      key: m.month,
+      "data-ao-month": m.month,
+      style: {
+        marginTop: 6
+      }
     }, /*#__PURE__*/React.createElement("button", {
       type: "button",
-      onClick: () => setOpen(Object.assign({}, open, {
-        [d.date]: !on
+      "data-ao-month-btn": m.month,
+      onClick: () => setMOpen(Object.assign({}, mOpen, {
+        [m.month]: !mon
       })),
-      className: "w-full text-left flex items-baseline gap-2 flex-wrap",
+      className: "w-full text-left rounded-md",
       style: {
-        background: "none",
+        background: NAVY,
+        color: "#fff",
         border: "none",
-        padding: "6px 0"
+        padding: "6px 10px"
       }
     }, /*#__PURE__*/React.createElement("span", {
-      className: "text-[13px] font-bold tabular-nums",
+      className: "flex items-baseline gap-2 flex-wrap"
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "text-[13px] font-bold"
+    }, m.label), /*#__PURE__*/React.createElement("span", {
+      className: "text-[11px] tabular-nums",
       style: {
-        color: past ? "#c2410c" : NAVY
+        color: "#cbd5e1"
       }
-    }, d.date ? md(d.date) + "（" + wd(d.date) + "）" : "日付なし"), past && /*#__PURE__*/React.createElement("span", {
-      className: "text-[10px] font-semibold",
-      style: {
-        color: "#c2410c"
-      }
-    }, "\u5E0C\u671B\u65E5\u3092\u904E\u304E\u305F"), /*#__PURE__*/React.createElement("span", {
-      className: "text-[11px] text-slate-500 tabular-nums"
-    }, d.items.length, "\u4EF6\u30FB", fmt(d.qty), "\u672C"), /*#__PURE__*/React.createElement("span", {
+    }, m.count, "\u4EF6\u30FB", fmt(m.qty), "\u672C"), /*#__PURE__*/React.createElement("span", {
       className: "text-[11px] tabular-nums",
       style: {
         marginLeft: "auto",
-        color: "#475569"
+        color: "#e2e8f0"
       }
-    }, "\u914D\u8ECA ", d.disp, "/", d.items.length, "\u30FB\u5F15\u5F53 ", d.asg, "/", d.items.length, " ", on ? "▲" : "▼")), on && d.items.map((o, i) => {
-      const full = o.引当数 >= o.本数 && o.本数 > 0;
+    }, "\u914D\u8ECA ", m.disp, "/", m.count, "\u30FB\u5F15\u5F53 ", m.asg, "/", m.count, " ", mon ? "▲" : "▼")), !mon && m.by && /*#__PURE__*/React.createElement("span", {
+      className: "block text-[11px] tabular-nums",
+      style: {
+        color: "#cbd5e1"
+      }
+    }, m.by)), mon && m.days.map(d => {
+      const past = d.date && d.date < today,
+        on = isOpen(d.date);
       return /*#__PURE__*/React.createElement("div", {
-        key: i,
-        className: "flex items-start gap-2",
+        key: d.date,
+        className: "border-t border-slate-100",
+        "data-ao-day": d.date
+      }, /*#__PURE__*/React.createElement("button", {
+        type: "button",
+        onClick: () => setOpen(Object.assign({}, open, {
+          [d.date]: !on
+        })),
+        className: "w-full text-left flex items-baseline gap-2 flex-wrap",
         style: {
-          padding: "4px 0 4px 4px",
-          borderTop: i ? "1px dashed #f1f5f9" : "none"
-        },
-        "data-ao-row": o.依頼No
-      }, /*#__PURE__*/React.createElement("span", {
-        className: "text-[12px] font-semibold shrink-0 tabular-nums",
-        style: {
-          color: VIZ.ink,
-          minWidth: 40
-        }
-      }, o.サイズ || "—"), /*#__PURE__*/React.createElement("span", {
-        className: "min-w-0",
-        style: {
-          flex: 1
+          background: "none",
+          border: "none",
+          padding: "6px 0"
         }
       }, /*#__PURE__*/React.createElement("span", {
-        className: "block text-[12px] truncate",
+        className: "text-[13px] font-bold tabular-nums",
         style: {
-          color: VIZ.ink
+          color: past ? "#c2410c" : NAVY
         }
-      }, o.出荷先), /*#__PURE__*/React.createElement("span", {
-        className: "block text-[10px] text-slate-500 truncate"
-      }, o.依頼No, o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : "", o.住所 ? "・" + o.住所 : ""), /*#__PURE__*/React.createElement("span", {
-        className: "flex gap-1 flex-wrap",
+      }, d.date ? md(d.date) + "（" + wd(d.date) + "）" : "日付なし"), past && /*#__PURE__*/React.createElement("span", {
+        className: "text-[10px] font-semibold",
         style: {
-          marginTop: 2
+          color: "#c2410c"
         }
-      }, o.新しい && badge("新しい", "#dcfce7", "#15803d", "n"), o.配車 ? badge("配車 " + md(o.配車[0].日) + " " + o.配車[0].車 + (o.配車.length > 1 ? " ほか" : ""), "#e0f2fe", "#0369a1", "d") : badge(data.dispatchOk ? "配車まだ" : "配車 —", "#f1f5f9", "#64748b", "d"), full ? badge("引当済", "#dcfce7", "#15803d", "a") : o.引当数 > 0 ? badge("引当 " + fmt(o.引当数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "a") : badge("引当まだ", "#f1f5f9", "#64748b", "a"))), /*#__PURE__*/React.createElement("span", {
-        className: "text-[13px] font-bold tabular-nums shrink-0",
+      }, "\u5E0C\u671B\u65E5\u3092\u904E\u304E\u305F"), /*#__PURE__*/React.createElement("span", {
+        className: "text-[11px] text-slate-500 tabular-nums"
+      }, d.items.length, "\u4EF6\u30FB", fmt(d.qty), "\u672C"), /*#__PURE__*/React.createElement("span", {
+        className: "text-[11px] tabular-nums",
         style: {
-          color: VIZ.ink
+          marginLeft: "auto",
+          color: "#475569"
         }
-      }, fmt(o.本数)));
+      }, "\u914D\u8ECA ", d.disp, "/", d.items.length, "\u30FB\u5F15\u5F53 ", d.asg, "/", d.items.length, " ", on ? "▲" : "▼")), on && d.items.map((o, i) => {
+        const full = o.引当数 >= o.本数 && o.本数 > 0;
+        return /*#__PURE__*/React.createElement("div", {
+          key: i,
+          className: "flex items-start gap-2",
+          style: {
+            padding: "4px 0 4px 4px",
+            borderTop: i ? "1px dashed #f1f5f9" : "none"
+          },
+          "data-ao-row": o.依頼No
+        }, /*#__PURE__*/React.createElement("span", {
+          className: "text-[12px] font-semibold shrink-0 tabular-nums",
+          style: {
+            color: VIZ.ink,
+            minWidth: 40
+          }
+        }, o.サイズ || "—"), /*#__PURE__*/React.createElement("span", {
+          className: "min-w-0",
+          style: {
+            flex: 1
+          }
+        }, /*#__PURE__*/React.createElement("span", {
+          className: "block text-[12px] truncate",
+          style: {
+            color: VIZ.ink
+          }
+        }, o.出荷先), /*#__PURE__*/React.createElement("span", {
+          className: "block text-[10px] text-slate-500 truncate"
+        }, o.依頼No, o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : "", o.住所 ? "・" + o.住所 : ""), /*#__PURE__*/React.createElement("span", {
+          className: "flex gap-1 flex-wrap",
+          style: {
+            marginTop: 2
+          }
+        }, o.新しい && badge("新しい", "#dcfce7", "#15803d", "n"), o.配車 ? badge("配車 " + md(o.配車[0].日) + " " + o.配車[0].車 + (o.配車.length > 1 ? " ほか" : ""), "#e0f2fe", "#0369a1", "d") : badge(data.dispatchOk ? "配車まだ" : "配車 —", "#f1f5f9", "#64748b", "d"), full ? badge("引当済", "#dcfce7", "#15803d", "a") : o.引当数 > 0 ? badge("引当 " + fmt(o.引当数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "a") : badge("引当まだ", "#f1f5f9", "#64748b", "a"))), /*#__PURE__*/React.createElement("span", {
+          className: "text-[13px] font-bold tabular-nums shrink-0",
+          style: {
+            color: VIZ.ink
+          }
+        }, fmt(o.本数)));
+      }));
     }));
   })), /*#__PURE__*/React.createElement("p", {
     className: "text-[10px] text-slate-400",
