@@ -61,7 +61,9 @@ console.log('■ 全部の注文');
 const allCur = [Object.assign(O('26-30828', '0', '２０', 400, 0, '26/12/16'), { full: '㈱セントラルガス小山 栃木県小山市花垣町２ 有' }),
   Object.assign(O('26-70472', '0', '５０', 200, 200, '26/12/15'), { full: '花川エネルギーセンタ 静岡県浜松市中央区桜 有' }),
   Object.assign(O('26-30900', '0', '５０', 100, 40, '26/12/15'), { full: 'トーエル 土浦 茨城県土浦市上高津３ 有' })];
-const ao = sb.ordw_all_(allCur, dn);
+const ao = sb.ordw_all_(allCur, dn, [Object.assign(O('26-30828', '0', '２０', 400, 0, '26/12/16'), {})]);
+chk('★前の計画表に無かった注文に「新しい」', ao.filter((o) => o.新しい).map((o) => o.依頼No).join() === '26-30900,26-70472', ao.map((o) => o.依頼No + ':' + !!o.新しい));
+chk('前の計画表が無ければ「新しい」は付けない', sb.ordw_all_(allCur, dn, null).every((o) => !o.新しい));
 chk('★希望日の順・配車（日・車）・名前と住所', ao.map((o) => o.依頼No).join() === '26-30900,26-70472,26-30828' && ao[1].配車[0].日 === '2026-12-15' && ao[2].配車[0].車 === '10ｔ平 金田' && !ao[0].配車 && ao[0].出荷先 === 'トーエル 土浦' && ao[0].住所 === '茨城県土浦市上高津３', ao);
 chk('配車表が読めないときは配車を付けない', sb.ordw_all_(allCur, null).every((o) => !o.配車));
 
@@ -76,7 +78,7 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
 (async () => {
   const data = {}; Object.keys(REPLY).forEach((kk) => { data[kk] = REPLY[kk](); });
   const reply = JSON.parse(JSON.stringify({ error: null, today: '2026-12-05', at: '', file: '受注出荷計画表(26.12.4受注終了分).pdf', prevFile: '受注出荷計画表(26.12.3受注終了分).pdf',
-    changes: { 新しい: ch.新しい }, assigned: as2, all: ao, dispatchOk: true, overdue: od, notes: [],
+    changes: { 新しい: ch.新しい }, assigned: as2, all: ao, allNew: true, dispatchOk: true, overdue: od, notes: [],
     counts: { 新しい: 2, 新しい本数: 305, 変わった: 2, 消えた: 2, 過ぎた: od.length, 過ぎた本数: 800, 引当済: 2, 引当済本数: 70, 引当済サイズ: { '50kg': 40, '20kg': 30 }, 全部: 3, 全部本数: 700, 配車済: 2 } }));
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
@@ -96,25 +98,21 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
   await page.click('[data-tab=\"orders"]');
   await page.waitForTimeout(800);
   console.log('■ 画面');
-  let t = await page.evaluate(() => (document.querySelector('[data-order-watch]') || {}).innerText || '');
-  chk('★受注タブの一番上に「注文の動き」（開いたら読む）', /注文の動き/.test(t) && JSON.stringify(await page.evaluate(() => window.__calls)) === '[false]', t.slice(0, 100));
-  chk('★タブは 新しい注文・引当済みの注文・希望日を過ぎた（変わった・消えたは出さない）', /新しい注文（2）/.test(t) && /引当済みの注文（2）/.test(t) && /希望日を過ぎた（5）/.test(t) && !/変わった|消えた|取消か|前の日からの変化/.test(t), t);
-  chk('★新しい注文：件数・本数と一覧', /2件・305本/.test(t) && /12\/22\s+26-6\s+50kg 300本\s+商店26-6/.test(t) && /\(26\.12\.3受注終了分\)/.test(t), t);
-  await page.click('[data-ow-tab="引当"]'); await page.waitForTimeout(150);
-  t = await page.evaluate(() => document.querySelector('[data-order-watch]').innerText);
-  chk('★引当済みの注文：件数・本数・サイズ別と、全部引当／一部引当', /2件・引当 70本/.test(t) && /50kg 40本・20kg 30本/.test(t) && /26-21\s+50kg 100本[\s\S]*引当 40\/100/.test(t) && /26-20\s+20kg 30本[\s\S]*引当済/.test(t), t);
-  await page.evaluate(() => document.querySelector('[data-order-watch]').scrollIntoView());
-  await page.screenshot({ path: SP + '/order_watch_assigned.png' });
-  await page.click('[data-ow-tab="過ぎた"]'); await page.waitForTimeout(150);
-  t = await page.evaluate(() => document.querySelector('[data-order-watch]').innerText);
-  chk('★希望日を過ぎた：種類・何日過ぎ・理由', /希望日を過ぎた（5）/.test(t) && /引当が足りない\s+4日過ぎ\s+希望日 12\/1/.test(t) && /未引当 500本（基幹の50kg引当可能 300本・足りない）/.test(t) && /指図書で日がずれた\s+7日過ぎ/.test(t) && /指図書の出荷希望日 12\/8・容器に保留 20本/.test(t), t);
+  chk('★注文の動きは無い・全部の注文が一番上', !/注文の動き/.test(await page.evaluate(() => document.body.innerText)) && !(await page.$('[data-order-watch]'))
+    && await page.evaluate(() => { const a = document.querySelector('[data-all-orders]'), b = document.querySelector('[data-order-backlog]'); return !!(a && b && (a.compareDocumentPosition(b) & 4)); }));
   console.log('■ 全部の注文（大口の注文の代わり）');
-  t = await page.evaluate(() => (document.querySelector('[data-all-orders]') || {}).innerText || '');
+  let rows;
+  let t = await page.evaluate(() => (document.querySelector('[data-all-orders]') || {}).innerText || '');
   chk('★大口の注文は無い', !/大口の注文/.test(await page.evaluate(() => document.body.innerText)) && !(await page.$('[data-big-orders]')));
   chk('★注文・配車済み・引当済みの件数', /注文\s+3件\s+700本/.test(t) && /配車済み\s+2件/.test(t) && /引当済み\s+1件\s+一部 1件/.test(t), t);
   chk('★日ごと（配車 n/m・引当 n/m）と、行ごとの 配車・引当', /12\/15（火）[\s\S]*2件・300本[\s\S]*配車 1\/2・引当 1\/2/.test(t) && /花川エネルギーセンタ[\s\S]*配車 12\/15 10ｔ平 ①[\s\S]*引当済/.test(t) && /トーエル 土浦[\s\S]*配車まだ[\s\S]*引当 40\/100/.test(t) && /セントラルガス小山[\s\S]*配車 12\/16 10ｔ平 金田[\s\S]*引当まだ/.test(t), t);
+  await page.$eval('[data-ao-filter="new"]', (e) => e.click()); await page.waitForTimeout(100);
+  rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
+  t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
+  chk('★新しい注文のタブ（件数・前の計画表・日を全部開く・「新しい」印）', rows === '26-30900,26-70472' && /新しい注文（2）/.test(t) && /前の計画表（\(26\.12\.3受注終了分\)）に無かった注文/.test(t) && /新しい/.test(t), { rows, t });
+  await page.screenshot({ path: SP + '/all_orders_new.png' });
   await page.$eval('[data-ao-filter="nodisp"]', (e) => e.click()); await page.waitForTimeout(100);
-  let rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
+  rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
   chk('★「配車まだ」だけにできる', rows === '26-30900', rows);
   await page.$eval('[data-ao-filter="noasg"]', (e) => e.click()); await page.waitForTimeout(100);
   rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
@@ -122,13 +120,12 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
   await page.$eval('[data-ao-filter="all"]', (e) => e.click()); await page.waitForTimeout(100);
   await page.evaluate(() => document.querySelector('[data-all-orders]').scrollIntoView());
   await page.screenshot({ path: SP + '/all_orders.png' });
-  chk('★読むのは1回（注文の動きと同じ答えを使う）', JSON.stringify(await page.evaluate(() => window.__calls)) === '[false]', await page.evaluate(() => window.__calls));
-  await page.click('[data-ow-reload]'); await page.waitForTimeout(200);
+  chk('★開いたら1回読む', JSON.stringify(await page.evaluate(() => window.__calls)) === '[false]', await page.evaluate(() => window.__calls));
+  await page.click('[data-ao-reload]'); await page.waitForTimeout(200);
   chk('読み直すは force', JSON.stringify(await page.evaluate(() => window.__calls)) === '[false,true]');
   const w = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
   chk('390pxからはみ出さない', w.doc <= w.win, w);
-  await page.evaluate(() => document.querySelector('[data-order-watch]').scrollIntoView());
-  await page.screenshot({ path: SP + '/order_watch.png' });
+
   chk('画面のエラーなし', errs.length === 0, errs);
   await b.close();
   console.log('\n===== ' + pass + ' PASS / ' + fail + ' FAIL =====');

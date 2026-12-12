@@ -119,8 +119,11 @@ function ordw_dispatchNos_(values, blocks, readTrucks) {
   return out;
 }
 
-/* 計画表の注文ぜんぶ（純関数）。disp: ordw_dispatchNos_ の結果（読めなければ null）。希望日の早い順 */
-function ordw_all_(cur, disp) {
+/* 計画表の注文ぜんぶ（純関数）。disp: ordw_dispatchNos_ の結果（読めなければ null）。希望日の早い順。
+   prev: 1つ前の計画表の注文（あれば、前に無かった注文に 新しい: true。12/12「新しい注文のタブ増やして」） */
+function ordw_all_(cur, disp, prev) {
+  var P = null;
+  if (prev) { P = {}; prev.forEach(function (o) { P[ordw_key_(o)] = true; }); }
   var out = (cur || []).map(function (o) {
     var pl = ordw_place_(o.full, o.dest);
     var no5 = String(o.orderNo || '').split('-').pop();
@@ -128,6 +131,7 @@ function ordw_all_(cur, disp) {
               出荷先: pl.name || o.dest || '', 住所: pl.addr, 本数: Number(o.qty) || 0, 引当数: Number(o.assigned) || 0,
               希望日: srdy_date_(o.date) };
     if (disp && disp[no5]) v.配車 = disp[no5].slice(0, 3);
+    if (P && !P[ordw_key_(o)]) v.新しい = true;
     return v;
   });
   return out.sort(function (a, b) { return a.希望日 < b.希望日 ? -1 : a.希望日 > b.希望日 ? 1 : (a.依頼No < b.依頼No ? -1 : a.依頼No > b.依頼No ? 1 : 0); });
@@ -185,7 +189,7 @@ function ordw_days_(from, to) {
 
 /* 画面から */
 function getOrderWatch(force) {
-  return nc_cached_('orderWatch3', force, 2400, function () {
+  return nc_cached_('orderWatch4', force, 2400, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 file: '', prevFile: '', changes: null, assigned: [], all: [], dispatchOk: false, overdue: [], counts: {}, notes: [] };
@@ -200,9 +204,11 @@ function getOrderWatch(force) {
         if (!r || !r.no || !r.date) return;
         if (!shipNos[r.no] || shipNos[r.no] < r.date) shipNos[r.no] = r.date;
       });
+      var prevOrders = null;
       if (files.length >= 2) {
         out.prevFile = files[1].file.getName();
-        out.changes = ordw_changes_(ord_getLpOrdersForFile_(files[1].file), cur, shipNos);
+        prevOrders = ord_getLpOrdersForFile_(files[1].file);
+        out.changes = ordw_changes_(prevOrders, cur, shipNos);
       } else {
         out.notes.push('前の計画表が無いので、注文の変化は出せません');
       }
@@ -229,7 +235,8 @@ function getOrderWatch(force) {
       var disp = null;
       try { disp = ordw_readDispatch_(); out.dispatchOk = true; }
       catch (e4) { out.notes.push('配車表が読めませんでした（配車済みは出せません）'); }
-      out.all = ordw_all_(cur, disp);
+      out.all = ordw_all_(cur, disp, prevOrders);
+      out.allNew = !!prevOrders;   // 新しい注文の印を付けた版（画面が古い形を覚えていたら読み直す目印）
       out.counts.全部 = out.all.length;
       out.counts.全部本数 = out.all.reduce(function (a, o) { return a + o.本数; }, 0);
       out.counts.配車済 = out.all.filter(function (o) { return o.配車; }).length;
