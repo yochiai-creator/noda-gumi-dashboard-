@@ -57,6 +57,8 @@ function warm_jobs_() {
         return getYardMapUpdatesBothWithOrderText(q['50k'], q['20k'], true);
       } },
     { name: '生産計画',       slow: true,  run: function () { return getProdPlanData(true); } },
+    // ★ 12/12 チェック済の作業指示一覧表（出荷実績）。出荷の進捗・全部の注文より先に作る
+    { name: '出荷実績',       slow: true,  run: function () { return getShipDone(true); } },
     { name: '出荷の進捗',     slow: false, run: function () { return getShipProgressBase(true); } },
     // ★ 12/5 「今日」の画面がすぐ出るように。重い2つ（計画表を2つ読む・CSVとロットを照らす）は30分おき
     { name: '出荷前の準備',   slow: true,  run: function () { return getShipReady(true); } },

@@ -121,7 +121,7 @@ function ordw_dispatchNos_(values, blocks, readTrucks) {
 
 /* 計画表の注文ぜんぶ（純関数）。disp: ordw_dispatchNos_ の結果（読めなければ null）。希望日の早い順。
    prev: 1つ前の計画表の注文（あれば、前に無かった注文に 新しい: true。12/12「新しい注文のタブ増やして」） */
-function ordw_all_(cur, disp, prev) {
+function ordw_all_(cur, disp, prev, shipIdx) {
   var P = null;
   if (prev) { P = {}; prev.forEach(function (o) { P[ordw_key_(o)] = true; }); }
   var out = (cur || []).map(function (o) {
@@ -132,6 +132,9 @@ function ordw_all_(cur, disp, prev) {
               希望日: srdy_date_(o.date) };
     if (disp && disp[no5]) v.配車 = disp[no5].slice(0, 3);
     if (P && !P[ordw_key_(o)]) v.新しい = true;
+    // ★ 12/12 チェック済の作業指示一覧表に載っていれば出荷済み（足りなければ一部）。noda_ship_done.js
+    var sh = shipIdx ? shpd_state_(shipIdx, o.orderNo, o.eda, o.qty) : null;
+    if (sh) v.出荷 = sh;
     return v;
   });
   return out.sort(function (a, b) { return a.希望日 < b.希望日 ? -1 : a.希望日 > b.希望日 ? 1 : (a.依頼No < b.依頼No ? -1 : a.依頼No > b.依頼No ? 1 : 0); });
@@ -189,10 +192,10 @@ function ordw_days_(from, to) {
 
 /* 画面から */
 function getOrderWatch(force) {
-  return nc_cached_('orderWatch4', force, 2400, function () {
+  return nc_cached_('orderWatch5', force, 2400, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
-                file: '', prevFile: '', changes: null, assigned: [], all: [], dispatchOk: false, overdue: [], counts: {}, notes: [] };
+                file: '', prevFile: '', changes: null, assigned: [], all: [], dispatchOk: false, shipDoneOk: false, shipDoneLast: '', overdue: [], counts: {}, notes: [] };
     try {
       var files = ord_getSortedFiles_(ORDER_CONFIG.FOLDER_ID);
       if (!files.length) throw new Error('受注出荷計画表が見つかりません');
@@ -235,11 +238,19 @@ function getOrderWatch(force) {
       var disp = null;
       try { disp = ordw_readDispatch_(); out.dispatchOk = true; }
       catch (e4) { out.notes.push('配車表が読めませんでした（配車済みは出せません）'); }
-      out.all = ordw_all_(cur, disp, prevOrders);
+      var shipDone = null;
+      try {
+        shipDone = getShipDone(false);
+        if (shipDone.error) { out.notes.push('作業指示一覧表が読めませんでした（出荷済みは出せません）'); shipDone = null; }
+        else { out.shipDoneOk = true; out.shipDoneLast = shipDone.files.length ? shipDone.files[0].date : ''; (shipDone.notes || []).forEach(function (n) { out.notes.push(n); }); }
+      } catch (e5) { out.notes.push('作業指示一覧表が読めませんでした（出荷済みは出せません）'); }
+      out.all = ordw_all_(cur, disp, prevOrders, shipDone && shipDone.index);
       out.allNew = !!prevOrders;   // 新しい注文の印を付けた版（画面が古い形を覚えていたら読み直す目印）
       out.counts.全部 = out.all.length;
       out.counts.全部本数 = out.all.reduce(function (a, o) { return a + o.本数; }, 0);
       out.counts.配車済 = out.all.filter(function (o) { return o.配車; }).length;
+      out.counts.出荷済 = out.all.filter(function (o) { return o.出荷 && o.出荷.済; }).length;
+      out.counts.一部出荷 = out.all.filter(function (o) { return o.出荷 && !o.出荷.済; }).length;
       var cut = function (a) { return a.slice(0, ORDW_CONFIG.LIST_MAX); };
       if (out.changes) {
         out.counts.新しい = out.changes.新しい.length;

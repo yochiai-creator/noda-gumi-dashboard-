@@ -46,7 +46,7 @@ var WORK_CONFIG = {
   // ★ 過ぎた日は押さなくても出荷済なので出さない（10/26 落合さん「23日になってる」）
   PAST_DAYS: 0,
   NEXT_DAYS: 7,
-  BASE_CACHE: 'shipProgBase3',   // 指図書とチェックの状態（重い）。作業記録は毎回読み直す
+  BASE_CACHE: 'shipProgBase4',   // 指図書とチェックの状態（重い）。作業記録は毎回読み直す。12/12 作業指示一覧表の出荷済みを足した
   BASE_TTL: 600
 };
 
@@ -297,7 +297,8 @@ function work_progressDays_(orders, steps, todayKey) {
     var s = steps['出荷済'][o.key];
     o.mark = rec(steps['マーク'][o.key]);
     o.dcheck = rec(steps['ダブルチェック'][o.key]);
-    o.shipped = s ? rec(s) : (o.date <= todayKey ? { auto: true, at: o.date } : null);
+    // 押した記録 → チェック済の作業指示一覧表（12/12）→ 出荷希望日の当日、の順
+    o.shipped = s ? rec(s) : o.listShip ? { list: true, at: o.listShip.日 } : (o.date <= todayKey ? { auto: true, at: o.date } : null);
     // まだ済んでいないもの（マーク・ダブルチェック・チェック完了のどれか）
     o.pending = !o.mark || !o.dcheck || o.check === YCHK_CONFIG.STATE_BEFORE;
     (byDate[o.date] = byDate[o.date] || []).push(o);
@@ -343,6 +344,15 @@ function getShipProgressBase(force) {
       try { entries = entries.concat(ychk_entriesUsed_(k)); } catch (e2) { Logger.log('チェックの状態が読めない(' + k + '): ' + e2); }
     });
     work_attachCheck_(orders, entries);
+    /* ★ 12/12 出荷実績：チェック済の作業指示一覧表で、その指図書の出荷希望日の一覧表に載っていれば出荷済み
+         （指図書は版ごとに分かれるので、依頼No-枝番だけでなく日も合わせる） */
+    try {
+      var sd = getShipDone(false);
+      if (sd && !sd.error) orders.forEach(function (o) {
+        var q = shpd_onDate_(sd.index, o.no, o.eda, o.date);
+        if (q) o.listShip = { 本数: q, 日: o.date };
+      });
+    } catch (e3) { Logger.log('作業指示一覧表が読めない: ' + e3); }
     return { updated: work_now_(), from: from, to: to, orders: orders, error: null };
   });
 }

@@ -78,7 +78,7 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
 (async () => {
   const data = {}; Object.keys(REPLY).forEach((kk) => { data[kk] = REPLY[kk](); });
   const reply = JSON.parse(JSON.stringify({ error: null, today: '2026-12-05', at: '', file: '受注出荷計画表(26.12.4受注終了分).pdf', prevFile: '受注出荷計画表(26.12.3受注終了分).pdf',
-    changes: { 新しい: ch.新しい }, assigned: as2, all: ao.concat([{ 依頼No: '26-11500', 枝番: '0', サイズ: '50kg', 出荷先: '一月商店', 住所: '富山県富山市', 本数: 120, 引当数: 120, 希望日: '2027-01-12', 配車: [{ 日: '2027-01-11', 車: '10ｔ平 ②' }] }]), allNew: true, dispatchOk: true, overdue: od, notes: [],
+    changes: { 新しい: ch.新しい }, assigned: as2, all: ao.map((o) => o.依頼No === '26-70472' ? Object.assign({}, o, { 出荷: { 済: true, 本数: 200, 日: '2026-12-08' } }) : o.依頼No === '26-30828' ? Object.assign({}, o, { 出荷: { 済: false, 本数: 150, 日: '2026-12-08' } }) : o).concat([{ 依頼No: '26-11500', 枝番: '0', サイズ: '50kg', 出荷先: '一月商店', 住所: '富山県富山市', 本数: 120, 引当数: 120, 希望日: '2027-01-12', 配車: [{ 日: '2027-01-11', 車: '10ｔ平 ②' }] }]), allNew: true, dispatchOk: true, shipDoneOk: true, shipDoneLast: '2026-12-08', overdue: od, notes: [],
     counts: { 新しい: 2, 新しい本数: 305, 変わった: 2, 消えた: 2, 過ぎた: od.length, 過ぎた本数: 800, 引当済: 2, 引当済本数: 70, 引当済サイズ: { '50kg': 40, '20kg': 30 }, 全部: 3, 全部本数: 700, 配車済: 2 } }));
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
@@ -119,6 +119,11 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
   t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
   chk('★新しい注文のタブ（件数・前の計画表・日を全部開く・「新しい」印）', rows === '26-30900,26-70472' && /新しい注文（2）/.test(t) && /前の計画表（\(26\.12\.3受注終了分\)）に無かった注文/.test(t) && /新しい/.test(t), { rows, t });
   await page.screenshot({ path: SP + '/all_orders_new.png' });
+  await page.$eval('[data-ao-filter="shipped"]', (e) => e.click()); await page.waitForTimeout(100);
+  rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
+  t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
+  chk('★出荷済みのタブ（件数・一覧表の日・出荷済／一部出荷の印）', rows === '26-70472,26-30828' && /出荷済み（2）/.test(t) && /最後は 12\/8/.test(t) && /花川エネルギーセンタ[\s\S]*✓出荷済 12\/8/.test(t) && /セントラルガス小山[\s\S]*一部出荷 150\/400/.test(t) && /出荷済み\s+1件\s+一部 1件/.test(t), { rows, t });
+  await page.screenshot({ path: SP + '/all_orders_shipped.png' });
   await page.$eval('[data-ao-filter="nodisp"]', (e) => e.click()); await page.waitForTimeout(100);
   rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
   chk('★「配車まだ」だけにできる', rows === '26-30900', rows);

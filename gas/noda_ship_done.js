@@ -1,0 +1,189 @@
+/**
+ * 野田組 業務ダッシュボード — 出荷実績：チェック済の作業指示一覧表 → 注文を「出荷済み」に
+ * ------------------------------------------------------------------
+ * ★ 12/12 落合さん（受注出荷システムにする流れの「出荷実績」の部分）：
+ *   指図書書き込みアプリでチェックされ、チェック完了フォルダに保存された作業指示一覧表をもとに、
+ *   受注（全部の注文）と出荷（出荷の進捗）の該当注文を「出荷済み」にする。
+ *   受注台帳の一本化・ワンライティングへの集計・納品書／請求書は今回はやらない。
+ *
+ * ★ どこを見るのか（12/12 Drive で確かめた）
+ *     ◆チェック完了 / 2026年 / 12月 / 作業指示一覧表 / 26.12.08_作業指示一覧表.pdf   … チェック済（書き込みアプリが置く）
+ *     ◆容器種類別 / 作業指示一覧表 / 26.12.16_作業指示一覧表.pdf                     … チェック前（ここは見ない）
+ *   名前は「YY.MM.DD_作業指示一覧表.pdf」。出し直しは「…_作業指示一覧表_2.pdf」。
+ *   チェックは出荷日の朝（8時ごろ）に付いている（11/20・11/27・12/4・12/8 の作成時刻）＝積み込みの確認。
+ *
+ * ★ 中身（PDFを文字にしたもの）
+ *   ページごとに「作業指示一覧表 出荷日： 26/12/08 … 168 新軽量２型 １１８Ｌ（５０ｋｇ）ＬＰガス容器」、
+ *   行は「26-30792-0-2 （株）ホームエネルギー関 ＨＥ関東 小山 浅津 --- ﾛｰﾌﾟ ○ 大型製缶工場 875 32 HEP87401 HEP87432」
+ *   ＝ 依頼No-枝番-行番号・マーク名称・出荷先・運送・…・グループNo・数量・容器番号の開始・終了。
+ *   出荷確認欄の手書きのチェックは文字にならないので見ない（フォルダにあること＝チェック済）。
+ *   空気槽など容器番号が「260239,260240」の行は数えない（LP容器の注文と結びつかない）。
+ *
+ * ★ 照合の単位は「依頼No-枝番」（既定）。理由：
+ *   ・受注出荷計画表の注文の行が依頼No-枝番ごと（容器番号は計画表に無い）
+ *   ・一覧表は1つの依頼No-枝番を置場・グループごとに -1 -2 -3 と分けて書くので、行番号は足し合わせる
+ *   ・数量の合計が注文の本数以上なら「出荷済み」、足りなければ「一部出荷 x/y」
+ *   容器番号の範囲は行ごとに残す（あとで容器単位にしたくなったとき・確かめるとき用）。
+ *
+ * 30分キャッシュ（shipDone1。読み終わっていなければ5分）。先読み（30分おき）で作る。PDFを文字にするのは1ファイル数秒かかるので、ファイルごとに
+ * id＋更新日時で6時間キャッシュ（shpdF_…）。名前の衝突に注意：内部関数はすべて shpd_ 接頭辞。
+ */
+
+var SHPD_CONFIG = {
+  FOLDER_NAME: '作業指示一覧表',
+  MONTHS_BACK: 2,      // 今月と、その前の2か月（計画表に残っている古い注文のため）
+  CACHE: 'shipDone1',
+  TTL: 1800,
+  FILE_TTL: 21600,
+  BUDGET_MS: 150000    // 1回で文字にする時間の上限。超えたら残りは次の回（先読みが30分おき）
+};
+
+// ===== 純関数 =====
+
+/* 「26.12.08_作業指示一覧表.pdf」「26.11.02_作業指示一覧表_2.pdf」→ '2026-12-08'。違う名前は null */
+function shpd_fileDate_(name) {
+  var m = /^(\d{2})\.(\d{1,2})\.(\d{1,2})_作業指示一覧表/.exec(String(name || ''));
+  if (!m) return null;
+  var p2 = function (x) { return (Number(x) < 10 ? '0' : '') + Number(x); };
+  return '20' + m[1] + '-' + p2(m[2]) + '-' + p2(m[3]);
+}
+
+/* 一覧表の文字 → 行 [{ no:'26-30792', eda:'0', line:'2', qty:32, from:'HEP87401', to:'HEP87432', item, size }]
+   ★ 1ページに品名のまとまりが2つ以上あることがある（12/7：123 の下に 168）。「合計：」で区切って、
+     まとまりごとに見出しの品名（「168 新軽量２型 …ＬＰガス容器」）をその行のサイズにする */
+function shpd_parseText_(text) {
+  var t = String(text || '').replace(/\u3000/g, ' ');
+  var out = [];
+  t.split(/合計[：:]\s*[\d,]*/).forEach(function (seg) {
+    var im = /\d{3}\s+([^\n]*?ＬＰガス容器[^\s]*)/.exec(seg);
+    var item = im ? im[1].trim() : '';
+    var size = item ? srdy_size_(item) : '';
+    // 行の頭（依頼No-枝番-行番号）で切る
+    var heads = [], re = /(\d{2})-(\d{3,6})-(\d+)-(\d+)\s/g, m;
+    while ((m = re.exec(seg)) !== null) heads.push({ at: m.index, end: re.lastIndex, m: m });
+    heads.forEach(function (h, i) {
+      // ★ まとまりが次のページに続くと、ページの最後の行のあとに次のページの見出しが来る。そこで切る
+      var chunk = seg.slice(h.end, i + 1 < heads.length ? heads[i + 1].at : seg.length).split(/作業指示一覧表/)[0].replace(/\s+/g, ' ');
+      var r = /\s(\d{1,4})\s+([A-Z]{2,4}\d{3,7})\s+([A-Z]{2,4}\d{3,7})\s*$/.exec(' ' + chunk.trim());
+      if (!r) return;   // 容器番号の無い行（空気槽・アームなど）
+      out.push({ no: h.m[1] + '-' + h.m[2], eda: String(Number(h.m[3])), line: h.m[4], qty: Number(r[1]),
+                 from: r[2], to: r[3], item: item, size: size });
+    });
+  });
+  return out;
+}
+
+/* 一覧表ごとの行 → 依頼No-枝番ごと（純関数）。lists: [{ date, name, rows }]
+   同じ日の出し直し（_2）は、行（依頼No-枝番-行番号）が同じなら1回だけ数える */
+function shpd_index_(lists) {
+  var idx = {}, seen = {};
+  (lists || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }).forEach(function (L) {
+    (L.rows || []).forEach(function (r) {
+      var k = r.no + '-' + r.eda;
+      var once = L.date + '|' + k + '-' + r.line + '|' + r.from;
+      if (seen[once]) return;
+      seen[once] = true;
+      var e = idx[k] = idx[k] || { 本数: 0, 日: [], 日別: {}, 範囲: [] };
+      e.本数 += r.qty;
+      e.日別[L.date] = (e.日別[L.date] || 0) + r.qty;
+      if (e.日.indexOf(L.date) === -1) e.日.push(L.date);
+      if (e.範囲.length < 20) e.範囲.push(r.from === r.to ? r.from : r.from + '〜' + r.to);
+    });
+  });
+  return idx;
+}
+
+/* 注文（本数）に出荷の状態を付ける（純関数）。→ null / { 済: true|false, 本数, 日 } */
+function shpd_state_(idx, no, eda, qty) {
+  var e = idx && idx[String(no) + '-' + String(eda == null || eda === '' ? '0' : Number(eda))];
+  if (!e) return null;
+  return { 済: e.本数 >= (Number(qty) || 0), 本数: e.本数, 日: e.日[e.日.length - 1] };
+}
+
+/* その日の一覧表に載った本数（純関数）。出荷の進捗は指図書（版ごと・出荷希望日あり）なので、日も合わせて見る */
+function shpd_onDate_(idx, no, eda, date) {
+  var e = idx && idx[String(no) + '-' + String(eda == null || eda === '' ? '0' : Number(eda))];
+  return e && e.日別[date] ? e.日別[date] : 0;
+}
+
+// ===== Drive =====
+
+function shpd_checkedFolders_(now) {
+  var y = Number(Utilities.formatDate(now, 'Asia/Tokyo', 'yyyy'));
+  var m = Number(Utilities.formatDate(now, 'Asia/Tokyo', 'M'));
+  var out = [];
+  for (var d = -SHPD_CONFIG.MONTHS_BACK; d <= 0; d++) {
+    var mm = m + d, yy = y;
+    while (mm < 1) { mm += 12; yy -= 1; }
+    var yf = ychk_subFolder_(YCHK_CONFIG.CHECKED_ROOT, yy + '年');
+    var mf = yf ? ychk_subFolder_(yf, mm + '月') : null;
+    var wf = mf ? ychk_subFolder_(mf, SHPD_CONFIG.FOLDER_NAME) : null;
+    if (wf) out.push(wf);
+  }
+  return out;
+}
+
+/* 1ファイルを文字にして行を読む（ファイルごとにキャッシュ） */
+function shpd_readFile_(f) {
+  var key = 'shpdF_' + f.id + '_' + String(f.modifiedTime || '').replace(/\D/g, '');
+  var hit = nc_peek_(key);
+  if (hit && hit.rows) return hit.rows;
+  var file = DriveApp.getFileById(f.id), tmp = null, rows = [];
+  try {
+    var conv = ord_convertToDoc_(file);
+    tmp = conv.id;
+    rows = shpd_parseText_(DocumentApp.openById(conv.id).getBody().getText());
+  } finally {
+    if (tmp) { try { Drive.Files.remove(tmp); } catch (e) { /* 削除失敗は無視 */ } }
+  }
+  nc_put_(key, { rows: rows }, SHPD_CONFIG.FILE_TTL);
+  return rows;
+}
+
+// ===== 画面・ほかの部品から =====
+
+/* チェック済の作業指示一覧表 → 依頼No-枝番ごとの出荷本数。
+   ★ 初めての回は30ファイルほどを文字にするので時間がかかる。BUDGET_MS を超えたら残りは読まずに
+     partial: true で返し、短く（5分）キャッシュする。読めたファイルは個別にキャッシュしてあるので次の回で進む */
+function getShipDone(force) {
+  if (!force) { var hit = nc_peek_(SHPD_CONFIG.CACHE); if (hit) return hit; }
+  var out = { error: null, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'), files: [], index: {}, notes: [], partial: false };
+  var start = Date.now();
+  try {
+    var lists = [];
+    shpd_checkedFolders_(new Date()).forEach(function (fid) {
+      ychk_list_("'" + fid + "' in parents and mimeType = 'application/pdf' and trashed = false", 'id, name, modifiedTime')
+        .forEach(function (f) {
+          var date = shpd_fileDate_(f.name);
+          if (!date) return;
+          var cached = nc_peek_('shpdF_' + f.id + '_' + String(f.modifiedTime || '').replace(/\D/g, ''));
+          if (!cached && Date.now() - start > SHPD_CONFIG.BUDGET_MS) { out.partial = true; return; }
+          try {
+            var rows = cached && cached.rows ? cached.rows : shpd_readFile_(f);
+            lists.push({ date: date, name: f.name, rows: rows });
+            out.files.push({ date: date, name: f.name, rows: rows.length });
+          } catch (e1) { out.notes.push(f.name + ' が読めませんでした'); }
+        });
+    });
+    out.files.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+    out.index = shpd_index_(lists);
+    if (out.partial) out.notes.push('作業指示一覧表をまだ読み終わっていません（次の回で続きを読みます）');
+  } catch (e) {
+    out.error = String(e && e.message || e);
+  }
+  nc_put_(SHPD_CONFIG.CACHE, out, out.partial ? 300 : SHPD_CONFIG.TTL);
+  return out;
+}
+
+/* 手で確かめる（何も書き換えない）：何日分読めて、何件の注文が出荷済みになるか */
+function 出荷済みを確かめる() {
+  var d = getShipDone(true);
+  Logger.log('作業指示一覧表 ' + d.files.length + '日分: ' + d.files.map(function (f) { return f.date.slice(5) + '(' + f.rows + '行)'; }).join(' '));
+  Logger.log('依頼No-枝番 ' + Object.keys(d.index).length + '件');
+  var w = getOrderWatch(true);
+  var all = w.all || [];
+  var done = all.filter(function (o) { return o.出荷 && o.出荷.済; }), part = all.filter(function (o) { return o.出荷 && !o.出荷.済; });
+  Logger.log('計画表の注文 ' + all.length + '件のうち 出荷済み ' + done.length + '件・一部出荷 ' + part.length + '件');
+  done.concat(part).forEach(function (o) { Logger.log('  ' + o.依頼No + '-' + o.枝番 + ' ' + o.出荷先 + ' ' + o.出荷.本数 + '/' + o.本数 + ' ' + o.出荷.日); });
+  return { files: d.files.length, done: done.length, part: part.length };
+}
