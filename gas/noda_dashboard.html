@@ -4424,7 +4424,14 @@ function AllOrders({
       setOpen(o);
       setMOpen(mo);
     }
-  }, allOpen ? "全部たたむ ▲" : "全部ひらく ▼")), f === "shipped" && /*#__PURE__*/React.createElement("p", {
+  }, allOpen ? "全部たたむ ▲" : "全部ひらく ▼")), data.引当案 && data.引当案.注文 > 0 && f !== "shipped" && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] tabular-nums",
+    style: {
+      marginTop: 6,
+      color: data.引当案.不足 ? "#b45309" : "#475569"
+    },
+    "data-ao-plansum": "1"
+  }, "\u5F15\u5F53\u6848\uFF08\u82E5\u3044\u756A\u53F7\u304B\u3089\u30FB\u307E\u3060\u66F8\u3044\u3066\u3044\u306A\u3044\uFF09\uFF1A\u914D\u8ECA\u6E08\u307F ", fmt(data.引当案.注文), "\u4EF6\u30FB", fmt(data.引当案.本数), "\u672C", data.引当案.不足 ? "　不足 " + fmt(data.引当案.不足) + "本" : "　全部当てられる"), f === "shipped" && /*#__PURE__*/React.createElement("p", {
     className: "text-[10px] text-slate-400",
     style: {
       marginTop: 6
@@ -4550,7 +4557,14 @@ function AllOrders({
           }
         }, o.出荷先 || o.住所 || "（出荷先不明）"), /*#__PURE__*/React.createElement("span", {
           className: "block text-[10px] text-slate-500 truncate"
-        }, o.依頼No, o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : "", o.住所 && o.出荷先 ? "・" + o.住所 : ""), /*#__PURE__*/React.createElement("span", {
+        }, o.依頼No, o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : "", o.住所 && o.出荷先 ? "・" + o.住所 : ""), o.引当案 && /*#__PURE__*/React.createElement("span", {
+          className: "block text-[10px] tabular-nums",
+          style: {
+            color: o.引当案.不足 ? "#b45309" : "#475569",
+            marginTop: 1
+          },
+          "data-ao-plan": o.依頼No
+        }, "\u5F15\u5F53\u6848 ", o.引当案.番号.length ? o.引当案.番号.slice(0, 2).join("・") + (o.引当案.番号.length > 2 ? " ほか" : "") : "", o.引当案.置場.length ? "（" + o.引当案.置場.join("・") + "）" : "", o.引当案.不足 ? " 不足 " + fmt(o.引当案.不足) + "本" : ""), /*#__PURE__*/React.createElement("span", {
           className: "flex gap-1 flex-wrap",
           style: {
             marginTop: 2
@@ -4568,7 +4582,7 @@ function AllOrders({
     style: {
       marginTop: 6
     }
-  }, "\u203B \u914D\u8ECA\u6E08\u307F\uFF1D\u914D\u8ECA\u8868\uFF08\u30C8\u30E9\u30C3\u30AF\u904B\u884C\u30B9\u30B1\u30B8\u30E5\u30FC\u30EB\uFF09\u306B\u4F9D\u983CNo\u304C\u66F8\u3044\u3066\u3042\u308B\u6CE8\u6587\u3002\u4F4F\u6240\u3060\u3051\u306E\u4FBF\u306F\u3064\u306A\u3044\u3067\u3044\u307E\u305B\u3093\u3002\u6307\u56F3\u66F8\u3042\u308A\uFF1D\u8A08\u753B\u8868\u304B\u3089\u6D88\u3048\u3066\u6307\u56F3\u66F8\u304C\u51FA\u3066\u3044\u308B\u6CE8\u6587\uFF08\u51FA\u8377\u5E0C\u671B\u65E5\u304C2\u9031\u9593\u524D\u304B\u3089\u5148\uFF09\u3002\u51FA\u8377\u6E08\u307F\uFF1D\u30C1\u30A7\u30C3\u30AF\u6E08\u306E\u4F5C\u696D\u6307\u793A\u4E00\u89A7\u8868\u306B\u8F09\u3063\u305F\u6CE8\u6587"))));
+  }, "\u203B \u914D\u8ECA\u6E08\u307F\uFF1D\u914D\u8ECA\u8868\uFF08\u30C8\u30E9\u30C3\u30AF\u904B\u884C\u30B9\u30B1\u30B8\u30E5\u30FC\u30EB\uFF09\u306B\u4F9D\u983CNo\u304C\u66F8\u3044\u3066\u3042\u308B\u6CE8\u6587\u3002\u4F4F\u6240\u3060\u3051\u306E\u4FBF\u306F\u3064\u306A\u3044\u3067\u3044\u307E\u305B\u3093\u3002\u6307\u56F3\u66F8\u3042\u308A\uFF1D\u8A08\u753B\u8868\u304B\u3089\u6D88\u3048\u3066\u6307\u56F3\u66F8\u304C\u51FA\u3066\u3044\u308B\u6CE8\u6587\uFF08\u51FA\u8377\u5E0C\u671B\u65E5\u304C2\u9031\u9593\u524D\u304B\u3089\u5148\uFF09\u3002\u51FA\u8377\u6E08\u307F\uFF1D\u30C1\u30A7\u30C3\u30AF\u6E08\u306E\u4F5C\u696D\u6307\u793A\u4E00\u89A7\u8868\u306B\u8F09\u3063\u305F\u6CE8\u6587\u3002\u5F15\u5F53\u6848\uFF1D\u914D\u8ECA\u6E08\u307F\u306E\u6CE8\u6587\u306B\u3001\u51FA\u305B\u308B\u5728\u5EAB\uFF08\u53D7\u691C\u6E08\u30FB\u5165\u5EAB\u6E08\u3001\u4FDD\u7559\u306A\u3057\uFF09\u304B\u3089\u82E5\u3044\u756A\u53F7\u9806\u306B\u5F53\u3066\u305F\u6848\uFF08\u307E\u3060\u66F8\u3044\u3066\u3044\u306A\u3044\uFF09"))));
 }
 
 /* 全部の注文が使うサーバの答え（getOrderWatch）。受注タブで読む（12/12 注文の動きはやめた） */

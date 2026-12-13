@@ -2129,6 +2129,11 @@ function AllOrders({ ow }) {
                 onClick={() => { const o = {}, mo = {}; days.forEach((d) => { o[d.date] = !allOpen; }); months.forEach((m) => { mo[m.month] = !allOpen; }); setOpen(o); setMOpen(mo); }}>{allOpen ? "全部たたむ ▲" : "全部ひらく ▼"}</button>
             )}
           </div>
+          {data.引当案 && data.引当案.注文 > 0 && f !== "shipped" && (
+            <p className="text-[11px] tabular-nums" style={{ marginTop: 6, color: data.引当案.不足 ? "#b45309" : "#475569" }} data-ao-plansum="1">
+              引当案（若い番号から・まだ書いていない）：配車済み {fmt(data.引当案.注文)}件・{fmt(data.引当案.本数)}本{data.引当案.不足 ? "　不足 " + fmt(data.引当案.不足) + "本" : "　全部当てられる"}
+            </p>
+          )}
           {f === "shipped" && <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }} data-ao-shipnote="1">
             {data.shipDoneOk ? "作業指示一覧表（チェック済・出荷日超過。最後は " + md(data.shipDoneLast) + "）に載った注文。名前と本数は一覧表のとおり" : "作業指示一覧表が読めていません"}</p>}
           {f === "new" && data.prevFile && <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }} data-ao-newfrom="1">前の計画表（{data.prevFile.replace(/^受注出荷計画表/, "").replace(/\.pdf$/i, "")}）に無かった注文</p>}
@@ -2167,6 +2172,12 @@ function AllOrders({ ow }) {
                         <span className="min-w-0" style={{ flex: 1 }}>
                           <span className="block text-[12px] truncate" style={{ color: VIZ.ink }}>{o.出荷先 || o.住所 || "（出荷先不明）"}</span>
                           <span className="block text-[10px] text-slate-500 truncate">{o.依頼No}{o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : ""}{o.住所 && o.出荷先 ? "・" + o.住所 : ""}</span>
+                          {o.引当案 && (
+                            <span className="block text-[10px] tabular-nums" style={{ color: o.引当案.不足 ? "#b45309" : "#475569", marginTop: 1 }} data-ao-plan={o.依頼No}>
+                              引当案 {o.引当案.番号.length ? o.引当案.番号.slice(0, 2).join("・") + (o.引当案.番号.length > 2 ? " ほか" : "") : ""}
+                              {o.引当案.置場.length ? "（" + o.引当案.置場.join("・") + "）" : ""}{o.引当案.不足 ? " 不足 " + fmt(o.引当案.不足) + "本" : ""}
+                            </span>
+                          )}
                           <span className="flex gap-1 flex-wrap" style={{ marginTop: 2 }}>
                             {o.出荷 && (o.出荷.済 ? badge("✓出荷済 " + md(o.出荷.日), "#15803d", "#fff", "s")
                               : badge("一部出荷 " + fmt(o.出荷.本数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "s"))}
@@ -2190,7 +2201,7 @@ function AllOrders({ ow }) {
               );
             })}
           </div>
-          <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }}>※ 配車済み＝配車表（トラック運行スケジュール）に依頼Noが書いてある注文。住所だけの便はつないでいません。指図書あり＝計画表から消えて指図書が出ている注文（出荷希望日が2週間前から先）。出荷済み＝チェック済の作業指示一覧表に載った注文</p>
+          <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }}>※ 配車済み＝配車表（トラック運行スケジュール）に依頼Noが書いてある注文。住所だけの便はつないでいません。指図書あり＝計画表から消えて指図書が出ている注文（出荷希望日が2週間前から先）。出荷済み＝チェック済の作業指示一覧表に載った注文。引当案＝配車済みの注文に、出せる在庫（受検済・入庫済、保留なし）から若い番号順に当てた案（まだ書いていない）</p>
         </div>
       )}
     </Card></div>

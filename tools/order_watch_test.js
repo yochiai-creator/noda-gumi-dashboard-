@@ -10,7 +10,7 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); } else {
 
 const sb = { Logger: { log() {} }, JSON, Object, Number, String, Math, Date, RegExp, Array, isNaN, isFinite, Boolean, Error, parseInt };
 vm.createContext(sb);
-['noda_orderplan_engine.js', 'noda_ship_ready.js', 'noda_dispatch_engine.js', 'noda_dispatch_grid.js', 'noda_order_watch.js', 'noda_ship_done.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
+['noda_orderplan_engine.js', 'noda_ship_ready.js', 'noda_dispatch_engine.js', 'noda_dispatch_grid.js', 'noda_order_watch.js', 'noda_ship_done.js', 'noda_stock_recon.js', 'noda_alloc_plan.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
 
 console.log('■ 計画表の行を読む（枝番も）');
 const P = (t) => ({ getText: () => t });
@@ -95,7 +95,7 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
 (async () => {
   const data = {}; Object.keys(REPLY).forEach((kk) => { data[kk] = REPLY[kk](); });
   const reply = JSON.parse(JSON.stringify({ error: null, today: '2026-12-05', at: '', file: '受注出荷計画表(26.12.4受注終了分).pdf', prevFile: '受注出荷計画表(26.12.3受注終了分).pdf',
-    changes: { 新しい: ch.新しい }, assigned: as2, all: ao.map((o) => o.依頼No === '26-70472' ? Object.assign({}, o, { 出荷: { 済: true, 本数: 200, 日: '2026-12-08' } }) : o.依頼No === '26-30828' ? Object.assign({}, o, { 出荷: { 済: false, 本数: 150, 日: '2026-12-08' } }) : o).concat([{ 依頼No: '26-11500', 枝番: '0', サイズ: '50kg', 出荷先: '一月商店', 住所: '富山県富山市', 本数: 120, 引当数: 120, 希望日: '2027-01-12', 配車: [{ 日: '2027-01-11', 車: '10ｔ平 ②' }] }, { 依頼No: '26-30792', 枝番: '0', サイズ: '50kg', 出荷先: 'ＨＥ関東 小山', 住所: '栃木県小山市', 本数: 100, 引当数: 100, 希望日: '2027-01-12', 指図書: true, 配車: [{ 日: '2027-01-11', 車: '10ｔ平 ③' }], 出荷: { 済: true, 本数: 100, 日: '2027-01-12' } }]), allNew: true, dispatchOk: true, shipDoneOk: true, shipDoneLast: '2026-12-08', sashizuFrom: '2026-11-28', overdue: od, notes: [],
+    changes: { 新しい: ch.新しい }, assigned: as2, all: ao.map((o) => o.依頼No === '26-70472' ? Object.assign({}, o, { 出荷: { 済: true, 本数: 200, 日: '2026-12-08' } }) : o.依頼No === '26-30828' ? Object.assign({}, o, { 出荷: { 済: false, 本数: 150, 日: '2026-12-08' }, 引当案: { 番号: ['HXR06001〜06200', 'HXR06301〜06350', 'HXR07001〜07050'], 本数: 300, 不足: 100, 置場: ['風呂場跡'] } }) : o).concat([{ 依頼No: '26-11500', 枝番: '0', サイズ: '50kg', 出荷先: '一月商店', 住所: '富山県富山市', 本数: 120, 引当数: 120, 希望日: '2027-01-12', 配車: [{ 日: '2027-01-11', 車: '10ｔ平 ②' }] }, { 依頼No: '26-30792', 枝番: '0', サイズ: '50kg', 出荷先: 'ＨＥ関東 小山', 住所: '栃木県小山市', 本数: 100, 引当数: 100, 希望日: '2027-01-12', 指図書: true, 配車: [{ 日: '2027-01-11', 車: '10ｔ平 ③' }], 出荷: { 済: true, 本数: 100, 日: '2027-01-12' } }]), allNew: true, dispatchOk: true, shipDoneOk: true, shipDoneLast: '2026-12-08', sashizuFrom: '2026-11-28', 引当案: { 注文: 1, 本数: 400, 不足: 100 }, overdue: od, notes: [],
     counts: { 新しい: 2, 新しい本数: 305, 変わった: 2, 消えた: 2, 過ぎた: od.length, 過ぎた本数: 800, 引当済: 2, 引当済本数: 70, 引当済サイズ: { '50kg': 40, '20kg': 30 }, 全部: 3, 全部本数: 700, 配車済: 2, 指図書: 1 } }));
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
@@ -124,6 +124,7 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
   chk('★ふだんは未出荷だけ：未出荷・出荷済み・配車済み・引当済みの件数', /未出荷\s+3件\s+470本/.test(t) && /出荷済み\s+2件\s+一部 1件/.test(t) && /配車済み\s+2件\s+未出荷分/.test(t) && /引当済み\s+1件\s+一部 1件/.test(t) && !/花川エネルギーセンタ/.test(t), t);
   chk('★日ごと（配車 n/m・引当 n/m）と、行ごとの 配車・引当・一部出荷', /12\/15（火）[\s\S]*1件・100本[\s\S]*配車 0\/1・引当 0\/1/.test(t) && /トーエル 土浦[\s\S]*未配車[\s\S]*引当 40\/100/.test(t) && /セントラルガス小山[\s\S]*一部出荷 150\/400[\s\S]*配車 12\/16 10ｔ平 金田[\s\S]*未引当/.test(t), t);
   chk('★月ごとの見出し（件数・本数・配車・引当）。来月はたたんで、サイズ別だけ', /2026年12月\s+2件・500本\s+配車 1\/2・引当 0\/2 ▲/.test(t) && /2027年1月\s+1件・120本\s+配車 1\/1・引当 1\/1 ▼\s+50kg 120本/.test(t) && !/一月商店/.test(t), t);
+  chk('★引当案（若い番号から・まだ書いていない）：まとめと行（番号2つまで＋ほか・置場・不足）', /引当案（若い番号から・まだ書いていない）：配車済み 1件・400本\s+不足 100本/.test(t) && /セントラルガス小山[\s\S]*引当案 HXR06001〜06200・HXR06301〜06350 ほか（風呂場跡） 不足 100本/.test(t), t);
   await page.$eval('[data-ao-month-btn="2027-01"]', (e) => e.click()); await page.waitForTimeout(100);
   await page.$eval('[data-ao-month-btn="2026-12"]', (e) => e.click()); await page.waitForTimeout(100);
   t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
