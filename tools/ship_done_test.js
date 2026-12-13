@@ -113,5 +113,19 @@ let left = sb.shpd_onDate_(ix3, '26-30792', 0, '2026-12-08', '50kg');
 const marks = vers.map((o) => { if (left >= o.qty) { left -= o.qty; return true; } return false; });
 chk('★一覧表100本・版が60本×2 → 1枚目だけ出荷済み', marks.join() === 'true,false', marks);
 
+console.log('■ 読む一覧表を選ぶ（12/13 ◆容器種類別に残った一覧表も）');
+{
+  const F = (id, name) => ({ id, name, modifiedTime: '2026-12-12T12:40:27Z' });
+  const got = sb.shpd_pickFiles_([
+    { src: 'チェック済', files: [F('c8', '26.12.08_作業指示一覧表.pdf'), F('c2', '26.12.02_作業指示一覧表.pdf')] },
+    { src: '出荷日超過', files: [F('o2', '26.12.02_作業指示一覧表.pdf'), F('oX', '26.12.11_26-30512-0(1)_味覺糖.pdf')] },
+    { src: 'チェック前', pastOnly: true, files: [F('p1', '26.12.01_作業指示一覧表.pdf'), F('p11', '26.12.11_作業指示一覧表.pdf'),
+      F('p13', '26.12.13_作業指示一覧表.pdf'), F('p14', '26.12.14_作業指示一覧表.pdf'), F('pOld', '26.09.30_作業指示一覧表.pdf')] },
+  ], '2026-10-01', '2026-12-13');
+  chk('★チェック前のフォルダの、出荷日が過ぎた一覧表（12/1・12/11）も読む・今日と先の日は読まない',
+    got.map((x) => x.f.id).join() === 'p11,c8,c2,p1', got.map((x) => x.f.id));
+  chk('★同じ名前はチェック済を優先・一覧表でないPDFと古い月は読まない', got.find((x) => x.date === '2026-12-02').src === 'チェック済' && !got.some((x) => x.f.id === 'oX' || x.f.id === 'pOld'));
+}
+
 console.log('\n===== ' + pass + ' PASS / ' + fail + ' FAIL =====');
 process.exit(fail ? 1 : 0);

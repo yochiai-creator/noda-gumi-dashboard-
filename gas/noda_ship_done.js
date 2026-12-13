@@ -36,8 +36,11 @@ var SHPD_CONFIG = {
   // ★ 12/12 落合さん「出荷済みだよ」：チェックされないまま出荷日が過ぎた一覧表は、振り分けが次の朝に
   //   '004_要確認 / 出荷日超過 に移す（12/1・12/9・12/10・12/11 がそうだった）。これも出荷済みとして数える
   OVERDUE_FOLDER: '1-r5wN5162_n3cXa6iHh8b9d1l-KRIeSN',
+  // ★ 12/13 落合さん「受注がおかしい」：12/12 の夜から、出荷日が過ぎた一覧表は ◆容器種類別/作業指示一覧表 に
+  //   残る（印 keepAfterShip）ようになった（12/1・12/9〜11 が戻された）。ここの一覧表も、出荷日が今日より前なら出荷済みとして数える
+  PENDING_FOLDER: '1ZmLvraff3wjf8Uj3acVCjFfTMpmIHmXU',
   MONTHS_BACK: 2,      // 今月と、その前の2か月（計画表に残っている古い注文のため）
-  CACHE: 'shipDone3',   // 12/12 出荷日超過も足した
+  CACHE: 'shipDone4',   // 12/12 出荷日超過も足した。12/13 ◆容器種類別の出荷日が過ぎた一覧表も
   TTL: 1800,
   FILE_TTL: 21600,
   BUDGET_MS: 90000     // 1回で文字にする時間の上限。超えたら残りは次の回（先読みが30分おき）。12/12 先読み全体が6分を超えないよう150→90秒
@@ -192,6 +195,24 @@ function shpd_checkedFolders_(now) {
   return out;
 }
 
+/* 読む一覧表を選ぶ（純関数）。groups: [{src, pastOnly, files:[{id,name,modifiedTime}]}]（先のほうが優先）。
+   ★ 12/12 見直し：時間切れのとき抜けるのが新しい日にならないよう、全部のファイルを集めて新しい日から読む。
+   同じ名前が2つのフォルダにあれば先のほう（チェック済 → 出荷日超過 → チェック前）だけ。
+   pastOnly（チェック前のフォルダ）は出荷日が今日より前のものだけ（今日・先の日はまだ出ていない） */
+function shpd_pickFiles_(groups, oldest, today) {
+  var files = [], byName = {};
+  (groups || []).forEach(function (g) {
+    (g.files || []).forEach(function (f) {
+      var date = shpd_fileDate_(f.name);
+      if (!date || date < oldest || byName[f.name]) return;
+      if (g.pastOnly && !(date < today)) return;
+      byName[f.name] = true;
+      files.push({ f: f, date: date, src: g.src });
+    });
+  });
+  return files.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+}
+
 /* 1ファイルを文字にして行を読む（ファイルごとにキャッシュ） */
 function shpd_readFile_(f) {
   var key = 'shpdF2_' + f.id + '_' + String(f.modifiedTime || '').replace(/\D/g, '');
@@ -224,19 +245,12 @@ function getShipDone(force) {
     var oldest = shpd_oldest_(now);
     var folders = shpd_checkedFolders_(now).map(function (id) { return { id: id, src: 'チェック済' }; });
     folders.push({ id: SHPD_CONFIG.OVERDUE_FOLDER, src: '出荷日超過' });
-    /* ★ 12/12 見直し：時間切れのとき抜けるのが新しい日にならないよう、全部のファイルを集めて新しい日から読む。
-         同じ名前がチェック済と出荷日超過の両方にあれば、チェック済のほうだけ */
-    var files = [], byName = {};
-    folders.forEach(function (fo) {
-      ychk_list_("'" + fo.id + "' in parents and mimeType = 'application/pdf' and trashed = false", 'id, name, modifiedTime')
-        .forEach(function (f) {
-          var date = shpd_fileDate_(f.name);
-          if (!date || date < oldest || byName[f.name]) return;
-          byName[f.name] = true;
-          files.push({ f: f, date: date, src: fo.src });
-        });
-    });
-    files.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+    folders.push({ id: SHPD_CONFIG.PENDING_FOLDER, src: 'チェック前', pastOnly: true });
+    var today = Utilities.formatDate(now, 'Asia/Tokyo', 'yyyy-MM-dd');
+    var files = shpd_pickFiles_(folders.map(function (fo) {
+      return { src: fo.src, pastOnly: !!fo.pastOnly,
+               files: ychk_list_("'" + fo.id + "' in parents and mimeType = 'application/pdf' and trashed = false", 'id, name, modifiedTime') };
+    }), oldest, today);
     files.forEach(function (x) {
       var fo = { src: x.src }, f = x.f, date = x.date;
       (function () {
