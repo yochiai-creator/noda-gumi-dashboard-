@@ -121,7 +121,7 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
   let rows;
   let t = await page.evaluate(() => (document.querySelector('[data-all-orders]') || {}).innerText || '');
   chk('★大口の注文は無い', !/大口の注文/.test(await page.evaluate(() => document.body.innerText)) && !(await page.$('[data-big-orders]')));
-  chk('★ふだんは未出荷だけ：未出荷・出荷済み・配車済み・引当済みの件数', /未出荷\s+3件\s+470本/.test(t) && /出荷済み\s+2件\s+一部 1件/.test(t) && /配車済み\s+2件\s+未出荷分/.test(t) && /引当済み\s+1件\s+一部 1件/.test(t) && !/花川エネルギーセンタ/.test(t), t);
+  chk('★ふだんは未出荷だけ：未出荷・出荷済み（絞り込みと同じ数・うち一部）・配車済み・引当済みの件数', /未出荷\s+3件\s+470本/.test(t) && /出荷済み\s+3件\s+うち一部 1件/.test(t) && /出荷済み（3）/.test(t) && /配車済み\s+2件\s+未出荷分/.test(t) && /引当済み\s+1件\s+一部 1件/.test(t) && !/花川エネルギーセンタ/.test(t), t);
   chk('★日ごと（配車 n/m・引当 n/m）と、行ごとの 配車・引当・一部出荷', /12\/15（火）[\s\S]*1件・100本[\s\S]*配車 0\/1・引当 0\/1/.test(t) && /トーエル 土浦[\s\S]*未配車[\s\S]*引当 40\/100/.test(t) && /セントラルガス小山[\s\S]*一部出荷 150\/400[\s\S]*配車 12\/16 10ｔ平 金田[\s\S]*未引当/.test(t), t);
   chk('★月ごとの見出し（件数・本数・配車・引当）。来月はたたんで、サイズ別だけ', /2026年12月\s+2件・500本\s+配車 1\/2・引当 0\/2 ▲/.test(t) && /2027年1月\s+1件・120本\s+配車 1\/1・引当 1\/1 ▼\s+50kg 120本/.test(t) && !/一月商店/.test(t), t);
   chk('★引当案（若い番号から・まだ書いていない）：まとめと行（番号2つまで＋ほか・置場・不足）', /引当案（若い番号から・まだ書いていない）：配車済み 1件・400本\s+不足 100本/.test(t) && /セントラルガス小山[\s\S]*引当案 HXR06001〜06200・HXR06301〜06350 ほか（風呂場跡） 不足 100本/.test(t), t);
@@ -145,9 +145,13 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
   await page.$eval('[data-ao-filter="nodisp"]', (e) => e.click()); await page.waitForTimeout(100);
   rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
   chk('★「未配車」だけにできる', rows === '26-30900', rows);
+  t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
+  chk('★「未配車」の見出しは引当だけ（配車 0/n は出さない・12/13）', /引当 0\/1/.test(t) && !/配車 0\/1/.test(t), t);
   await page.$eval('[data-ao-filter="noasg"]', (e) => e.click()); await page.waitForTimeout(100);
   rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
   chk('★「未引当」（一部も入る）', rows === '26-30900,26-30828', rows);
+  t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
+  chk('★「未引当」の見出しは配車だけ', /配車 1\/2/.test(t) && !/引当 0\/2/.test(t), t);
   await page.$eval('[data-ao-filter="open"]', (e) => e.click()); await page.waitForTimeout(100);
   await page.evaluate(() => document.querySelector('[data-all-orders]').scrollIntoView());
   await page.screenshot({ path: SP + '/all_orders.png' });

@@ -273,8 +273,51 @@ function work_orders_(values, from, to) {
     };
   });
   var list = work_dropReissued_(Object.keys(by).map(function (k) { return by[k]; }));
-  list.forEach(function (o) { delete o.__at; delete o.__pre; delete o.__s; delete o.__e; });
+  // ★ 12/13 出荷先名は、同じ出荷先コードのいちばんきれいな名前にそろえる（指図書の読み取りで崩れた名前を出さない）
+  var names = work_destNames_(rows);
+  list.forEach(function (o) {
+    delete o.__at; delete o.__pre; delete o.__s; delete o.__e;
+    var nm = names[String(o.destCode || '').trim()];
+    if (nm) o.dest = nm;
+  });
   return list;
+}
+
+/* 指図書の読み取りで崩れやすい字（注音記号・部首・カタカナに似た漢字）。
+   例「(株)小一厶工儿半一近畿 姫路七夕一」＝(株)ホームエネルギー近畿 姫路センター */
+var WORK_NAME_SUSPECT = /[\u3100-\u312F\u2E80-\u2FDF厶夕书半乜礻弋艹廿仗玫几▽门艺术卜汁>”]|七夕|七七|一ム|小一|本一|一工|工十一|二ク|少八|\(\(|\)\)|^\((?!株|有|同)|^.(\(株|株式会社)|^[^(（株有A-Za-zァ-ヶぁ-ん一-龠]/;
+
+/* 出荷先コード → 名前（純関数）。rows は work_table_ の行（出荷先コード・出荷先名）。
+   ★ 12/13 落合さん「もっと細かいところの作りをしっかりして」：受注に「(株)一ムエルル半一近畿 姫路セター」のような
+     崩れた名前が出ていた。同じコードの名前のうち、崩れやすい字の無いものから選ぶ。
+     点数＝字数＋2×log2(回数)。ほかの名前を含む長い名前は、その回数も足す
+     （「ナ株式会社 三和基地」×6 より「シナネン株式会社 三和基地」、「…センタ」より「…センター」）。
+     空白のちがいは同じ名前として数え、いちばん多い書き方で出す。きれいな名前が1つも無いコードは何もしない */
+function work_destNames_(rows) {
+  var by = {};
+  (rows || []).forEach(function (r) {
+    var c = String(r.出荷先コード || '').trim();
+    var n = String(r.出荷先名 || '').replace(/\s+/g, ' ').replace(/[\s\-－.．…・,、]+$/, '').trim();
+    if (!c || !n || WORK_NAME_SUSPECT.test(n)) return;
+    var k = n.replace(/\s+/g, '');
+    var m = by[c] = by[c] || {};
+    var e = m[k] = m[k] || { n: 0, forms: {} };
+    e.n++; e.forms[n] = (e.forms[n] || 0) + 1;
+  });
+  var out = {};
+  Object.keys(by).forEach(function (c) {
+    var m = by[c], ks = Object.keys(m), best = null, bestScore = -1;
+    ks.forEach(function (k) {
+      var cnt = m[k].n;
+      ks.forEach(function (j) { if (j !== k && k.indexOf(j) !== -1) cnt += m[j].n; });
+      var score = k.length + 2 * Math.log(cnt) / Math.LN2;
+      if (score > bestScore) { bestScore = score; best = k; }
+    });
+    var forms = m[best].forms, form = null;
+    Object.keys(forms).forEach(function (f) { if (!form || forms[f] > forms[form]) form = f; });
+    out[c] = form;
+  });
+  return out;
 }
 
 /* 取込日時 → 分（比べる用）。'2026-12-09 9:48:43' も '2026-12-09 16:52' も読む。読めなければ 0 */

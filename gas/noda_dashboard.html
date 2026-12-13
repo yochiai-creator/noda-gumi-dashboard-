@@ -4223,6 +4223,13 @@ const aoShipped_ = o => !!(o.出荷 && o.出荷.済);
 function allOrdersFilter_(list, f) {
   return (list || []).filter(o => f === "shipped" ? !!o.出荷 : aoShipped_(o) ? false : f === "new" ? !!o.新しい : f === "nodisp" ? !o.配車 : f === "noasg" ? o.引当数 < o.本数 : f === "50kg" || f === "20kg" ? o.サイズ === f : true);
 }
+/* 月・日の見出しの右の数（純関数）。★ 12/13「未配車」で見ているときに「配車 0/280」と出しても意味が無いので、絞り込みに合わせて出す */
+function aoHead_(f, ship, disp, asg, n) {
+  if (f === "shipped") return "出荷 " + ship + "/" + n;
+  if (f === "nodisp") return "引当 " + asg + "/" + n;
+  if (f === "noasg") return "配車 " + disp + "/" + n;
+  return "配車 " + disp + "/" + n + "・引当 " + asg + "/" + n;
+}
 function allOrdersDays_(list) {
   const g = {},
     keys = [];
@@ -4377,7 +4384,9 @@ function AllOrders({
     const op = all.filter(o => !aoShipped_(o)),
       sh = all.filter(aoShipped_);
     // ★ 12/12 見直し：一部出荷の注文は残りの本数で数える。出荷済みは「済 N件・一部 M件」（絞り込みの件数＝N＋M）
-    return [["未出荷", fmt(op.length) + "件", fmt(op.reduce((t, o) => t + Math.max(0, o.本数 - (o.出荷 ? o.出荷.本数 : 0)), 0)) + "本", NAVY], ["出荷済み", data.shipDoneOk ? fmt(sh.length) + "件" : "—", data.shipDoneOk ? "一部 " + fmt(all.filter(o => o.出荷 && !o.出荷.済).length) + "件" : "一覧表が読めません", "#166534"], ["配車済み", fmt(op.filter(o => o.配車).length) + "件", data.dispatchOk ? "未出荷分" : "配車表が読めません", "#0369a1"], ["引当済み", fmt(op.filter(o => o.引当数 >= o.本数 && o.本数 > 0).length) + "件", "一部 " + fmt(op.filter(o => o.引当数 > 0 && o.引当数 < o.本数).length) + "件", "#15803d"]];
+    return [["未出荷", fmt(op.length) + "件", fmt(op.reduce((t, o) => t + Math.max(0, o.本数 - (o.出荷 ? o.出荷.本数 : 0)), 0)) + "本", NAVY],
+    // ★ 12/13 絞り込みの「出荷済み（N）」と同じ数（一部出荷も入れる）。内訳を下に
+    ["出荷済み", data.shipDoneOk ? fmt(all.filter(o => o.出荷).length) + "件" : "—", data.shipDoneOk ? "うち一部 " + fmt(all.filter(o => o.出荷 && !o.出荷.済).length) + "件" : "一覧表が読めません", "#166534"], ["配車済み", fmt(op.filter(o => o.配車).length) + "件", data.dispatchOk ? "未出荷分" : "配車表が読めません", "#0369a1"], ["引当済み", fmt(op.filter(o => o.引当数 >= o.本数 && o.本数 > 0).length) + "件", "一部 " + fmt(op.filter(o => o.引当数 > 0 && o.引当数 < o.本数).length) + "件", "#15803d"]];
   })().map(([k, v, sub, col]) => /*#__PURE__*/React.createElement("div", {
     key: k,
     className: "rounded-md border border-slate-200",
@@ -4447,7 +4456,7 @@ function AllOrders({
       marginTop: 6
     },
     "data-ao-shipnote": "1"
-  }, data.shipDoneOk ? "作業指示一覧表（チェック済・出荷日超過。最後は " + md(data.shipDoneLast) + "）に載った注文。名前と本数は一覧表のとおり" : "作業指示一覧表が読めていません"), f === "new" && data.prevFile && /*#__PURE__*/React.createElement("p", {
+  }, data.shipDoneOk ? "作業指示一覧表（チェック済・出荷日超過・出荷日が過ぎたチェック前。最後は " + md(data.shipDoneLast) + "）に載った注文。名前と本数は一覧表のとおり" : "作業指示一覧表が読めていません"), f === "new" && data.prevFile && /*#__PURE__*/React.createElement("p", {
     className: "text-[10px] text-slate-400",
     style: {
       marginTop: 6
@@ -4498,7 +4507,7 @@ function AllOrders({
         marginLeft: "auto",
         color: "#e2e8f0"
       }
-    }, f === "shipped" ? "出荷 " + m.ship + "/" + m.count : "配車 " + m.disp + "/" + m.count + "・引当 " + m.asg + "/" + m.count, " ", mon ? "▲" : "▼")), !mon && m.by && /*#__PURE__*/React.createElement("span", {
+    }, aoHead_(f, m.ship, m.disp, m.asg, m.count), " ", mon ? "▲" : "▼")), !mon && m.by && /*#__PURE__*/React.createElement("span", {
       className: "block text-[11px] tabular-nums",
       style: {
         color: "#cbd5e1"
@@ -4539,7 +4548,7 @@ function AllOrders({
           marginLeft: "auto",
           color: "#475569"
         }
-      }, f === "shipped" ? "出荷 " + d.ship + "/" + d.items.length : "配車 " + d.disp + "/" + d.items.length + "・引当 " + d.asg + "/" + d.items.length, " ", on ? "▲" : "▼")), on && d.items.map((o, i) => {
+      }, aoHead_(f, d.ship, d.disp, d.asg, d.items.length), " ", on ? "▲" : "▼")), on && d.items.map((o, i) => {
         const full = o.引当数 >= o.本数 && o.本数 > 0;
         return /*#__PURE__*/React.createElement("div", {
           key: i,
@@ -4587,12 +4596,23 @@ function AllOrders({
         }, fmt(o.本数)));
       }));
     }));
-  })), /*#__PURE__*/React.createElement("p", {
+  })), /*#__PURE__*/React.createElement("dl", {
     className: "text-[10px] text-slate-400",
     style: {
-      marginTop: 6
+      marginTop: 8,
+      lineHeight: 1.5
+    },
+    "data-ao-legend": "1"
+  }, [["配車済み", "配車表（トラック運行スケジュール）に依頼Noが書いてある注文。住所だけの便はつないでいない"], ["指図書あり", "計画表から消えて指図書が出ている注文（出荷希望日が2週間前から先）"], ["出荷済み", "出荷日が過ぎた作業指示一覧表（チェック済・出荷日超過・チェック前）に載った注文"], ["引当案", "配車済みの注文に、出せる在庫（受検済・入庫済、保留なし）から若い番号順に当てた案。まだどこにも書いていない"], ["出荷先名", "指図書の読み取りで崩れることがあるので、同じ出荷先コードのきれいな名前で出す"]].map(([k, v]) => /*#__PURE__*/React.createElement("div", {
+    key: k,
+    className: "flex gap-1"
+  }, /*#__PURE__*/React.createElement("dt", {
+    className: "shrink-0 font-semibold"
+  }, k), /*#__PURE__*/React.createElement("dd", {
+    style: {
+      margin: 0
     }
-  }, "\u203B \u914D\u8ECA\u6E08\u307F\uFF1D\u914D\u8ECA\u8868\uFF08\u30C8\u30E9\u30C3\u30AF\u904B\u884C\u30B9\u30B1\u30B8\u30E5\u30FC\u30EB\uFF09\u306B\u4F9D\u983CNo\u304C\u66F8\u3044\u3066\u3042\u308B\u6CE8\u6587\u3002\u4F4F\u6240\u3060\u3051\u306E\u4FBF\u306F\u3064\u306A\u3044\u3067\u3044\u307E\u305B\u3093\u3002\u6307\u56F3\u66F8\u3042\u308A\uFF1D\u8A08\u753B\u8868\u304B\u3089\u6D88\u3048\u3066\u6307\u56F3\u66F8\u304C\u51FA\u3066\u3044\u308B\u6CE8\u6587\uFF08\u51FA\u8377\u5E0C\u671B\u65E5\u304C2\u9031\u9593\u524D\u304B\u3089\u5148\uFF09\u3002\u51FA\u8377\u6E08\u307F\uFF1D\u30C1\u30A7\u30C3\u30AF\u6E08\u306E\u4F5C\u696D\u6307\u793A\u4E00\u89A7\u8868\u306B\u8F09\u3063\u305F\u6CE8\u6587\u3002\u5F15\u5F53\u6848\uFF1D\u914D\u8ECA\u6E08\u307F\u306E\u6CE8\u6587\u306B\u3001\u51FA\u305B\u308B\u5728\u5EAB\uFF08\u53D7\u691C\u6E08\u30FB\u5165\u5EAB\u6E08\u3001\u4FDD\u7559\u306A\u3057\uFF09\u304B\u3089\u82E5\u3044\u756A\u53F7\u9806\u306B\u5F53\u3066\u305F\u6848\uFF08\u307E\u3060\u66F8\u3044\u3066\u3044\u306A\u3044\uFF09"))));
+  }, v)))))));
 }
 
 /* 全部の注文が使うサーバの答え（getOrderWatch）。受注タブで読む（12/12 注文の動きはやめた） */

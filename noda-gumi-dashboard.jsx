@@ -2051,6 +2051,13 @@ function allOrdersFilter_(list, f) {
   return (list || []).filter((o) => f === "shipped" ? !!o.出荷 : aoShipped_(o) ? false
     : f === "new" ? !!o.新しい : f === "nodisp" ? !o.配車 : f === "noasg" ? o.引当数 < o.本数 : f === "50kg" || f === "20kg" ? o.サイズ === f : true);
 }
+/* 月・日の見出しの右の数（純関数）。★ 12/13「未配車」で見ているときに「配車 0/280」と出しても意味が無いので、絞り込みに合わせて出す */
+function aoHead_(f, ship, disp, asg, n) {
+  if (f === "shipped") return "出荷 " + ship + "/" + n;
+  if (f === "nodisp") return "引当 " + asg + "/" + n;
+  if (f === "noasg") return "配車 " + disp + "/" + n;
+  return "配車 " + disp + "/" + n + "・引当 " + asg + "/" + n;
+}
 function allOrdersDays_(list) {
   const g = {}, keys = [];
   (list || []).forEach((o) => { const k = o.希望日 || ""; if (!g[k]) { g[k] = []; keys.push(k); } g[k].push(o); });
@@ -2118,7 +2125,8 @@ function AllOrders({ ow }) {
               const op = all.filter((o) => !aoShipped_(o)), sh = all.filter(aoShipped_);
               // ★ 12/12 見直し：一部出荷の注文は残りの本数で数える。出荷済みは「済 N件・一部 M件」（絞り込みの件数＝N＋M）
               return [["未出荷", fmt(op.length) + "件", fmt(op.reduce((t, o) => t + Math.max(0, o.本数 - (o.出荷 ? o.出荷.本数 : 0)), 0)) + "本", NAVY],
-                ["出荷済み", data.shipDoneOk ? fmt(sh.length) + "件" : "—", data.shipDoneOk ? "一部 " + fmt(all.filter((o) => o.出荷 && !o.出荷.済).length) + "件" : "一覧表が読めません", "#166534"],
+                // ★ 12/13 絞り込みの「出荷済み（N）」と同じ数（一部出荷も入れる）。内訳を下に
+                ["出荷済み", data.shipDoneOk ? fmt(all.filter((o) => o.出荷).length) + "件" : "—", data.shipDoneOk ? "うち一部 " + fmt(all.filter((o) => o.出荷 && !o.出荷.済).length) + "件" : "一覧表が読めません", "#166534"],
                 ["配車済み", fmt(op.filter((o) => o.配車).length) + "件", data.dispatchOk ? "未出荷分" : "配車表が読めません", "#0369a1"],
                 ["引当済み", fmt(op.filter((o) => o.引当数 >= o.本数 && o.本数 > 0).length) + "件", "一部 " + fmt(op.filter((o) => o.引当数 > 0 && o.引当数 < o.本数).length) + "件", "#15803d"]];
             })().map(([k, v, sub, col]) => (
@@ -2146,7 +2154,7 @@ function AllOrders({ ow }) {
             </p>
           )}
           {f === "shipped" && <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }} data-ao-shipnote="1">
-            {data.shipDoneOk ? "作業指示一覧表（チェック済・出荷日超過。最後は " + md(data.shipDoneLast) + "）に載った注文。名前と本数は一覧表のとおり" : "作業指示一覧表が読めていません"}</p>}
+            {data.shipDoneOk ? "作業指示一覧表（チェック済・出荷日超過・出荷日が過ぎたチェック前。最後は " + md(data.shipDoneLast) + "）に載った注文。名前と本数は一覧表のとおり" : "作業指示一覧表が読めていません"}</p>}
           {f === "new" && data.prevFile && <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }} data-ao-newfrom="1">前の計画表（{data.prevFile.replace(/^受注出荷計画表/, "").replace(/\.pdf$/i, "")}）に無かった注文</p>}
           {days.length === 0 && <p className="text-[11px] text-slate-500" style={{ marginTop: 8 }}>{f === "new" && !data.allNew ? "前の計画表が無いので、新しい注文は出せません" : f === "new" ? "前の計画表から増えた注文はありません" : f === "shipped" ? "計画表に残っている注文で、出荷済みのものはありません" : "当てはまる注文はありません"}</p>}
           <div style={{ marginTop: 6 }}>
@@ -2159,7 +2167,7 @@ function AllOrders({ ow }) {
                     <span className="flex items-baseline gap-2 flex-wrap">
                       <span className="text-[13px] font-bold">{m.label}</span>
                       <span className="text-[11px] tabular-nums" style={{ color: "#cbd5e1" }}>{m.count}件・{fmt(m.qty)}本</span>
-                      <span className="text-[11px] tabular-nums" style={{ marginLeft: "auto", color: "#e2e8f0" }}>{f === "shipped" ? "出荷 " + m.ship + "/" + m.count : "配車 " + m.disp + "/" + m.count + "・引当 " + m.asg + "/" + m.count} {mon ? "▲" : "▼"}</span>
+                      <span className="text-[11px] tabular-nums" style={{ marginLeft: "auto", color: "#e2e8f0" }}>{aoHead_(f, m.ship, m.disp, m.asg, m.count)} {mon ? "▲" : "▼"}</span>
                     </span>
                     {!mon && m.by && <span className="block text-[11px] tabular-nums" style={{ color: "#cbd5e1" }}>{m.by}</span>}
                   </button>
@@ -2173,7 +2181,7 @@ function AllOrders({ ow }) {
                     {past && <span className="text-[10px] font-semibold" style={{ color: "#c2410c" }}>希望日を過ぎた</span>}
                     <span className="text-[11px] text-slate-500 tabular-nums">{d.items.length}件・{fmt(d.qty)}本</span>
                     <span className="text-[11px] tabular-nums" style={{ marginLeft: "auto", color: "#475569" }}>
-                      {f === "shipped" ? "出荷 " + d.ship + "/" + d.items.length : "配車 " + d.disp + "/" + d.items.length + "・引当 " + d.asg + "/" + d.items.length} {on ? "▲" : "▼"}</span>
+                      {aoHead_(f, d.ship, d.disp, d.asg, d.items.length)} {on ? "▲" : "▼"}</span>
                   </button>
                   {on && d.items.map((o, i) => {
                     const full = o.引当数 >= o.本数 && o.本数 > 0;
@@ -2212,7 +2220,16 @@ function AllOrders({ ow }) {
               );
             })}
           </div>
-          <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }}>※ 配車済み＝配車表（トラック運行スケジュール）に依頼Noが書いてある注文。住所だけの便はつないでいません。指図書あり＝計画表から消えて指図書が出ている注文（出荷希望日が2週間前から先）。出荷済み＝チェック済の作業指示一覧表に載った注文。引当案＝配車済みの注文に、出せる在庫（受検済・入庫済、保留なし）から若い番号順に当てた案（まだ書いていない）</p>
+          {/* ★ 12/13 「細かいところの作りをしっかり」：説明を1つの長い文から、言葉ごとの行に */}
+          <dl className="text-[10px] text-slate-400" style={{ marginTop: 8, lineHeight: 1.5 }} data-ao-legend="1">
+            {[["配車済み", "配車表（トラック運行スケジュール）に依頼Noが書いてある注文。住所だけの便はつないでいない"],
+              ["指図書あり", "計画表から消えて指図書が出ている注文（出荷希望日が2週間前から先）"],
+              ["出荷済み", "出荷日が過ぎた作業指示一覧表（チェック済・出荷日超過・チェック前）に載った注文"],
+              ["引当案", "配車済みの注文に、出せる在庫（受検済・入庫済、保留なし）から若い番号順に当てた案。まだどこにも書いていない"],
+              ["出荷先名", "指図書の読み取りで崩れることがあるので、同じ出荷先コードのきれいな名前で出す"]].map(([k, v]) => (
+              <div key={k} className="flex gap-1"><dt className="shrink-0 font-semibold">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></div>
+            ))}
+          </dl>
         </div>
       )}
     </Card></div>
