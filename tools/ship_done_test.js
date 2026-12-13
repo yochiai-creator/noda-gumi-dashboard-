@@ -94,7 +94,7 @@ const mix = sb.ordw_instructed_([{ no: '26-90001', eda: 0, ver: 1, date: '2026-1
 chk('★③ 同じ日の50kgと20kgの指図書は別の行（本数を足さない）', mix.length === 2 && mix.map((o) => o.サイズ + ':' + o.本数).sort().join() === '20kg:10,50kg:30', mix);
 const win = sb.ordw_instructed_([{ no: '26-70439', eda: 0, ver: 1, date: '2026-11-25', size: '50kg', qty: 200, dest: 'B' }, { no: '26-70439', eda: 0, ver: 2, date: '2026-12-20', size: '50kg', qty: 200, dest: 'B' }], [], null, ix3, '2026-11-28');
 chk('★② 2週間より前の指図書は出さないが割り当てには使う（12/20 の分納は未出荷のまま）', win.length === 1 && win[0].希望日 === '2026-12-20' && !win[0].出荷, win);
-chk('★数量0の指図書（12/7 26-80039）で落ちない・出荷済みにしない', (() => { try { const z = sb.ordw_instructed_([{ no: '26-80039', eda: 0, ver: 1, date: '2026-12-07', size: '50kg', qty: 0, dest: '' }], [], null, idx2); return z.length === 1 && !z[0].出荷; } catch (e) { return false; } })());
+chk('★数量0の指図書（12/7 26-80039）で落ちない・注文として出さない（12/13）', (() => { try { const z = sb.ordw_instructed_([{ no: '26-80039', eda: 0, ver: 1, date: '2026-12-07', size: '50kg', qty: 0, dest: '' }], [], null, idx2); return z.length === 0; } catch (e) { return false; } })());
 
 console.log('■ 出荷の進捗に付ける');
 const steps = { マーク: {}, ダブルチェック: {}, 出荷済: { '26-1-0': { id: 'r1', at: '2026-12-10 09:00', by: '落合' } } };

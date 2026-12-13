@@ -46,7 +46,7 @@ var WORK_CONFIG = {
   // ★ 過ぎた日は押さなくても出荷済なので出さない（10/26 落合さん「23日になってる」）
   PAST_DAYS: 0,
   NEXT_DAYS: 7,
-  BASE_CACHE: 'shipProgBase5',   // 指図書とチェックの状態（重い）。作業記録は毎回読み直す。12/12 作業指示一覧表の出荷済みを足した
+  BASE_CACHE: 'shipProgBase6',   // 指図書とチェックの状態（重い）。作業記録は毎回読み直す。12/12 作業指示一覧表の出荷済みを足した。12/13 出し直し前の版を外した
   BASE_TTL: 600
 };
 
@@ -260,17 +260,50 @@ function work_orders_(values, from, to) {
     var ver = Number(r.バージョン) || null;
     var key = r.依頼No + '-' + (r.枝番 || '0') + (ver ? '(' + ver + ')' : '');
     var cur = by[key];
-    if (cur && String(cur.取込日時) > String(r.取込日時)) return;
+    var at = work_minutes_(r.取込日時);
+    // ★ 12/13 時が1桁（9:48）と2桁（16:52）を文字で比べると逆になるので、分にして比べる
+    if (cur && cur.__at > at) return;
     by[key] = {
       key: key, no: r.依頼No, eda: Number(r.枝番) || 0, ver: ver,
       date: date, size: r.サイズ || '', qty: Number(r.数量) || 0,
       dest: r.出荷先名 || '', destCode: r.出荷先コード || '', addr: r.住所 || '',
       url: r.fileId ? 'https://drive.google.com/file/d/' + r.fileId + '/view' : null,
       pdfId: r.fileId || null,   // 元の指図書PDF（マークの写真照合の見本に使う）
-      取込日時: r.取込日時
+      __at: at, __pre: String(r.容器接頭辞 || '').trim(), __s: Number(r.容器No開始), __e: Number(r.容器No終了)
     };
   });
-  return Object.keys(by).map(function (k) { var o = by[k]; delete o.取込日時; return o; });
+  var list = work_dropReissued_(Object.keys(by).map(function (k) { return by[k]; }));
+  list.forEach(function (o) { delete o.__at; delete o.__pre; delete o.__s; delete o.__e; });
+  return list;
+}
+
+/* 取込日時 → 分（比べる用）。'2026-12-09 9:48:43' も '2026-12-09 16:52' も読む。読めなければ 0 */
+function work_minutes_(s) {
+  var m = /(\d{4})-(\d{1,2})-(\d{1,2})[ T]+(\d{1,2}):(\d{2})/.exec(String(s || ''));
+  if (!m) return 0;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) / 60000;
+}
+
+/* ★ 12/13 落合さん「受注がおかしい」：指図書を出し直すと、同じ容器番号で新しい版（(9)(10)…）が来る。
+   前の版も残っていて、本数が倍になり「一部出荷」のまま残っていた（例 26-30758：版1〜3 と 版9〜13 が同じ HEP89901〜90100）。
+   同じ依頼No-枝番で、容器番号が重なる版があとから（20分より後に）取り込まれたら、前の版は出し直し前として外す（純関数）。
+   容器番号が読めない・本数と合わない（読み違い）版は比べない */
+function work_dropReissued_(orders) {
+  var GAP = 20;
+  var ok = function (o) {
+    var w = o.__e - o.__s + 1;
+    return o.__pre && isFinite(o.__s) && isFinite(o.__e) && o.__s > 0 && w >= 1 && w <= Math.max(o.qty, 1) * 2;
+  };
+  var g = {};
+  orders.forEach(function (o) { var k = o.no + '-' + o.eda; (g[k] = g[k] || []).push(o); });
+  var drop = {};
+  Object.keys(g).forEach(function (k) {
+    var os = g[k].filter(ok);
+    os.forEach(function (o) {
+      if (os.some(function (p) { return p !== o && p.__pre === o.__pre && p.__at - o.__at >= GAP && p.__s <= o.__e && o.__s <= p.__e; })) drop[o.key] = true;
+    });
+  });
+  return orders.filter(function (o) { return !drop[o.key]; });
 }
 
 /* チェックのコピー（ychk_entries_）を指図書に付ける（純関数） */

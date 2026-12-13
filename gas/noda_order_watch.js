@@ -164,6 +164,7 @@ function ordw_instructed_(sz, cur, disp, shipIdx, fromDate) {
   (sz || []).forEach(function (o) {
     var size = shpd_size_(o.size);
     if (!size) return;
+    if (!(Number(o.qty) > 0)) return;   // ★ 12/13 本数0の指図書（26-61173 など）は注文として出さない
     var k = shpd_key_(o.no, o.eda);
     if (inPlan[k]) return;
     var gk = k + '|' + size + '|' + o.date;
@@ -255,7 +256,7 @@ function ordw_days_(from, to) {
 
 /* 画面から */
 function getOrderWatch(force) {
-  if (!force) { var hit = nc_peek_('orderWatch10'); if (hit) return hit; }
+  if (!force) { var hit = nc_peek_('orderWatch11'); if (hit) return hit; }
   var data = (function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
@@ -348,7 +349,7 @@ function getOrderWatch(force) {
   // ★ 12/12 見直し：作業指示一覧表を読み終わっていないときは5分だけ置く（40分おくと、その間ずっと出荷済みが欠ける）
   var floor = NC_TTL_FLOOR_SEC;
   if (data && data.shipPartial) NC_TTL_FLOOR_SEC = 0;
-  try { nc_put_('orderWatch10', data, data && data.shipPartial ? 300 : 2400); } finally { NC_TTL_FLOOR_SEC = floor; }
+  try { nc_put_('orderWatch11', data, data && data.shipPartial ? 300 : 2400); } finally { NC_TTL_FLOOR_SEC = floor; }
   if (data) data.cached = false;
   return data;
 }
