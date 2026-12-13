@@ -1094,7 +1094,7 @@ const AMING_STAGE = {
   }
 };
 const AMING_FILTERS = {
-  すべて: () => true,
+  全部: () => true,
   未塗装: r => !r.painted,
   塗装済: r => !!r.painted,
   未塗装後修正: r => !r.fixed,
@@ -1106,15 +1106,19 @@ function ArmPlan({
   const allDays = plan && plan.days || [];
   // 一番近い日だけ開けておく。全部開くとスクロールが終わらない。
   const [openDate, setOpenDate] = useState(null);
-  const [flt, setFlt] = useState("すべて");
+  const [flt, setFlt] = useState("全部");
   const hasAming = !!(plan && plan.aming);
-  const f = hasAming && AMING_FILTERS[flt] || AMING_FILTERS.すべて;
+  const f = hasAming && AMING_FILTERS[flt] || AMING_FILTERS.全部;
   // 絞り込んだら、該当が1本も無い日は出さない
   const days = allDays.map(g => ({
     ...g,
     shownRows: g.rows.filter(f)
-  })).filter(g => flt === "すべて" || g.shownRows.length > 0);
+  })).filter(g => flt === "全部" || g.shownRows.length > 0);
   const allRows = allDays.reduce((a, g) => a.concat(g.rows), []);
+  /* ★ 12/13 落合さん「数の出し方がわかりにくい」：塗装後修正（タップ）の記録がamingに1本も無いあいだは
+       「未塗装後修正 305・塗装後修正済 0」が全部と同じ数になるだけなので、修正の絞り込みは出さない */
+  const hasFix = allRows.some(r => r.fixed || r.stage === "要処置" || r.stage === "塗装後チェック済");
+  const fltKeys = Object.keys(AMING_FILTERS).filter(k => hasFix || k !== "未塗装後修正" && k !== "塗装後修正済");
   const shown = openDate == null ? days[0] && days[0].date : openDate;
   if (plan && plan.error) {
     return /*#__PURE__*/React.createElement("p", {
@@ -1177,7 +1181,7 @@ function ArmPlan({
     }
   }, plan.amingError), hasAming && /*#__PURE__*/React.createElement("div", {
     className: "flex flex-wrap gap-1.5 mb-2"
-  }, Object.keys(AMING_FILTERS).map(k => {
+  }, fltKeys.map(k => {
     const on = k === flt;
     return /*#__PURE__*/React.createElement("button", {
       key: k,
@@ -1223,7 +1227,13 @@ function ArmPlan({
         background: g.paintedN >= g.count ? "#dcfce7" : "#f1f5f9",
         color: g.paintedN >= g.count ? "#15803d" : VIZ.ink2
       }
-    }, "\u5857\u88C5\u5B8C\u4E86 ", g.paintedN || 0, "/", g.count), /*#__PURE__*/React.createElement("span", {
+    }, "\u5857\u88C5\u6E08 ", g.paintedN || 0, "/", g.count), hasAming && g.count - (g.paintedN || 0) > 0 && /*#__PURE__*/React.createElement("span", {
+      className: "text-[10px] font-semibold tabular-nums shrink-0 px-1 rounded",
+      style: {
+        background: AMING_STAGE.未.bg,
+        color: AMING_STAGE.未.fg
+      }
+    }, "\u672A\u5857\u88C5 ", g.count - (g.paintedN || 0)), /*#__PURE__*/React.createElement("span", {
       className: "text-[10px] text-slate-400 truncate"
     }, g.byDest.map(x => x.名 + " " + x.台数).join("・")), /*#__PURE__*/React.createElement("span", {
       className: "text-[11px] ml-auto shrink-0",

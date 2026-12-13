@@ -273,7 +273,7 @@ const AMING_STAGE = {
   出荷済: { label: "出荷済", bg: "#f1f5f9", fg: "#64748b" },
 };
 const AMING_FILTERS = {
-  すべて: () => true,
+  全部: () => true,
   未塗装: (r) => !r.painted,
   塗装済: (r) => !!r.painted,
   未塗装後修正: (r) => !r.fixed,
@@ -284,13 +284,17 @@ function ArmPlan({ plan }) {
   const allDays = (plan && plan.days) || [];
   // 一番近い日だけ開けておく。全部開くとスクロールが終わらない。
   const [openDate, setOpenDate] = useState(null);
-  const [flt, setFlt] = useState("すべて");
+  const [flt, setFlt] = useState("全部");
   const hasAming = !!(plan && plan.aming);
-  const f = (hasAming && AMING_FILTERS[flt]) || AMING_FILTERS.すべて;
+  const f = (hasAming && AMING_FILTERS[flt]) || AMING_FILTERS.全部;
   // 絞り込んだら、該当が1本も無い日は出さない
   const days = allDays.map((g) => ({ ...g, shownRows: g.rows.filter(f) }))
-    .filter((g) => flt === "すべて" || g.shownRows.length > 0);
+    .filter((g) => flt === "全部" || g.shownRows.length > 0);
   const allRows = allDays.reduce((a, g) => a.concat(g.rows), []);
+  /* ★ 12/13 落合さん「数の出し方がわかりにくい」：塗装後修正（タップ）の記録がamingに1本も無いあいだは
+       「未塗装後修正 305・塗装後修正済 0」が全部と同じ数になるだけなので、修正の絞り込みは出さない */
+  const hasFix = allRows.some((r) => r.fixed || r.stage === "要処置" || r.stage === "塗装後チェック済");
+  const fltKeys = Object.keys(AMING_FILTERS).filter((k) => hasFix || (k !== "未塗装後修正" && k !== "塗装後修正済"));
   const shown = openDate == null ? (days[0] && days[0].date) : openDate;
 
   if (plan && plan.error) {
@@ -345,7 +349,7 @@ function ArmPlan({ plan }) {
       )}
       {hasAming && (
         <div className="flex flex-wrap gap-1.5 mb-2">
-          {Object.keys(AMING_FILTERS).map((k) => {
+          {fltKeys.map((k) => {
             const on = k === flt;
             return (
               <button key={k} onClick={() => setFlt(k)}
@@ -374,11 +378,18 @@ function ArmPlan({ plan }) {
                 <span className="text-[11px] text-slate-400 shrink-0">({g.weekday})</span>
                 <span className="text-sm font-bold tabular-nums shrink-0">{g.count}</span>
                 <span className="text-[10px] text-slate-400 shrink-0">台</span>
-                {/* ★ 日の見出しは塗装完了の本数（落合さん 10/25：修正済ではなく塗装完了を出す） */}
+                {/* ★ 日の見出しは塗装完了の本数（落合さん 10/25：修正済ではなく塗装完了を出す）。
+                     12/13 呼び方を行の印（塗装済・未塗装）とそろえ、残りを「未塗装 n」で出す */}
                 {hasAming && (
                   <span className="text-[10px] tabular-nums shrink-0 px-1 rounded"
                     style={{ background: g.paintedN >= g.count ? "#dcfce7" : "#f1f5f9", color: g.paintedN >= g.count ? "#15803d" : VIZ.ink2 }}>
-                    塗装完了 {g.paintedN || 0}/{g.count}
+                    塗装済 {g.paintedN || 0}/{g.count}
+                  </span>
+                )}
+                {hasAming && g.count - (g.paintedN || 0) > 0 && (
+                  <span className="text-[10px] font-semibold tabular-nums shrink-0 px-1 rounded"
+                    style={{ background: AMING_STAGE.未.bg, color: AMING_STAGE.未.fg }}>
+                    未塗装 {g.count - (g.paintedN || 0)}
                   </span>
                 )}
                 <span className="text-[10px] text-slate-400 truncate">

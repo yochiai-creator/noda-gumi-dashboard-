@@ -48,10 +48,10 @@ const PLAN = {
   console.log('■ 段階の印・日ごとの修正済・amingを開く');
   let t = await page.evaluate(() => document.body.innerText);
   chk('★amingを開くボタン（amingのURL）', await page.locator('a', { hasText: 'amingを開く' }).getAttribute('href') === PLAN.amingUrl);
-  chk('★日の見出しは塗装完了の本数「塗装完了 2/3」（修正済の本数は出さない）', /塗装完了 2\/3/.test(t) && !/修正済 1\/3/.test(t), t.slice(0, 600));
+  chk('★日の見出しは塗装済の本数「塗装済 2/3」と残り「未塗装 1」（修正済の本数は出さない・12/13）', /塗装済 2\/3/.test(t) && /未塗装 1/.test(t) && !/修正済 1\/3/.test(t), t.slice(0, 600));
   chk('★1本ずつに段階（修正済・田中／塗装済／未塗装）', /修正済・田中/.test(t) && /塗装済/.test(t) && /未塗装/.test(t));
   chk('★絞り込みはamingと同じ5つ（数つき）',
-    /すべて\s*5/.test(t) && /未塗装\s*1/.test(t) && /塗装済\s*4/.test(t) && /未塗装後修正\s*4/.test(t) && /塗装後修正済\s*1/.test(t), t.slice(0, 800));
+    /全部\s*5/.test(t) && /未塗装\s*1/.test(t) && /塗装済\s*4/.test(t) && /未塗装後修正\s*4/.test(t) && /塗装後修正済\s*1/.test(t), t.slice(0, 800));
   await page.screenshot({ path: SP + '/aming_plan.png', fullPage: true });
 
   console.log('■ 絞り込み');
@@ -64,7 +64,7 @@ const PLAN = {
   await page.waitForTimeout(300);
   t = await page.evaluate(() => document.body.innerText);
   chk('「塗装後修正済」で325号機だけ', /325号機/.test(t) && !/330号機/.test(t));
-  await page.locator('button', { hasText: /^すべて\s*5$/ }).first().click();
+  await page.locator('button', { hasText: /^全部\s*5$/ }).first().click();
   await page.waitForTimeout(300);
   await page.locator('button', { hasText: /10\/28/ }).first().click();
   await page.waitForTimeout(300);
@@ -89,7 +89,24 @@ const PLAN = {
   await p2.waitForTimeout(600);
   const t2 = await p2.evaluate(() => document.body.innerText);
   chk('★読めないと書く', /amingの記録が読めませんでした/.test(t2));
-  chk('★予定はそのまま出る（絞り込み・修正済は出さない）', /325号機/.test(t2) && !/未塗装後修正/.test(t2) && !/塗装完了 \d/.test(t2));
+  chk('★予定はそのまま出る（絞り込み・修正済は出さない）', /325号機/.test(t2) && !/未塗装後修正/.test(t2) && !/塗装済 \d/.test(t2));
+
+  console.log('■ 塗装後修正の記録が1本も無いとき（12/13 落合さん「数の出し方がわかりにくい」）');
+  const nf = (r) => ({ ...r, stage: r.stage === '未' ? '未' : '塗装完了', fixed: false, by: '' });
+  const d3 = { ...data, getArmShipPlan: { ...PLAN, days: PLAN.days.map((g) => ({ ...g, fixedN: 0, rows: g.rows.map(nf) })) } };
+  const p3 = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await p3.addInitScript((d) => { function mk() { let ok = null; const px = new Proxy({}, { get(t, fn) {
+    if (fn === 'withSuccessHandler') return (f) => { ok = f; return px; }; if (fn === 'withFailureHandler') return () => px;
+    if (!(fn in d)) return undefined; return () => { setTimeout(() => { if (ok) ok(d[fn]); }, 0); return px; }; } }); return px; }
+    window.google = { script: { get run() { return mk(); }, host: {} } }; }, d3);
+  await p3.goto('file://' + SP + '/aming_page.html');
+  await p3.waitForTimeout(1500);
+  await p3.click('[data-tab=\"ship"]');
+  await p3.waitForTimeout(300); await p3.$eval('[data-sub="arm"]', (e) => e.click());
+  await p3.waitForTimeout(600);
+  const t3 = await p3.evaluate(() => document.body.innerText);
+  chk('★絞り込みは 全部・未塗装・塗装済 の3つだけ（修正の2つは出さない）', /全部\s*5/.test(t3) && /塗装済\s*4/.test(t3) && !/未塗装後修正/.test(t3) && !/塗装後修正済/.test(t3), t3.slice(0, 800));
+  await p3.screenshot({ path: SP + '/aming_nofix.png' });
 
   await b.close();
   console.log('\n===== ' + pass + ' PASS / ' + fail + ' FAIL =====');
