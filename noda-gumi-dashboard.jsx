@@ -4163,6 +4163,42 @@ function dgridQtyText(c) { return dgridQtyParts(c).join("・"); }
    なるので、幅を足すのではなく2行に分けて行の高さを固定する。 */
 function dgridQtyLines(c) { return dgridQtyParts(c).join("\n"); }
 
+/* トラックに載っていない指図書（コンテナ・小口の中身）。最初はたたんで、件数と本数だけ */
+function DgridLoose({ loose, totals, hasData }) {
+  const [open, setOpen] = useState(false);
+  if (!hasData) return null;
+  const n = loose ? loose.n : 0;
+  const fmtN = (x) => Number(x || 0).toLocaleString();
+  return (
+    <div className="rounded-md border border-slate-200 mb-3" data-dgrid-loose="1">
+      <button type="button" onClick={() => setOpen(!open)} disabled={!n} className="w-full text-left px-3 py-2"
+        style={{ background: "none", border: "none" }}>
+        <span className="flex items-baseline gap-2 flex-wrap">
+          <span className="text-[12px] font-bold" style={{ color: NAVY }}>コンテナ・小口の中身</span>
+          <span className="text-[11px] tabular-nums" style={{ color: VIZ.ink2 }}>
+            {n ? "トラックに載っていない指図書 " + n + "件（20k " + fmtN(loose.q20) + "・50k " + fmtN(loose.q50) + "本）" : "トラックに載っていない指図書はありません"}
+          </span>
+          {n > 0 && <span className="text-[11px] ml-auto" style={{ color: NAVY }}>{open ? "▲" : "▼"}</span>}
+        </span>
+        <span className="block text-[10px]" style={{ color: VIZ.muted }}>
+          配車表はコンテナ {totals["コンテナ"] == null ? "—" : fmtN(totals["コンテナ"])}本・小口 {totals["小口"] == null ? "—" : fmtN(totals["小口"])}本。指図書がまだ出ていない分や、依頼Noも住所も書いていない便の分は数が合いません
+        </span>
+      </button>
+      {open && loose && loose.items.map((o, i) => (
+        <a key={i} href={o.url || undefined} target="_blank" rel="noopener noreferrer" data-dgrid-loose-row={o.no}
+          className="flex items-start gap-2 px-3 py-1.5 border-t border-slate-100" style={{ textDecoration: "none" }}>
+          <span className="text-[12px] font-semibold shrink-0 tabular-nums" style={{ color: VIZ.ink, minWidth: 40 }}>{o.size || "—"}</span>
+          <span className="min-w-0" style={{ flex: 1 }}>
+            <span className="block text-[12px] truncate" style={{ color: VIZ.ink }}>{o.dest || o.addr || "（出荷先不明）"}</span>
+            <span className="block text-[10px] text-slate-500 truncate">{o.no}{o.eda && o.eda !== "0" ? "-" + o.eda : ""}{o.addr && o.dest ? "・" + o.addr : ""}</span>
+          </span>
+          <span className="text-[13px] font-bold tabular-nums shrink-0" style={{ color: VIZ.ink }}>{fmtN(o.qty)}</span>
+        </a>
+      ))}
+    </div>
+  );
+}
+
 /* その日の本数を1行にまとめる。合計20k/合計50k/小口/コンテナを別々の行に
    すると4行ぶん縦に伸びるので、1つの欄に入れる。 */
 function dgridTotalsRows(t) {
@@ -4403,6 +4439,10 @@ function DispatchGrid({ grid, onSave, onWeek, saving }) {
               </span>
             ))}
           </div>
+
+          {/* ★ 12/14 落合さん「コンテナ構成がわからない」：配車表のコンテナ・小口は本数だけ。
+                 その日の指図書で、どのトラックにも載っていないものを中身として出す */}
+          <DgridLoose loose={g.loose && g.loose[curGroup.date]} totals={dayTotals} hasData={!!g.loose} />
 
           {/* トラックごと */}
           {dayRows.length === 0 ? (

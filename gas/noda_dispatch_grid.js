@@ -447,10 +447,58 @@ function dgrid_context_() {
   // 50kの指図書のコピー（◆容器種類別＝チェック前／◆チェック完了＝チェック済）。読めなくても表は出す
   var checkEntries = [];
   try { checkEntries = ychk_entries_('50k'); } catch (err) { Logger.log('配車表：チェック状態を読めず: ' + String(err)); }
+  // ★ 12/14 落合さん「コンテナ構成がわからない」：トラックに載っていない指図書（コンテナ・小口の中身）を出すため、
+  //   指図書を版ごとに（出し直し前の版は外して）読む。読めなくても表は出す
+  var sz = null;
+  try {
+    var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
+    sz = work_orders_(shipact_getSheet_().getDataRange().getValues(), dgrid_shiftDate_(today, -21), dgrid_shiftDate_(today, 42));
+  } catch (errS) { Logger.log('配車表：指図書を読めず: ' + String(errS)); }
   return { src: src, values: values, blocks: blocks,
            baseIdx: dgrid_todayBlockIndex_(blocks),
            shipIndex: shipact_index_(),   // 出荷実績シートの索引（全週で使い回す）
-           checkEntries: checkEntries };
+           checkEntries: checkEntries, sz: sz };
+}
+
+/* トラックに載っていない指図書（純関数）。★ 12/14 落合さん「コンテナ構成がわからない」
+   配車表の「コンテナ」「小口」は本数しか書いていない。その日の指図書のうち、週のどのトラックのマスにも
+   依頼Noが無く、行き先の住所からも拾えなかったものが、コンテナ・小口（・まだ配車していない分）の中身。
+   trucks: 週のトラック（cells[col].text・cells[col].orders）、days: 週の日、sz: work_orders_ の指図書。
+   → { 'yyyy-MM-dd': { items: [{ no, eda, size, qty, dest, addr, url }], q20, q50, n } }（本数の多い順） */
+function dgrid_loose_(trucks, days, sz) {
+  var onTruck = {};
+  (trucks || []).forEach(function (t) {
+    Object.keys(t.cells || {}).forEach(function (c) {
+      var cell = t.cells[c];
+      // マスの依頼No（← → 付きも）と、住所から拾った指図書
+      String(cell.text || '').replace(/\d{5}/g, function (n) { onTruck[n] = true; return n; });
+      (cell.orders || []).forEach(function (o) { onTruck[String(o.no).replace(/^\d{2}-/, '')] = true; });
+    });
+  });
+  var want = {};
+  (days || []).forEach(function (d) { want[d.date] = true; });
+  var by = {};
+  (sz || []).forEach(function (o) {
+    if (!want[o.date] || !(o.qty > 0)) return;
+    var no5 = String(o.no).replace(/^\d{2}-/, '');
+    if (onTruck[no5]) return;
+    var size = shpd_size_(o.size) || String(o.size || '');
+    var day = by[o.date] = by[o.date] || { items: [], q20: 0, q50: 0, n: 0, _k: {} };
+    var k = o.no + '-' + o.eda + '|' + size, it = day._k[k];
+    if (!it) {
+      it = day._k[k] = { no: o.no, eda: String(o.eda || 0), size: size, qty: 0, dest: o.dest || '', addr: o.addr || '', url: o.url || null };
+      day.items.push(it);
+    }
+    it.qty += o.qty;
+    if (size === '20kg') day.q20 += o.qty; else if (size === '50kg') day.q50 += o.qty;
+  });
+  Object.keys(by).forEach(function (d) {
+    var day = by[d];
+    delete day._k;
+    day.items.sort(function (a, b) { return b.qty - a.qty || (a.no < b.no ? -1 : 1); });
+    day.n = day.items.length;
+  });
+  return by;
 }
 
 /* 今日を含むブロック。無ければ今日より後で一番近いブロック。 */
@@ -514,6 +562,8 @@ function dgrid_buildWeek_(ctx, weekOffset) {
 
   // その週の本数（既存の日次集計と同じ行を読む）
   data.totals = dgrid_readTotals_(values, block);
+  // ★ 12/14 トラックに載っていない指図書（コンテナ・小口の中身）
+  if (ctx.sz) { try { data.loose = dgrid_loose_(data.trucks, block.days, ctx.sz); } catch (errL) { Logger.log('配車表：載っていない指図書: ' + String(errL)); } }
   return data;
 }
 
