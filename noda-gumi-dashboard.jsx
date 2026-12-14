@@ -2153,6 +2153,7 @@ function AllOrders({ ow }) {
               引当案（若い番号から・まだ書いていない）：配車済み {fmt(data.引当案.注文)}件・{fmt(data.引当案.本数)}本{data.引当案.不足 ? "　不足 " + fmt(data.引当案.不足) + "本" : "　全部当てられる"}
             </p>
           )}
+          {data.引当案 && data.引当案.当たり && f !== "shipped" && <AllocHit hit={data.引当案.当たり} fmt={fmt} md={md} />}
           {f === "shipped" && <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }} data-ao-shipnote="1">
             {data.shipDoneOk ? "作業指示一覧表（チェック済・出荷日超過・出荷日が過ぎたチェック前。最後は " + md(data.shipDoneLast) + "）に載った注文。名前と本数は一覧表のとおり" : "作業指示一覧表が読めていません"}</p>}
           {f === "new" && data.prevFile && <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }} data-ao-newfrom="1">前の計画表（{data.prevFile.replace(/^受注出荷計画表/, "").replace(/\.pdf$/i, "")}）に無かった注文</p>}
@@ -2233,6 +2234,34 @@ function AllOrders({ ow }) {
         </div>
       )}
     </Card></div>
+  );
+}
+
+/* ★ 12/14 引当の案の当たり具合（設計書 作る順番1）：案と、あとで出た指図書の容器番号を比べる。
+   比べた注文が無いあいだは「指図書が出たら比べます（待ち n件）」だけ */
+function AllocHit({ hit, fmt, md }) {
+  const [open, setOpen] = useState(false);
+  const pct = hit.本数 ? Math.round((hit.一致本数 / hit.本数) * 100) : 0;
+  return (
+    <div style={{ marginTop: 4 }} data-ao-hit="1">
+      <button type="button" onClick={() => setOpen(!open)} disabled={!hit.件数} className="text-left text-[11px] tabular-nums w-full"
+        style={{ background: "none", border: "none", padding: 0, color: "#475569" }}>
+        {hit.件数
+          ? <span>案の当たり：指図書が出た {fmt(hit.件数)}件で 容器番号 {pct}% 一致（全部同じ {fmt(hit.全部)}件・一部 {fmt(hit.一部)}件・違う {fmt(hit.外れ)}件）{hit.待ち ? "・待ち " + fmt(hit.待ち) + "件" : ""} {open ? "▲" : "▼"}</span>
+          : <span>案の当たり：指図書が出たら、案と容器番号を比べます{hit.待ち ? "（待ち " + fmt(hit.待ち) + "件）" : ""}</span>}
+      </button>
+      {open && hit.list && hit.list.map((r, i) => (
+        <div key={i} className="text-[10px] tabular-nums" style={{ padding: "3px 0 3px 8px", borderTop: "1px dashed #e2e8f0" }} data-ao-hit-row={r.依頼No}>
+          <span className="flex gap-2">
+            <span className="font-semibold" style={{ color: VIZ.ink }}>{r.依頼No}{r.枝番 && r.枝番 !== "0" ? "-" + r.枝番 : ""}</span>
+            <span className="text-slate-500">{r.サイズ}・出荷 {md(r.出荷日)}</span>
+            <span className="font-semibold" style={{ marginLeft: "auto", color: r.一致 >= r.本数 ? "#15803d" : r.一致 > 0 ? "#b45309" : "#b91c1c" }}>{fmt(r.一致)}/{fmt(r.本数)}本</span>
+          </span>
+          <span className="block text-slate-500 truncate">案 {r.案.join("・")}</span>
+          <span className="block text-slate-500 truncate">指図書 {r.指図書.join("・")}</span>
+        </div>
+      ))}
+    </div>
   );
 }
 

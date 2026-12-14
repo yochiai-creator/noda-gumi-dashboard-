@@ -256,7 +256,7 @@ function ordw_days_(from, to) {
 
 /* 画面から */
 function getOrderWatch(force) {
-  if (!force) { var hit = nc_peek_('orderWatch11'); if (hit) return hit; }
+  if (!force) { var hit = nc_peek_('orderWatch12'); if (hit) return hit; }
   var data = (function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
@@ -304,7 +304,7 @@ function getOrderWatch(force) {
       var disp = null;
       try { disp = ordw_readDispatch_(); out.dispatchOk = true; }
       catch (e4) { out.notes.push('配車表が読めませんでした（配車済みは出せません）'); }
-      var shipDone = null;
+      var shipDone = null, szAll = null;
       try {
         shipDone = getShipDone(false);
         if (shipDone.error) { out.notes.push('作業指示一覧表が読めませんでした（出荷済みは出せません）'); shipDone = null; }
@@ -315,7 +315,7 @@ function getOrderWatch(force) {
       // ★ 12/12 計画表から消えた注文も（指図書がある・出荷希望日が2週間前から先）
       try {
         // 割り当ては一覧表を読む範囲（今月と前の2か月）の指図書で行い、出すのは2週間前から先
-        var sz = work_orders_(shipact_getSheet_().getDataRange().getValues(), shpd_oldest_(new Date()), '9999-12-31');
+        var sz = szAll = work_orders_(shipact_getSheet_().getDataRange().getValues(), shpd_oldest_(new Date()), '9999-12-31');
         var ins = ordw_instructed_(sz, cur, disp, shipDone && shipDone.index, dgrid_shiftDate_(today, -ORDW_CONFIG.SASHIZU_PAST_DAYS));
         out.all = out.all.concat(ins).sort(ordw_byDate_);
         out.counts.指図書 = ins.length;
@@ -324,6 +324,9 @@ function getOrderWatch(force) {
       // ★ 12/13 引当の案（若い番号から・書かない）。配車済みで未出荷の計画表の注文に。noda_alloc_plan.js
       try { if (lotsAll) out.引当案 = alp_attach_(out.all, lotsAll); }
       catch (e7) { out.notes.push('引当の案を作れませんでした'); }
+      // ★ 12/14 案を記録し、あとで出た指図書の番号とどれだけ合うか（noda_alloc_check.js）
+      try { if (out.引当案 && szAll) out.引当案.当たり = alc_run_(out.all, szAll, today); }
+      catch (e8) { out.notes.push('引当の案の当たり具合を出せませんでした'); }
       out.allNew = !!prevOrders;   // 新しい注文の印を付けた版（画面が古い形を覚えていたら読み直す目印）
       out.counts.全部 = out.all.length;
       out.counts.全部本数 = out.all.reduce(function (a, o) { return a + o.本数; }, 0);
@@ -349,7 +352,7 @@ function getOrderWatch(force) {
   // ★ 12/12 見直し：作業指示一覧表を読み終わっていないときは5分だけ置く（40分おくと、その間ずっと出荷済みが欠ける）
   var floor = NC_TTL_FLOOR_SEC;
   if (data && data.shipPartial) NC_TTL_FLOOR_SEC = 0;
-  try { nc_put_('orderWatch11', data, data && data.shipPartial ? 300 : 2400); } finally { NC_TTL_FLOOR_SEC = floor; }
+  try { nc_put_('orderWatch12', data, data && data.shipPartial ? 300 : 2400); } finally { NC_TTL_FLOOR_SEC = floor; }
   if (data) data.cached = false;
   return data;
 }

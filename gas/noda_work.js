@@ -276,6 +276,9 @@ function work_orders_(values, from, to) {
   // ★ 12/13 出荷先名は、同じ出荷先コードのいちばんきれいな名前にそろえる（指図書の読み取りで崩れた名前を出さない）
   var names = work_destNames_(rows);
   list.forEach(function (o) {
+    // ★ 12/14 容器番号の範囲（引当の案の当たり具合で使う）。読めない・本数と合わないものは付けない
+    var w = o.__e - o.__s + 1;
+    o.範囲 = o.__pre && o.__s > 0 && w >= 1 && w <= Math.max(o.qty, 1) * 2 ? { p: o.__pre.toUpperCase(), a: o.__s, b: o.__e } : null;
     delete o.__at; delete o.__pre; delete o.__s; delete o.__e;
     var nm = names[String(o.destCode || '').trim()];
     if (nm) o.dest = nm;
