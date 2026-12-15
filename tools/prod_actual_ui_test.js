@@ -82,7 +82,9 @@ const locs = recs.map(s.yardtab_shape_);
   await page.waitForTimeout(300); await page.$eval('[data-sub="plan"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(1200);
 
-  // ★ 12/5 から生産計画はたたんで始まり、長い説明は「使い方」の中。見るために開く
+  // ★ 12/16 落合さん「広げた状態デフォルトにして」：生産計画は開いて始まる（前にたたんでいても）
+  chk('★生産計画は開いた状態で出る', await page.evaluate(() => [...document.querySelectorAll('button')].some((b) => /^生産計画/.test(b.innerText) && /たたむ/.test(b.innerText))));
+  // 長い説明は「使い方」の中。見るために開く
   await page.evaluate(() => {
     [...document.querySelectorAll('button')].filter((b) => /^生産計画/.test(b.innerText) && /ひらく/.test(b.innerText)).forEach((b) => b.click());
     [...document.querySelectorAll('[data-help] button')].forEach((b) => b.click());

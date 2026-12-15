@@ -209,12 +209,14 @@ const foldLoad_ = () => { try { return JSON.parse(localStorage.getItem(FOLD_KEY)
 const foldSave_ = (title, open) => {
   try { const m = foldLoad_(); m[title] = open ? 1 : 0; localStorage.setItem(FOLD_KEY, JSON.stringify(m)); } catch (e) { /* 覚えられなくても動く */ }
 };
-function Collapsible({ title, note, closedNote, tone, defaultOpen, openSignal, children }) {
+function Collapsible({ title, note, closedNote, tone, defaultOpen, openSignal, remember, children }) {
+  // remember={false}：たたんだことを覚えず、開くたびに defaultOpen で出す
+  const keep = remember !== false && typeof title === "string";
   const [open, setOpenRaw] = useState(() => {
-    const m = foldLoad_();
-    return typeof title === "string" && title in m ? m[title] === 1 : defaultOpen !== false;
+    const m = keep ? foldLoad_() : {};
+    return keep && title in m ? m[title] === 1 : defaultOpen !== false;
   });
-  const setOpen = (v) => { setOpenRaw(v); if (typeof title === "string") foldSave_(title, v); };
+  const setOpen = (v) => { setOpenRaw(v); if (keep) foldSave_(title, v); };
   // 外から開かせる（敷地図の「ここから移動」で、たたんであった在庫の動きを開く）
   useEffect(() => { if (openSignal) setOpenRaw(true); }, [openSignal]);
   const isCard = tone === "card";
@@ -5804,7 +5806,8 @@ function ProdPlanSection({ plan, prodActual }) {
     <>
       {/* ---- 今日と今月どれだけ作るか ---- */}
       <Card className="p-3">
-        <Collapsible tone="card" title="生産計画" defaultOpen={false}
+        {/* ★ 12/16 落合さん「生産計画がたたんだ状態で出てくるけ広げた状態デフォルトにして」：いつも開いて出す（前にたたんだことも覚えない） */}
+        <Collapsible tone="card" title="生産計画" defaultOpen={true} remember={false}
           note="当日は処理（最終工程）の本数。置場に入ってくるぶん"
           closedNote={plan && plan.daily && plan.daily.合計
             ? "当日 " + vizComma(plan.daily.合計) + " 本" : ""}>
