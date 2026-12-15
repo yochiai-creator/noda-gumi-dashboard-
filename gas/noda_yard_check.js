@@ -85,9 +85,16 @@ function ychk_entry_(file, state) {
     orderNo: n.orderNo, eda: n.eda, ver: n.ver, shipDate: n.shipDate, dateKey: n.dateKey,
     a: d.a, b: d.b, ra: d.ra, rb: d.rb, qty: d.qty, state: state,
     url: file.url || null, name: file.name,
+    // ★ 12/16 ファイル名の後ろの出荷先（振り分けが付けた短い名前「大崎産業 貴志川」）。指図書の読み取りで崩れた名前の代わりに使う
+    dest: ychk_destOf_(file.name),
     // コピーのファイルID。チェック前のものを書き込みアプリで開くのに使う（?file=ID）
     fileId: file.id || null
   };
+}
+
+/* 「26.12.16_26-11162-0(1)_大崎産業 貴志川.pdf」→「大崎産業 貴志川」（純関数）。無ければ '' */
+function ychk_destOf_(name) {
+  return String(name || '').replace(/\.pdf$/i, '').replace(/^\d{2}\.\d{1,2}\.\d{1,2}_\d{2}-\d+-\d+(?:\(\d+\))?_?/, '').replace(/\s+/g, ' ').trim();
 }
 
 /* 同じ指図書（依頼No・枝番・版）が両方にあったらチェック済を採る。 */

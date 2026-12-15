@@ -453,6 +453,7 @@ function dgrid_context_() {
   try {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     sz = work_orders_(shipact_getSheet_().getDataRange().getValues(), dgrid_shiftDate_(today, -21), dgrid_shiftDate_(today, 42));
+    work_applyCopyNames_(sz, work_copyEntriesAll_());   // ★ 12/16 崩れた・無い出荷先名は写しのファイル名から
   } catch (errS) { Logger.log('配車表：指図書を読めず: ' + String(errS)); }
   return { src: src, values: values, blocks: blocks,
            baseIdx: dgrid_todayBlockIndex_(blocks),

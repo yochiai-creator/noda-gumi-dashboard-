@@ -46,7 +46,7 @@ var WORK_CONFIG = {
   // ★ 過ぎた日は押さなくても出荷済なので出さない（10/26 落合さん「23日になってる」）
   PAST_DAYS: 0,
   NEXT_DAYS: 7,
-  BASE_CACHE: 'shipProgBase6',   // 指図書とチェックの状態（重い）。作業記録は毎回読み直す。12/12 作業指示一覧表の出荷済みを足した。12/13 出し直し前の版を外した
+  BASE_CACHE: 'shipProgBase7',   // 指図書とチェックの状態（重い）。作業記録は毎回読み直す。12/12 作業指示一覧表の出荷済みを足した。12/13 出し直し前の版を外した
   BASE_TTL: 600
 };
 
@@ -281,9 +281,33 @@ function work_orders_(values, from, to) {
     o.範囲 = o.__pre && o.__s > 0 && w >= 1 && w <= Math.max(o.qty, 1) * 2 ? { p: o.__pre.toUpperCase(), a: o.__s, b: o.__e } : null;
     delete o.__at; delete o.__pre; delete o.__s; delete o.__e;
     var nm = names[String(o.destCode || '').trim()];
-    if (nm) o.dest = nm;
+    if (nm) { o.dest = nm; o.destClean = true; }
   });
   return list;
+}
+
+/* ★ 12/16 落合さん「名前がおかしいのがある」：出荷先コードからきれいな名前が取れなかった指図書（コードも名前も読めず住所だけ、
+   コードはあるが崩れた名前しか無い）は、振り分けが付けた写しのファイル名の出荷先（「大崎産業 貴志川」「アストモス都城」）を使う（純関数）。
+   entries: ychk_entry_ の配列（dest つき）。orders: work_orders_ の結果（dest・destClean）。→ 直した数 */
+function work_applyCopyNames_(orders, entries) {
+  var m = {};
+  (entries || []).forEach(function (e) { if (e && e.dest) m[e.orderNo + '-' + (Number(e.eda) || 0)] = e.dest; });
+  var n = 0;
+  (orders || []).forEach(function (o) {
+    if (o.destClean) return;
+    var d = m[o.no + '-' + (Number(o.eda) || 0)];
+    if (d) { o.dest = d; n++; }
+  });
+  return n;
+}
+
+/* 写しの一覧（50k・20k・30k、チェック前もチェック済も）。名前を引くためだけ。読めなければ [] */
+function work_copyEntriesAll_() {
+  var out = [];
+  Object.keys(YCHK_CONFIG.SIZE_FOLDER).forEach(function (k) {
+    try { out = out.concat(ychk_collect_(k).entries); } catch (e) { Logger.log('写しの一覧が読めない(' + k + '): ' + e); }
+  });
+  return out;
 }
 
 /* 指図書の読み取りで崩れやすい字（注音記号・部首・カタカナに似た漢字）。
@@ -419,10 +443,13 @@ function getShipProgressBase(force) {
     try { entries = ychk_entries_('50k'); } catch (e) { Logger.log('チェックの状態が読めない: ' + e); }
     /* ★ 12/4 落合さん「20kgのチェックも進捗に」：20kg・30kg は ◆チェック完了 にフォルダがあるときだけ
          （運用が無いのに付けると、全部「チェック前」で残る） */
+    var nameEntries = entries.slice();
     ['20k', '30k'].forEach(function (k) {
-      try { entries = entries.concat(ychk_entriesUsed_(k)); } catch (e2) { Logger.log('チェックの状態が読めない(' + k + '): ' + e2); }
+      try { var c = ychk_collect_(k); nameEntries = nameEntries.concat(c.entries); if (c.used) entries = entries.concat(c.entries); }
+      catch (e2) { Logger.log('チェックの状態が読めない(' + k + '): ' + e2); }
     });
     work_attachCheck_(orders, entries);
+    work_applyCopyNames_(orders, nameEntries);   // ★ 12/16 崩れた・無い出荷先名は写しのファイル名から
     /* ★ 12/12 出荷実績：チェック済の作業指示一覧表で、その指図書の出荷希望日の一覧表に載っていれば出荷済み
          （指図書は版ごとに分かれるので、依頼No-枝番だけでなく日も合わせる） */
     try {

@@ -48,6 +48,8 @@ console.log('■ 名前と説明欄');
   const n2 = s.ychk_parseName_('26.10.19_26-30577-0_HE関東 前橋.pdf');
   chk('版の無い名前も読む', n2 && n2.orderNo === '26-30577' && n2.ver === null, n2);
   chk('元の名前（出荷作業指図書_…）は対象外', s.ychk_parseName_('出荷作業指図書_26.10.16_26-40377-0(3).pdf') === null);
+  chk('★ファイル名の後ろの出荷先（12/16 名前がおかしい→写しの名前を使う）', s.ychk_destOf_('26.12.16_26-11162-0(1)_大崎産業 貴志川.pdf') === '大崎産業 貴志川'
+    && s.ychk_destOf_('26.10.19_26-30577-0_HE関東 前橋.pdf') === 'HE関東 前橋' && s.ychk_destOf_('26.12.16_26-61148-0(3)_アストモス都城.pdf') === 'アストモス都城' && s.ychk_destOf_('26.12.16_26-1-0(1).pdf') === '');
 
   const d = s.ychk_parseDesc_(DONE[1].description);
   chk('容器Noの範囲', d.a === 65201 && d.b === 65260 && d.qty === 60, d);

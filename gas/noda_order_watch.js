@@ -256,7 +256,7 @@ function ordw_days_(from, to) {
 
 /* 画面から */
 function getOrderWatch(force) {
-  if (!force) { var hit = nc_peek_('orderWatch12'); if (hit) return hit; }
+  if (!force) { var hit = nc_peek_('orderWatch13'); if (hit) return hit; }
   var data = (function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
@@ -316,6 +316,7 @@ function getOrderWatch(force) {
       try {
         // 割り当ては一覧表を読む範囲（今月と前の2か月）の指図書で行い、出すのは2週間前から先
         var sz = szAll = work_orders_(shipact_getSheet_().getDataRange().getValues(), shpd_oldest_(new Date()), '9999-12-31');
+        try { work_applyCopyNames_(sz, work_copyEntriesAll_()); } catch (eN) { /* 名前は元のまま */ }   // ★ 12/16
         var ins = ordw_instructed_(sz, cur, disp, shipDone && shipDone.index, dgrid_shiftDate_(today, -ORDW_CONFIG.SASHIZU_PAST_DAYS));
         out.all = out.all.concat(ins).sort(ordw_byDate_);
         out.counts.指図書 = ins.length;
@@ -352,7 +353,7 @@ function getOrderWatch(force) {
   // ★ 12/12 見直し：作業指示一覧表を読み終わっていないときは5分だけ置く（40分おくと、その間ずっと出荷済みが欠ける）
   var floor = NC_TTL_FLOOR_SEC;
   if (data && data.shipPartial) NC_TTL_FLOOR_SEC = 0;
-  try { nc_put_('orderWatch12', data, data && data.shipPartial ? 300 : 2400); } finally { NC_TTL_FLOOR_SEC = floor; }
+  try { nc_put_('orderWatch13', data, data && data.shipPartial ? 300 : 2400); } finally { NC_TTL_FLOOR_SEC = floor; }
   if (data) data.cached = false;
   return data;
 }
