@@ -1691,6 +1691,10 @@ function ShipProgressTab({ data, staff, worker, onWorker, onStep, onCancel, onAd
   };
   const [onlyTodo, setOnlyTodo] = useState(false);
   const [showLog, setShowLog] = useState(false);
+  /* ★ 12/15 落合さん「出荷の進捗で日ごとにしまえるようにして」：日ごとにたたむ。最初は過ぎた日をたたみ、今日から先を開く。
+       押して変えた日はこの端末で覚えておく */
+  const [dayOpen, setDayOpen] = useState(() => { try { return JSON.parse(localStorage.getItem("nodaShipDayOpen") || "{}") || {}; } catch (e) { return {}; } });
+  const setDay = (date, v) => setDayOpen((m) => { const n = { ...m, [date]: v }; try { localStorage.setItem("nodaShipDayOpen", JSON.stringify(n)); } catch (e) { /* 覚えられなくても動く */ } return n; });
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
   const [newRole, setNewRole] = useState("現場");
@@ -1702,6 +1706,8 @@ function ShipProgressTab({ data, staff, worker, onWorker, onStep, onCancel, onAd
   if (data.error) return <div className="space-y-4"><ShipReady /><p className="text-xs text-amber-700 py-2" style={{ overflowWrap: "anywhere" }}>{errMsg_(data.error)}</p></div>;
   const days = data.days || [];
   const n = (v) => Number(v || 0).toLocaleString();
+  const isDayOpen = (d) => (d.date in dayOpen ? dayOpen[d.date] : !d.past);
+  const allOpen = days.length > 0 && days.every(isDayOpen);
   /* ★ 段階は「指図書 → マーク → ダブルチェック → チェック完了 → 出荷」（10/26 落合さん）。
        人が押すのはマーク・ダブルチェック（と、前もって出したときの出荷済）。押すボタンは
        次にやる段階の1つだけ出す（どれを押せばよいか迷わないように）。 */
@@ -1771,6 +1777,11 @@ function ShipProgressTab({ data, staff, worker, onWorker, onStep, onCancel, onAd
         <button onClick={() => { const v = !showLog; setShowLog(v); if (v && onLoadLog) onLoadLog(); }}
           className="px-2.5 py-1 rounded-md text-[11px] font-semibold"
           style={{ background: showLog ? "#7c3aed" : "#f5f3ff", color: showLog ? "#fff" : "#6d28d9", border: "none" }}>チェックの実績</button>
+        {days.length > 1 && (
+          <button onClick={() => { const v = !allOpen; days.forEach((d) => setDay(d.date, v)); }} data-ship-allday="1"
+            className="px-2.5 py-1 rounded-md text-[11px] font-semibold" style={{ background: "#f1f5f9", color: NAVY, border: "none" }}>
+            {allOpen ? "全部たたむ ▲" : "全部ひらく ▼"}</button>
+        )}
         <button onClick={onRefresh} className="ml-auto text-[11px] text-slate-500 inline-flex items-center gap-1">
           <RefreshCw size={12} className={busy ? "animate-spin" : ""} />読み直す
         </button>
@@ -1794,16 +1805,18 @@ function ShipProgressTab({ data, staff, worker, onWorker, onStep, onCancel, onAd
         );
         return (
           <Card key={d.date} className="p-0 overflow-hidden">
-            <div className="flex items-baseline flex-wrap px-3 py-2 border-b border-slate-100"
-              style={{ background: d.today ? "#eff6ff" : undefined, columnGap: 8, rowGap: 4 }}>
+            <div className="flex items-baseline flex-wrap px-3 py-2 border-b border-slate-100" role="button" data-ship-day={d.date}
+              onClick={() => setDay(d.date, !isDayOpen(d))}
+              style={{ background: d.today ? "#eff6ff" : undefined, columnGap: 8, rowGap: 4, cursor: "pointer" }}>
               <span className="text-sm font-bold tabular-nums" style={{ color: NAVY }}>{d.label}</span>
               <span className="text-[11px] text-slate-400">({d.weekday}){d.today ? " 今日" : ""}</span>
               <span className="text-[11px] text-slate-500 tabular-nums">{n(d.qty)}本</span>
               <span className="ml-auto flex flex-wrap" style={{ columnGap: 4, rowGap: 4 }}>
                 {head("マーク", mq)}{head("ダブル", dq)}{head("出荷済", sq)}
+                <span className="text-[11px]" style={{ color: NAVY }}>{isDayOpen(d) ? "▲" : "▼"}</span>
               </span>
             </div>
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-100" style={{ display: isDayOpen(d) ? undefined : "none" }}>
               {items.map((o) => {
                 const step = nextStep(o);
                 const last = lastRec(o);
@@ -6508,7 +6521,9 @@ const SNAP_MAX_AGE_MS = 4 * 24 * 3600 * 1000;
 const SNAP_KEYS = ["inventory", "shipping", "orderPlan", "dispatch", "invTrend", "monthly",
                    "dispGrid", "yardCap", "yardCapUrl", "armPlan", "armMonthly",
                    // 野外置場タブのぶん（開いた瞬間に出す。裏で取り直す）
-                   "yardTab", "yardDaily", "yardLog", "lots", "cTypes", "plan"];
+                   "yardTab", "yardDaily", "yardLog", "lots", "cTypes", "plan",
+                   // ★ 12/15 落合さん「読み込み毎回なるのなんとかして」：出荷の進捗・記録する人・今日も前回のぶんをすぐ出す（裏で取り直す）
+                   "shipProg", "workStaff", "home"];
 
 /* このスクリプト自身の長さ。読み込まれた瞬間に測る（GASがページに足す別の
    スクリプトは毎回中身が変わるので数えない）。測れなければ前回のデータは使わない。 */

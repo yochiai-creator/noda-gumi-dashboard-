@@ -197,6 +197,23 @@ const PROG = {
   await page.waitForTimeout(400);
   const sel = await page.evaluate(() => document.querySelector('select').value);
   chk('★足した名前がそのまま「記録する人」になる', sel === '森 花子', sel);
+  console.log('■ 前回のデータに出荷の進捗も残す（12/15 落合さん「読み込み毎回なるのなんとかして」）');
+  await page.waitForTimeout(1800);
+  const snap = await page.evaluate(() => localStorage.getItem('nodaDashSnap') || '');
+  chk('★端末に残す前回のデータに 出荷の進捗・記録する人 が入る（次に開いたときすぐ出る）', /"shipProg":\{/.test(snap) && /26-60846/.test(snap) && /"workStaff":\{/.test(snap), snap.slice(0, 200));
+
+  console.log('■ 日ごとにたたむ（12/15 落合さん「出荷の進捗で日ごとにしまえるようにして」）');
+  const vis = (k) => row(k).isVisible();
+  chk('最初は今日から先の日を開いている', await vis('26-60846-0(1)') && await vis('26-20380-0(1)'));
+  await page.$eval('[data-ship-day="2026-10-30"]', (e) => e.click()); await page.waitForTimeout(150);
+  chk('★日の見出しを押すとその日だけたたむ（ほかの日はそのまま）', !(await vis('26-60846-0(1)')) && await vis('26-20380-0(1)'));
+  chk('★たたんだことを覚える（この端末）', await page.evaluate(() => JSON.parse(localStorage.getItem('nodaShipDayOpen') || '{}')['2026-10-30'] === false));
+  await page.$eval('[data-ship-allday]', (e) => e.click()); await page.waitForTimeout(150);
+  chk('★「全部ひらく」', await vis('26-60846-0(1)') && await vis('26-20380-0(1)'));
+  await page.$eval('[data-ship-allday]', (e) => e.click()); await page.waitForTimeout(150);
+  chk('★「全部たたむ」', !(await vis('26-60846-0(1)')) && !(await vis('26-20380-0(1)')));
+  await page.$eval('[data-ship-allday]', (e) => e.click()); await page.waitForTimeout(150);
+
   const over = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   chk('横にはみ出さない', !over);
   await page.screenshot({ path: SP + '/ship_tab2.png', fullPage: true });
