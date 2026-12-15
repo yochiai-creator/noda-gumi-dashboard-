@@ -2265,6 +2265,96 @@ function AllocHit({ hit, fmt, md }) {
   );
 }
 
+/* ---------- コンテナ予定（12/15 落合さん「コンテナ予定表を出荷の所で見れるよぉにして」） ----------
+   神鋼機器の「委託品出荷計画配布分」（'010_コンテナ予定表 の Excel）を日ごとに。今日から先を出し、過ぎた日はたたむ。
+   サーバは getContainerPlan（noda_container_plan.js） */
+function ContainerTab() {
+  const [data, setData] = useState(() => memoData_("containerPlan"));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [showPast, setShowPast] = useState(false);
+  const load = (force) => {
+    if (typeof google === "undefined" || !google.script || !google.script.run) { setErr("サーバにつながっていません"); return; }
+    const run = google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); memoSet_("containerPlan", r); })
+      .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + errMsg_(e)); });
+    if (!run || typeof run.getContainerPlan !== "function") return;
+    setBusy(true); setErr("");
+    run.getContainerPlan(!!force);
+  };
+  useEffect(() => { if (!data || memoStale_("containerPlan", data)) load(false); }, []);
+  const W = ["日", "月", "火", "水", "木", "金", "土"];
+  const now = new Date(), p2 = (n) => (n < 10 ? "0" : "") + n;
+  const today = now.getFullYear() + "-" + p2(now.getMonth() + 1) + "-" + p2(now.getDate());
+  const md = (d) => Number(d.slice(5, 7)) + "/" + Number(d.slice(8, 10));
+  const wd = (d) => W[new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)).getDay()];
+  const fmt = (n) => Number(n || 0).toLocaleString();
+  const days = (data && data.days) || [];
+  const past = days.filter((d) => d.date < today), next = days.filter((d) => d.date >= today);
+  const dayRow = (d) => (
+    <div key={d.date} className="flex gap-3 px-3 py-2 border-t border-slate-100" data-ctnr-day={d.date}>
+      <span className="shrink-0 text-[13px] font-bold tabular-nums" style={{ color: d.date === today ? "#c2410c" : NAVY, minWidth: 64 }}>
+        {md(d.date)}（{wd(d.date)}）{d.date === today && <span className="block text-[10px]">今日</span>}
+      </span>
+      <span className="min-w-0" style={{ flex: 1 }}>
+        {d.items.map((it, i) => (
+          <span key={i} className="block" style={{ marginTop: i ? 6 : 0 }}>
+            <span className="text-[13px] font-semibold" style={{ color: VIZ.ink }}>{it.name}</span>
+            {it.lines.map((l, j) => (
+              <span key={j} className="flex items-baseline gap-2 text-[12px] tabular-nums" style={{ color: VIZ.ink2 }}>
+                <span>{l.刻印 || ""}</span>
+                <span className="font-semibold" style={{ color: VIZ.ink }}>{l.size}</span>
+                <span className="font-bold ml-auto" style={{ color: VIZ.ink }}>{fmt(l.qty)}本</span>
+              </span>
+            ))}
+          </span>
+        ))}
+      </span>
+    </div>
+  );
+  return (
+    <div className="space-y-4" data-ctnr="1"><Card className="p-3">
+      <div className="flex items-baseline gap-2">
+        <span className="text-sm font-bold shrink-0" style={{ color: NAVY }}>コンテナ予定</span>
+        <span className="text-[10px] text-slate-400 truncate">神鋼機器の委託品出荷計画（コンテナ・トラック予定表）</span>
+        <button type="button" disabled={busy} onClick={() => load(true)} data-ctnr-reload="1"
+          className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0" style={{ marginLeft: "auto", color: NAVY }}>{busy ? "読み込み中…" : "読み直す"}</button>
+      </div>
+      {err && <p className="text-[11px] text-amber-700">{err}</p>}
+      {data && data.error && <p className="text-[11px] text-amber-700">{errMsg_(data.error)}</p>}
+      {!data && !err && <p className="text-[11px] text-slate-400" style={{ marginTop: 6 }}>読み込み中…</p>}
+      {data && !data.error && (
+        <div>
+          {(data.months || []).map((m) => (
+            <div key={m.month} className="rounded-md bg-slate-50 px-3 py-2" style={{ marginTop: 8 }} data-ctnr-month={m.month}>
+              <span className="flex items-baseline gap-2">
+                <span className="text-[12px] font-bold" style={{ color: NAVY }}>{Number(m.month.slice(5, 7))}月</span>
+                {m.url && <a href={m.url} target="_blank" rel="noopener noreferrer" className="text-[10px] truncate" style={{ color: "#2563eb" }}>{m.file}</a>}
+              </span>
+              {m.totals.map((t) => (
+                <span key={t.行き先} className="flex items-baseline gap-2 text-[12px] tabular-nums" style={{ color: VIZ.ink2 }}>
+                  <span className="font-semibold" style={{ color: VIZ.ink, minWidth: 48 }}>{t.行き先}</span>
+                  <span>{t.台}台</span>
+                  <span className="ml-auto">20k <b style={{ color: VIZ.ink }}>{fmt(t["20kg"])}</b>・50k <b style={{ color: VIZ.ink }}>{fmt(t["50kg"])}</b>本</span>
+                </span>
+              ))}
+            </div>
+          ))}
+          <div className="rounded-md border border-slate-200" style={{ marginTop: 8 }}>
+            {past.length > 0 && (
+              <button type="button" onClick={() => setShowPast(!showPast)} data-ctnr-past="1" className="w-full text-left px-3 py-2 text-[11px]"
+                style={{ background: "none", border: "none", color: VIZ.ink2 }}>過ぎた日 {past.length}日 {showPast ? "▲" : "▼"}</button>
+            )}
+            {showPast && past.map(dayRow)}
+            {next.length === 0 && <p className="px-3 py-3 text-[11px] text-slate-500">今日から先のコンテナの予定はありません</p>}
+            {next.map(dayRow)}
+          </div>
+          <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }}>配車表の「コンテナ」の本数はこの表と同じ。中身（どの指図書か）は配車表の「日」の「コンテナ・小口の中身」で見られます</p>
+        </div>
+      )}
+    </Card></div>
+  );
+}
+
 /* 全部の注文が使うサーバの答え（getOrderWatch）。受注タブで読む（12/12 注文の動きはやめた） */
 function useOrderWatch_() {
   const [data, setData] = useState(() => memoData_("orderWatch"));
@@ -6485,7 +6575,8 @@ const TAB_ALIAS = { home: "home", ship: "ship", stock: "stock", orders: "orders"
   dispatch: "ship", arm: "ship", yard: "stock", yardcap: "stock", actuals: "prod" };
 // ★ 12/8 落合さん「ケータイで見たら長くなって見にくい」。タブの中を小さな切り替えで分けて、1つずつ出す
 const SUB_TABS = {
-  ship: [{ id: "prog", label: "出荷の進捗" }, { id: "dispatch", label: "配車表" }, { id: "arm", label: "アーム" }],
+  // 12/15 落合さん「コンテナ予定表を出荷の所で見れるよぉにして」
+  ship: [{ id: "prog", label: "出荷の進捗" }, { id: "dispatch", label: "配車表" }, { id: "container", label: "コンテナ" }, { id: "arm", label: "アーム" }],
   // 12/9 落合さん「在庫のとこは構内→野外→在庫の順にして」
   stock: [{ id: "kikan", label: "構内・基幹" }, { id: "yard", label: "野外置場" }, { id: "forecast", label: "在庫の見通し" }],
   prod: [{ id: "plan", label: "生産計画" }, { id: "actuals", label: "推移・月別" }, { id: "trend", label: "在庫の推移" }],
@@ -7475,6 +7566,7 @@ export default function App() {
                 busy={shipBusy} onRefresh={() => fetchShip(true)} log={live.workLog} onLoadLog={fetchWorkLog} />}
               {sub.ship === "dispatch" && <div className="space-y-4"><MiniKpis kind="dispatch" title={dgLoading ? "配車表：週を読み込み中…" : "配車表 " + (dispatchWeekLabel ? dispatchWeekLabel + " の週" : "")} items={tabKpis.dispatch} />
               <div data-dispatch-root="1"><DispatchTab grid={live.dispGrid} onSaveCell={saveDispatchCell} onWeek={changeGridWeek} saving={gridSaving} /></div></div>}
+              {sub.ship === "container" && <ContainerTab />}
               {sub.ship === "arm" && <div className="space-y-4"><MiniKpis kind="arm" title="アーム" items={tabKpis.arm} />
               <ArmTab plan={live.armPlan} /></div>}
             </div>
