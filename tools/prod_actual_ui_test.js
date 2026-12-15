@@ -140,22 +140,17 @@ const locs = recs.map(s.yardtab_shape_);
   const ch = await page.evaluate(() => window.__st.calls.filter((c) => c[0] === 'hold'));
   chk('★保留にする（理由を聞く。既定は品質不良）・保留を解く（空で送る）', JSON.stringify(ch) === JSON.stringify([['hold', 'L20261102-001', '品質不良'], ['hold', 'L20261112-085', '']]), ch);
 
-  console.log('■ 実績・推移タブに生産の推移');
+  console.log('■ 実績・推移タブに生産の実績（月ごとの表）');
   await page.click('[data-tab=\"prod"]');
   await page.waitForTimeout(300); await page.$eval('[data-sub="actuals"]', (e) => e.click()); // 12/8 タブの中の切り替え
   await page.waitForTimeout(700);
   t = await txt();
-  chk('★生産の推移のカード', /生産の推移/.test(t) && await page.locator('[data-prod-chart] svg rect').count() > 3);
-  const pick = async () => page.evaluate(() => { const e = document.querySelector('[data-prod-pick]'); return e ? e.innerText : ''; });
-  chk('★最初は一番新しい日の内訳', /11\/2\s+1,150本/.test(await pick()) && /8kg 100/.test(await pick()), await pick());
-  await page.locator('[data-prod-chart] svg g[style]').first().dispatchEvent('click');
-  await page.waitForTimeout(200);
-  chk('★棒を押すとその日の内訳（20kg三部制も）', /10\/30\s+937本/.test(await pick()) && /20kg三部制 198/.test(await pick()), await pick());
+  chk('★生産の実績のカード（日ごとのグラフは無い・12/15 落合さん「このグラフいらない」）', /生産の実績/.test(t) && !/生産の推移/.test(t) && !(await page.$('[data-prod-chart]')), t.slice(0, 400));
   const mt = await page.evaluate(() => document.querySelector('[data-prod-months]').innerText);
   chk('★月ごとの表（新しい月が上）', mt.indexOf('11月') < mt.indexOf('10月') && /9,000/.test(mt), mt);
   const over = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   chk('横にはみ出さない', !over);
-  await page.locator('[data-prod-chart]').scrollIntoViewIfNeeded();
+  await page.locator('[data-prod-months]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: SP + '/prod_chart.png', fullPage: false });
 
   await b.close();

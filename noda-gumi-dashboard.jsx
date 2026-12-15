@@ -4743,68 +4743,7 @@ function DispatchGrid({ grid, onSave, onWeek, saving }) {
 }
 
 /* ---------- 実績・推移タブ本体 ---------- */
-/* ---------- 生産の推移（重量転記アプリで量った本数。2026/11/01） ----------
-   ★ 日ごとの積み上げ棒（50kg・20kg・その他）。棒を押すとその日の内訳。
-     縦軸は0から（本数の大きさを比べるので、在庫の推移と違って0から始める）。 */
-const PROD_SERIES = [["50kg", VIZ.s1], ["20kg", VIZ.s2], ["30kg", "#0f766e"], ["その他", "#94a3b8"]];
-function ProductionChart({ days }) {
-  const [pick, setPick] = useState(null);
-  const list = (days || []).slice(-31);
-  if (list.length === 0) return null;
-  const series = PROD_SERIES.filter(([k]) => list.some((d) => (d[k] || 0) > 0));
-  const W = 360, H = 170, L = 34, R = 6, T = 10, B = 22;
-  const max = Math.max(...list.map((d) => d.合計), 1);
-  const step = Math.pow(10, Math.floor(Math.log10(max)));
-  const top = Math.ceil(max / step) * step;
-  const ticks = [0, top / 2, top];
-  const bw = (W - L - R) / list.length;
-  const y = (v) => T + (H - T - B) * (1 - v / top);
-  const sel = pick != null ? list[pick] : list[list.length - 1];
-  const md = (s) => Number(s.slice(5, 7)) + "/" + Number(s.slice(8, 10));
-  return (
-    <div data-prod-chart="1">
-      <svg viewBox={"0 0 " + W + " " + H} style={{ width: "100%", height: "auto", display: "block" }}>
-        {ticks.map((t) => (
-          <g key={t}>
-            <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke={VIZ.grid} strokeWidth="1" />
-            <text x={L - 4} y={y(t)} textAnchor="end" dominantBaseline="central" fontSize="9" fill={VIZ.muted}>{vizComma(t)}</text>
-          </g>
-        ))}
-        {list.map((d, i) => {
-          let acc = 0;
-          const x = L + i * bw + Math.max(1, bw * 0.15), w = Math.max(2, bw * 0.7);
-          const on = sel === d;
-          return (
-            <g key={d.日付} onClick={() => setPick(i)} style={{ cursor: "pointer" }}>
-              <rect x={L + i * bw} y={T} width={bw} height={H - T - B} fill="transparent" />
-              {series.map(([k, c]) => {
-                const v = d[k] || 0; if (!v) return null;
-                const y0 = y(acc), y1 = y(acc + v); acc += v;
-                return <rect key={k} x={x} y={y1} width={w} height={Math.max(0, y0 - y1 - 1)} fill={c} opacity={on || pick == null ? 1 : 0.55} />;
-              })}
-              {(i === 0 || i === list.length - 1 || d.日付.slice(8) === "01" || on) && (
-                <text x={x + w / 2} y={H - B + 12} textAnchor="middle" fontSize="9" fill={on ? VIZ.ink : VIZ.muted} fontWeight={on ? 700 : 400}>{md(d.日付)}</text>
-              )}
-            </g>
-          );
-        })}
-      </svg>
-      <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1 text-[11px]" style={{ color: VIZ.ink2 }}>
-        {series.map(([k, c]) => (
-          <span key={k} className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: c }} />{k}</span>
-        ))}
-      </div>
-      {sel && (
-        <div data-prod-pick="1" className="mt-2 rounded-md px-3 py-2 text-[12px] tabular-nums" style={{ background: "#f1f5f9", color: VIZ.ink }}>
-          <span className="font-bold">{md(sel.日付)}　{vizComma(sel.合計)}本</span>
-          <span className="block text-[11px]" style={{ color: VIZ.ink2 }}>
-            {Object.keys(sel.区分 || {}).map((k) => k + " " + vizComma(sel.区分[k])).join("・")}
-          </span>
-        </div>
-      )}
-    </div>
-  );
-}
+/* ★ 12/15 落合さん「このグラフいらない」：生産の推移の日ごとの棒グラフ（ProductionChart）は外した。月ごとの表だけ残す */
 
 /* ---------- 月ごとの出荷を基幹と合わせる（12/5 落合さん：B「在庫照会CSVの日ごとの差から見積もる」） ----------
    毎晩、在庫照会CSVを前の日と比べて「基幹の在庫から消えた番号」を貯め、指図書の番号と照らす。開いたときに読む。 */
@@ -4912,8 +4851,8 @@ function ActualsTab({ invTrend, monthly, armMonthly, onRefresh, prodActual }) {
 
   return (
     <div className="nd-tab">
-      {/* ---- 生産の推移（重量転記アプリで量った本数。2026/11/01） ---- */}
-      <Card title="生産の推移" note="重量転記アプリで量った本数（日ごと・直近31日）"
+      {/* ---- 生産の実績（重量転記アプリで量った本数。2026/11/01）。12/15 日ごとのグラフは外した ---- */}
+      <Card title="生産の実績" note="重量転記アプリで量った本数（月ごと）"
         closedNote={pa && pa.today ? "今日 " + vizComma(pa.today.合計) + "本" : ""}>
         {!pa ? (
           <div className="text-xs text-slate-400 py-4 text-center">読み込み中…</div>
@@ -4923,8 +4862,7 @@ function ActualsTab({ invTrend, monthly, armMonthly, onRefresh, prodActual }) {
           <div className="text-xs text-slate-500 py-2">まだ取り込んでいません。1時間おきに重量転記アプリから取り込みます。</div>
         ) : (
           <div>
-            <ProductionChart days={pa.days} />
-            <div className="mt-3 rounded-md border border-slate-200 overflow-hidden" data-prod-months="1">
+            <div className="rounded-md border border-slate-200 overflow-hidden" data-prod-months="1">
               <div className="flex text-[11px] font-semibold text-slate-500 bg-slate-50 px-2.5 py-2">
                 <span className="w-16">月</span>
                 <span className="flex-1 text-right">50kg</span>
