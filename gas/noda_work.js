@@ -251,8 +251,18 @@ function cancelWorkRecord(req) {
 function work_orders_(values, from, to) {
   var rows = work_table_(values);
   var by = {};
+  /* ★ 12/16 出荷希望日が読めなかった版（26-70555 の版1 33本）は、同じ依頼No-枝番のいちばん新しく取り込んだ版の日にする
+       （日が無いと数えず、配車表の 200本が 167本に見えていた） */
+  var dayOf = {};
+  rows.forEach(function (r) {
+    var d = String(r.出荷希望日 || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !r.依頼No) return;
+    var k = r.依頼No + '-' + (r.枝番 || '0'), at = work_minutes_(r.取込日時);
+    if (!dayOf[k] || at >= dayOf[k].at) dayOf[k] = { d: d, at: at };
+  });
   rows.forEach(function (r) {
     var date = String(r.出荷希望日 || '').slice(0, 10);
+    if (!date && r.依頼No && dayOf[r.依頼No + '-' + (r.枝番 || '0')]) date = dayOf[r.依頼No + '-' + (r.枝番 || '0')].d;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < from || date > to) return;
     if (!r.依頼No) return;
     // ★ ファイル名に「(N)」が無い指図書は、版が 0 で入っている。名前と同じく「(0)」は付けない
@@ -269,6 +279,7 @@ function work_orders_(values, from, to) {
       dest: r.出荷先名 || '', destCode: r.出荷先コード || '', addr: r.住所 || '',
       url: r.fileId ? 'https://drive.google.com/file/d/' + r.fileId + '/view' : null,
       pdfId: r.fileId || null,   // 元の指図書PDF（マークの写真照合の見本に使う）
+      検算: String(r.検算 || ''),   // ★ 12/16 数量と容器番号の本数が合うか（不一致なら数量の読み違いのことがある：配車表の確認）
       __at: at, __pre: String(r.容器接頭辞 || '').trim(), __s: Number(r.容器No開始), __e: Number(r.容器No終了)
     };
   });

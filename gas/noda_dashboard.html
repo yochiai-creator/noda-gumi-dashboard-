@@ -9277,6 +9277,8 @@ function DispatchGrid({
   const ngRows = checked.filter(r => r.c.check.issues.length > 0);
   // ★ 12/16 作業指示一覧表（チェック済）とも比べた便（今日までで、その日の一覧表が読めているとき）
   const listed = checked.filter(r => r.c.check.list);
+  // ★ 12/16 先の日で指図書がまだの便（合わない便には数えない）
+  const waiting = checked.filter(r => !r.c.check.issues.length && r.c.check.pending && r.c.check.pending.length);
   // 分かれている列の本数を足して、その日ぶんを1つにする
   const dayTotals = (() => {
     const keys = ["合計20k", "合計50k", "小口", "コンテナ"];
@@ -9451,12 +9453,12 @@ function DispatchGrid({
     }
   }, /*#__PURE__*/React.createElement("span", {
     className: "font-semibold"
-  }, ngRows.length ? "⚠ " + (listed.length ? "指図書・作業指示一覧表" : "指図書") + "と合わない便 " + ngRows.length + "台" : "✓ 依頼Noのある便は指図書" + (listed.length ? "・作業指示一覧表" : "") + "と合っています"), /*#__PURE__*/React.createElement("span", {
+  }, ngRows.length ? "⚠ " + (listed.length ? "指図書・作業指示一覧表" : "指図書") + "と合わない便 " + ngRows.length + "台" : waiting.length === checked.length ? "… 依頼Noのある便は、指図書がまだ来ていません" : "✓ 依頼Noのある便は指図書" + (listed.length ? "・作業指示一覧表" : "") + "と合っています"), /*#__PURE__*/React.createElement("span", {
     className: "text-[11px]",
     style: {
       color: VIZ.ink2
     }
-  }, "\u3000\uFF08\u4F9D\u983CNo\u306E\u3042\u308B\u4FBF ", checked.length, "\u53F0\u3092\u672C\u6570\u30FB\u51FA\u8377\u65E5\u3067\u6BD4\u3079\u305F", listed.length ? "。うち " + listed.length + "台はチェック済の作業指示一覧表とも" : "", "\uFF09"), ngRows.length > 0 && ngRows.map(r => /*#__PURE__*/React.createElement("span", {
+  }, "\u3000\uFF08\u4F9D\u983CNo\u306E\u3042\u308B\u4FBF ", checked.length, "\u53F0\u3092\u672C\u6570\u30FB\u51FA\u8377\u65E5\u3067\u6BD4\u3079\u305F", listed.length ? "。うち " + listed.length + "台はチェック済の作業指示一覧表とも" : "", waiting.length ? "。" + waiting.length + "台は指図書がまだ" : "", "\uFF09"), ngRows.length > 0 && ngRows.map(r => /*#__PURE__*/React.createElement("span", {
     key: r.t.row + "-" + r.d.col,
     className: "block text-[11px]",
     style: {
@@ -9542,11 +9544,13 @@ function DispatchGrid({
       }
     }, "\u4F9D\u983CNo"), String(r.c.text).trim() === "" ? "（行き先の記入なし）" : r.c.text), r.c.check && /*#__PURE__*/React.createElement("span", {
       className: "block mt-1 text-[11px] tabular-nums",
-      "data-dgrid-check": r.c.check.issues.length ? "ng" : "ok",
+      "data-dgrid-check": r.c.check.issues.length ? "ng" : r.c.check.pending && r.c.check.pending.length ? "wait" : "ok",
       style: {
-        color: r.c.check.issues.length ? "#b45309" : "#15803d"
+        color: r.c.check.issues.length ? "#b45309" : r.c.check.pending && r.c.check.pending.length ? VIZ.muted : "#15803d"
       }
-    }, r.c.check.issues.length ? "⚠ " + r.c.check.issues.join("／") : r.c.check.noQty
+    }, r.c.check.issues.length ? "⚠ " + r.c.check.issues.join("／") : r.c.check.pending && r.c.check.pending.length
+    // ★ 12/16 「指示書と合わないが出まくってる」：先の日の便は指図書がまだ来ていないだけ
+    ? "… 指図書まだ（" + r.c.check.pending.join("・") + "）" : r.c.check.noQty
     // ★ 12/16 配車表に本数が書いていない便（福安「↑61120,…」）は本数を比べていない
     ? "✓ 指図書あり" + (r.c.check.list ? "・作業指示一覧表と合う" : "") + "（配車表に本数なし。指図書 " + [r.c.check.s20 ? "20k " + r.c.check.s20 : "", r.c.check.s50 ? "50k " + r.c.check.s50 : ""].filter(Boolean).join("・") + "）" : r.c.check.partial
     // ★ 12/16 「(1)」付きは分納。配車表の本数が指図書の合計以下なら合う

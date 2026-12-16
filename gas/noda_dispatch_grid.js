@@ -459,7 +459,8 @@ function dgrid_context_() {
   var list = null;
   try {
     var sd = nc_peek_(SHPD_CONFIG.CACHE);
-    if (sd && !sd.error && sd.index) {
+    // 読み終わっていない答え（partial）は使わない：同じ日の一覧表の片方だけ読めていると、足りないように見える
+    if (sd && !sd.error && !sd.partial && sd.index) {
       var ld = {};
       (sd.files || []).forEach(function (f) { if (f && f.date) ld[f.date] = true; });
       list = { idx: sd.index, dates: ld, today: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd') };
@@ -490,7 +491,17 @@ function dgrid_refs_(text) {
    ★ 12/16 「開発進めて」（作る順番4の残り）：list = { idx: getShipDone の index, dates: { 'yyyy-MM-dd': true }（一覧表が読めた日）, today }
      があれば、今日までの便は作業指示一覧表（チェック済・出荷日超過）のその日の本数とも比べる（cell.check.list = { s20, s50 }）。
      一覧表がまだ無い日（今日のチェック前など）は比べない。 */
-function dgrid_check_(trucks, days, sz, list) {
+/* ★ 12/16 落合さん「指示書と合わないが出まくってる」：先の日の便は指図書がまだ来ていないのが当たり前。today より先の日は
+     「指図書なし」を issues に入れず pending（指図書まだ）にする。
+   指図書の数量の読み違い（26-61154 の版1：数量 400・容器番号 1本、検算 不一致）は、検算が不一致で容器番号の本数のほうが少なければそちらを使う。
+   30kg は配車表の 50k の欄に入っている（26-70502 50kg 153＋26-70503 30kg 29＝配車表 50k 182）。 */
+function dgrid_qtyOf_(o) {
+  var q = Number(o.qty) || 0;
+  if (o.検算 === '不一致' && o.範囲 && o.範囲.b >= o.範囲.a) q = Math.min(q, o.範囲.b - o.範囲.a + 1);
+  return q;
+}
+function dgrid_check_(trucks, days, sz, list, today) {
+  today = today || (list && list.today) || null;
   var byNo = {};
   (sz || []).forEach(function (o) { var n5 = String(o.no).replace(/^\d{2}-/, ''); (byNo[n5] = byNo[n5] || []).push(o); });
   var ds = (days || []).slice().sort(function (a, b) { return a.col - b.col; });
@@ -518,14 +529,17 @@ function dgrid_check_(trucks, days, sz, list) {
         var os = (byNo[r.no] || []).filter(function (o) { return o.date >= lo && o.date <= hi; });
         if (!os.length) { missing.push(r.no + (r.ver != null ? '(' + r.ver + ')' : '')); return; }
         os.forEach(function (o) {
-          var z = shpd_size_(o.size);
-          if (z === '20kg') s20 += o.qty; else if (z === '50kg') s50 += o.qty;
+          var z = shpd_size_(o.size), q = dgrid_qtyOf_(o);
+          if (z === '20kg') s20 += q; else if (z === '50kg' || z === '30kg') s50 += q;
           dates[o.date] = true;
           uniq[o.no + '|' + (o.eda || 0) + '|' + z] = { no: o.no, eda: o.eda, size: z };
         });
       });
-      var issues = [];
-      if (missing.length) issues.push('指図書なし ' + missing.join('・'));
+      var issues = [], pending = [];
+      if (missing.length) {
+        if (today && d.date > today) pending = missing;   // 先の日：指図書はまだ来ていない
+        else issues.push('指図書なし ' + missing.join('・'));
+      }
       var other = Object.keys(dates).filter(function (x) { return x !== d.date; }).sort();
       if (other.length) issues.push('指図書の出荷日 ' + other.map(md).join('・'));
       // ★ 12/16 配車表に本数が書いていない便（福安 12/16「↑61120,61134,…」）は本数を比べない（小口などで本数は別の欄）
@@ -540,7 +554,7 @@ function dgrid_check_(trucks, days, sz, list) {
         lst = { s20: 0, s50: 0 };
         Object.keys(uniq).forEach(function (k) {
           var u = uniq[k], q = shpd_onDate_(list.idx, u.no, u.eda, d.date, u.size);
-          if (u.size === '20kg') lst.s20 += q; else if (u.size === '50kg') lst.s50 += q;
+          if (u.size === '20kg') lst.s20 += q; else if (u.size === '50kg' || u.size === '30kg') lst.s50 += q;
         });
         // 分納はその便の本数（配車表）、ほかは指図書の本数が一覧表に載っているはず
         var w20 = partial ? Math.min(c.q20 || 0, s20) : s20, w50 = partial ? Math.min(c.q50 || 0, s50) : s50;
@@ -548,7 +562,7 @@ function dgrid_check_(trucks, days, sz, list) {
         if (lst.s20 < w20) issues.push('作業指示一覧表 20k ' + lst.s20 + '・' + lbl + ' ' + w20);
         if (lst.s50 < w50) issues.push('作業指示一覧表 50k ' + lst.s50 + '・' + lbl + ' ' + w50);
       }
-      c.check = { refs: refs.map(function (r) { return r.no; }), s20: s20, s50: s50, dates: Object.keys(dates).sort(), issues: issues, list: lst, noQty: !hasQty, partial: partial };
+      c.check = { refs: refs.map(function (r) { return r.no; }), s20: s20, s50: s50, dates: Object.keys(dates).sort(), issues: issues, list: lst, noQty: !hasQty, partial: partial, pending: pending };
     });
   });
   return trucks;
@@ -659,7 +673,7 @@ function dgrid_buildWeek_(ctx, weekOffset) {
   // ★ 12/14 トラックに載っていない指図書（コンテナ・小口の中身）
   if (ctx.sz) { try { data.loose = dgrid_loose_(data.trucks, block.days, ctx.sz); } catch (errL) { Logger.log('配車表：載っていない指図書: ' + String(errL)); } }
   // ★ 12/16 便ごとに、配車表の本数・日と指図書を突き合わせる（設計書 作る順番4「確認」）
-  if (ctx.sz) { try { dgrid_check_(data.trucks, block.days, ctx.sz, ctx.list); } catch (errK) { Logger.log('配車表：突き合わせ: ' + String(errK)); } }
+  if (ctx.sz) { try { dgrid_check_(data.trucks, block.days, ctx.sz, ctx.list, Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd')); } catch (errK) { Logger.log('配車表：突き合わせ: ' + String(errK)); } }
   return data;
 }
 
