@@ -3926,16 +3926,24 @@ function InventoryTrendMini({ label, color, dataKey, days, bounds, pick, setPick
   );
 }
 
+/* 増減を ＋120／−50／±0 で（12/16 落合さん「在庫推移の表示プラスマイナスにして」） */
+function vizSigned_(n) {
+  const v = Math.round(Number(n) || 0);
+  return v > 0 ? "+" + vizComma(v) : v < 0 ? "−" + vizComma(-v) : "±0";
+}
+
 function InventoryTrendChart({ days }) {
   const [pick, setPick] = useState(null);
   const sel = pick != null && days[pick] ? days[pick] : null;
+  const prev = pick != null && pick > 0 ? days[pick - 1] : null;
+  const diff = (k) => (prev ? "（" + vizSigned_(sel[k] - prev[k]) + "）" : "");
   // 区切り位置は親で1回だけ求めて両方のグラフに渡す（上下でずれないように）
   const bounds = vizMonthBounds(days, "日付");
   return (
     <div>
       <div style={{ fontSize: 10, color: VIZ.muted, marginBottom: 2, textAlign: "right" }}>
         {sel
-          ? vizShortDate(sel.日付) + "：50kg " + vizComma(sel["50kg"]) + " / 20kg " + vizComma(sel["20kg"])
+          ? vizShortDate(sel.日付) + "：50kg " + vizComma(sel["50kg"]) + diff("50kg") + " / 20kg " + vizComma(sel["20kg"]) + diff("20kg")
           : "グラフをタップすると値が出ます"}
       </div>
       <InventoryTrendMini label="50kg" color={VIZ.s1} dataKey="50kg" days={days} bounds={bounds}
@@ -5106,9 +5114,9 @@ function ActualsTab({ invTrend, monthly, armMonthly, onRefresh, prodActual }) {
               {inv.change && (
                 <div className="pb-1">
                   <div className="text-[10px] text-slate-500">前回（{inv.change.前回日付}）比</div>
-                  <div className="text-sm font-semibold" style={{ color: VIZ.ink2 }}>
-                    {(inv.change.総本数 > 0 ? "▲ " : inv.change.総本数 < 0 ? "▼ " : "± ") +
-                      vizComma(Math.abs(inv.change.総本数))}
+                  {/* ★ 12/16 落合さん「在庫推移の表示プラスマイナスにして」：▲▼ でなく ＋／− で */}
+                  <div className="text-sm font-semibold tabular-nums" style={{ color: VIZ.ink2 }} data-inv-change="1">
+                    {vizSigned_(inv.change.総本数)}
                   </div>
                 </div>
               )}
@@ -5844,6 +5852,23 @@ function YardDailyTrendCard({ daily }) {
             </p>
           ) : (
             <div>
+              {/* ★ 12/16 落合さん「在庫推移の表示プラスマイナスにして」：選んだ日（最初は一番新しい日）の本数と、前の日からの ＋／− */}
+              {(() => {
+                const i = pick != null && days[pick] ? pick : days.length - 1, d = days[i], p = i > 0 ? days[i - 1] : null;
+                const one = (k) => (
+                  <span key={k} className="inline-flex items-baseline gap-1" style={{ marginRight: 12 }}>
+                    <span className="text-[10px]" style={{ color: VIZ.muted }}>{k}</span>
+                    <span className="text-[13px] font-bold tabular-nums" style={{ color: NAVY }}>{vizComma(d[k])}</span>
+                    {p && <span className="text-[12px] font-semibold tabular-nums" style={{ color: d[k] - p[k] > 0 ? "#15803d" : d[k] - p[k] < 0 ? "#b91c1c" : VIZ.ink2 }}>{vizSigned_(d[k] - p[k])}</span>}
+                  </span>
+                );
+                return (
+                  <div className="mb-2" data-yard-trend-diff="1">
+                    <div className="text-[10px]" style={{ color: VIZ.muted }}>{vizShortDate(d.日付)}{p ? "（" + vizShortDate(p.日付) + " から）" : ""}{pick == null ? "　グラフを押すとその日" : ""}</div>
+                    <div className="flex flex-wrap">{["合計", "50kg", "20kg"].map(one)}</div>
+                  </div>
+                );
+              })()}
               <InventoryTrendMini label="合計" color={VIZ.s1} dataKey="合計" days={days}
                 bounds={bounds} pick={pick} setPick={setPick} />
               <InventoryTrendMini label="50kg" color={VIZ.s1} dataKey="50kg" days={days}
