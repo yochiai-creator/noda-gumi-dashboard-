@@ -14,7 +14,7 @@
 var CTNR_CONFIG = {
   FOLDER_ID: '1LIoFjRBw4E7U_GkBm_S_SGMCI_9p0VG1',   // '010_コンテナ予定表
   CACHE: 'containerPlan1',
-  TTL: 1800,
+  TTL: 3600,   // 12/16 先読み（30分おき）でも作る
   MONTHS: 2                                          // 新しい月から何か月ぶん出すか（月末は翌月の表が来るので2つ）
 };
 
@@ -109,9 +109,17 @@ function ctnr_files_() {
 
 /* 1ファイルを読む（ファイルごとにキャッシュ） */
 function ctnr_readFile_(f) {
-  var key = 'ctnrF1_' + f.id + '_' + String(f.modifiedTime || '').replace(/\D/g, '');
+  var mt = String(f.modifiedTime || '').replace(/\D/g, '');
+  var key = 'ctnrF1_' + f.id + '_' + mt;
   var hit = nc_peek_(key);
   if (hit) return hit;
+  /* ★ 12/16 落合さん「コンテナ予定表毎回読み込みダルい」：Excel をスプレッドシートにする（数秒）のは、ファイルが変わったときだけ。
+       読んだ結果はスクリプトの設定にも残す（キャッシュは6時間で消えるが、こちらは消えない）。ファイルごとに1つ（新しい版で上書き） */
+  var props = PropertiesService.getScriptProperties(), pkey = 'ctnrP_' + f.id;
+  try {
+    var saved = JSON.parse(props.getProperty(pkey) || 'null');
+    if (saved && saved.mt === mt && saved.data) { nc_put_(key, saved.data, 21600); return saved.data; }
+  } catch (eP) { /* 読めなければ読み直す */ }
   var values, tmp = null;
   try {
     var id = f.id;
@@ -128,6 +136,7 @@ function ctnr_readFile_(f) {
   out.file = f.name;
   out.url = 'https://drive.google.com/file/d/' + f.id + '/view';
   nc_put_(key, out, 21600);
+  try { props.setProperty(pkey, JSON.stringify({ mt: mt, data: out })); } catch (eS) { /* 大きすぎて残せなくても動く */ }
   return out;
 }
 

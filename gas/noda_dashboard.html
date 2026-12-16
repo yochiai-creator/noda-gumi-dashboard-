@@ -4748,8 +4748,10 @@ function ContainerTab() {
     setErr("");
     run.getContainerPlan(!!force);
   };
+  // 予定表は月に数回しか変わらないので、30分より新しければ取り直さない（サーバも30分おきに先に作っておく）
   useEffect(() => {
-    if (!data || memoStale_("containerPlan", data)) load(false);
+    const m = memoGet_("containerPlan");
+    if (!data || !m || Date.now() - m.t > 30 * 60 * 1000) load(false);
   }, []);
   const W = ["日", "月", "火", "水", "木", "金", "土"];
   const now = new Date(),
@@ -4825,12 +4827,15 @@ function ContainerTab() {
     disabled: busy,
     onClick: () => load(true),
     "data-ctnr-reload": "1",
-    className: "text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0",
+    className: "text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0 inline-flex items-center gap-1",
     style: {
       marginLeft: "auto",
       color: NAVY
     }
-  }, busy ? "読み込み中…" : "読み直す")), err && /*#__PURE__*/React.createElement("p", {
+  }, /*#__PURE__*/React.createElement(RefreshCw, {
+    size: 11,
+    className: busy ? "animate-spin" : ""
+  }), data || !busy ? "読み直す" : "読み込み中…")), err && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-amber-700"
   }, err), data && data.error && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-amber-700"
@@ -13716,6 +13721,16 @@ function App() {
        今まではタブを開いてから6本を取りに行っていて、開くたびに待たされた。 */
   useEffect(() => {
     if (freshDone && !yardTabAt) fetchYardTab();
+    // ★ 12/16 落合さん「コンテナ予定表毎回読み込みダルい」：起動の読み込みが終わったら、コンテナ予定も裏で先に取っておく（30分より古いときだけ）
+    if (freshDone && isGasEnv) {
+      const m = memoGet_("containerPlan");
+      if (!m || Date.now() - m.t > 30 * 60 * 1000) {
+        try {
+          const run = google.script.run.withSuccessHandler(r => memoSet_("containerPlan", r)).withFailureHandler(() => {});
+          if (run && typeof run.getContainerPlan === "function") run.getContainerPlan(false);
+        } catch (e) {/* 先に取れなくても、開いたときに取る */}
+      }
+    }
   }, [freshDone]);
   /* タブを開いたとき、取ってから1分以上たっていれば裏で取り直す。
      前回のデータは出したままにして、そろったら差し替える。 */

@@ -66,7 +66,9 @@ function warm_jobs_() {
     // ★ 受検予定表のメールが来たら30分以内に保存してから、在庫の見通しを作り直す
     { name: '受検予定表の保存', slow: true, run: function () { return saveInspectionPlans(); } },
     { name: '在庫の見通し',   slow: true,  run: function () { return getStockForecast(true); } },
-    { name: '今日',           slow: false, run: function () { return getHomeSummary(true); } }
+    { name: '今日',           slow: false, run: function () { return getHomeSummary(true); } },
+    // ★ 12/16 落合さん「コンテナ予定表毎回読み込みダルい」
+    { name: 'コンテナ予定',   slow: true,  run: function () { return getContainerPlan(true); } }
   ];
 }
 

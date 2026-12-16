@@ -2296,7 +2296,8 @@ function ContainerTab() {
     setBusy(true); setErr("");
     run.getContainerPlan(!!force);
   };
-  useEffect(() => { if (!data || memoStale_("containerPlan", data)) load(false); }, []);
+  // 予定表は月に数回しか変わらないので、30分より新しければ取り直さない（サーバも30分おきに先に作っておく）
+  useEffect(() => { const m = memoGet_("containerPlan"); if (!data || !m || Date.now() - m.t > 30 * 60 * 1000) load(false); }, []);
   const W = ["日", "月", "火", "水", "木", "金", "土"];
   const now = new Date(), p2 = (n) => (n < 10 ? "0" : "") + n;
   const today = now.getFullYear() + "-" + p2(now.getMonth() + 1) + "-" + p2(now.getDate());
@@ -2331,8 +2332,10 @@ function ContainerTab() {
       <div className="flex items-baseline gap-2">
         <span className="text-sm font-bold shrink-0" style={{ color: NAVY }}>コンテナ予定</span>
         <span className="text-[10px] text-slate-400 truncate">神鋼機器の委託品出荷計画（コンテナ・トラック予定表）</span>
+        {/* ★ 12/16「毎回読み込みダルい」：前に読んだ予定はすぐ出し、取り直しているあいだは丸い印だけ（文字を「読み込み中」に変えない） */}
         <button type="button" disabled={busy} onClick={() => load(true)} data-ctnr-reload="1"
-          className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0" style={{ marginLeft: "auto", color: NAVY }}>{busy ? "読み込み中…" : "読み直す"}</button>
+          className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0 inline-flex items-center gap-1" style={{ marginLeft: "auto", color: NAVY }}>
+          <RefreshCw size={11} className={busy ? "animate-spin" : ""} />{data || !busy ? "読み直す" : "読み込み中…"}</button>
       </div>
       {err && <p className="text-[11px] text-amber-700">{err}</p>}
       {data && data.error && <p className="text-[11px] text-amber-700">{errMsg_(data.error)}</p>}
@@ -7151,6 +7154,16 @@ export default function App() {
        今まではタブを開いてから6本を取りに行っていて、開くたびに待たされた。 */
   useEffect(() => {
     if (freshDone && !yardTabAt) fetchYardTab();
+    // ★ 12/16 落合さん「コンテナ予定表毎回読み込みダルい」：起動の読み込みが終わったら、コンテナ予定も裏で先に取っておく（30分より古いときだけ）
+    if (freshDone && isGasEnv) {
+      const m = memoGet_("containerPlan");
+      if (!m || Date.now() - m.t > 30 * 60 * 1000) {
+        try {
+          const run = google.script.run.withSuccessHandler((r) => memoSet_("containerPlan", r)).withFailureHandler(() => {});
+          if (run && typeof run.getContainerPlan === "function") run.getContainerPlan(false);
+        } catch (e) { /* 先に取れなくても、開いたときに取る */ }
+      }
+    }
   }, [freshDone]);
   /* タブを開いたとき、取ってから1分以上たっていれば裏で取り直す。
      前回のデータは出したままにして、そろったら差し替える。 */

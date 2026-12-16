@@ -32,6 +32,8 @@ const SP = '/tmp/claude-0/-home-user-GAS-/302da6aa-62eb-5fdd-b3ab-d0a545e5e7fd/s
   chk('★日ごとに コンテナ名・刻印・サイズ・本数（3Pも）', /北海道コンテナ2[\s\S]*20kg\s+120本[\s\S]*20kg 3P\s+60本[\s\S]*50kg\s+80本/.test(txt), txt);
   await page.$eval('[data-ctnr-past]', (e) => e.click()); await page.waitForTimeout(100);
   chk('過ぎた日を開ける', (await page.$$('[data-ctnr-day]')).length === 4);
+  chk('★読んだ予定を端末に覚える（次に開いたときすぐ出す・30分は取り直さない）', await page.evaluate(() => /東北コンテナ2/.test(localStorage.getItem('nodaMemo:containerPlan') || '')));
+  chk('★取り直しのあいだも「読み込み中」の文字にしない（読み直すボタン）', /読み直す/.test(await page.evaluate(() => document.querySelector('[data-ctnr-reload]').innerText)));
   const over = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   chk('横にはみ出さない', !over);
   await (await page.$('[data-ctnr]')).scrollIntoViewIfNeeded();
