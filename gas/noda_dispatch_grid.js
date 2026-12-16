@@ -254,7 +254,7 @@ function dgrid_readTrucks_(values, block) {
 function dgrid_isOrderNoOnly_(text) {
   var t = String(text || '').trim();
   if (t === '' || !/\d{4,6}/.test(t)) return false;
-  return /^[\s0-9,，、.()（）\-ー–—→←↓↑]+$/.test(t);
+  return /^[\s0-9,，、.()（）\-ー–—→←↓↑↖↗↙↘]+$/.test(t);   // ★ 12/16 斜めの矢印（↖61044）も
 }
 
 /* マスから依頼Noを拾って、指図書PDFのリンクまで解決する。
@@ -461,6 +461,66 @@ function dgrid_context_() {
            checkEntries: checkEntries, sz: sz };
 }
 
+/* マスの依頼Noと版（「←11163(1)」→ [{ no: '11163', ver: 1 }]）（純関数） */
+function dgrid_refs_(text) {
+  var out = [], re = /(\d{5})(?:\s*\((\d+)\))?/g, m;
+  var t = String(text || '');
+  while ((m = re.exec(t))) out.push({ no: m[1], ver: m[2] ? Number(m[2]) : null });
+  return out;
+}
+
+/* 便ごとの突き合わせ（純関数。trucks の行き先のマスに check を付ける）。★ 12/16 落合さん「開発進めて」：設計書の作る順番4「確認」。
+   配車表の書き方：行き先のマスの本数（20k・50k の列）に対して、依頼Noは
+     ・次の日のマスに「←n」（前の日の行き先の注文）　・前の日のマスに「n→」（次の日の行き先の注文）
+     ・行き先のマスそのものが「↑n」など番号だけ　のどれか。「(1)」は版（その版の本数だけ）。
+   その行き先の日の前後7日の指図書を引き、
+     ・指図書が無い依頼No　・指図書の出荷希望日がその便の日とちがう　・本数（20kg・50kg）が配車表とちがう
+   を issues に入れる。依頼Noが無い（住所だけの）便は突き合わせない。
+   → cell.check = { refs: ['11163'], s20, s50, dates: ['2026-12-15'], issues: ['本数 50k 配車表 96・指図書 100', …] } */
+function dgrid_check_(trucks, days, sz) {
+  var byNo = {};
+  (sz || []).forEach(function (o) { var n5 = String(o.no).replace(/^\d{2}-/, ''); (byNo[n5] = byNo[n5] || []).push(o); });
+  var ds = (days || []).slice().sort(function (a, b) { return a.col - b.col; });
+  var md = function (d) { return Number(String(d).slice(5, 7)) + '/' + Number(String(d).slice(8, 10)); };
+  (trucks || []).forEach(function (t) {
+    var cell = function (i) { return i >= 0 && i < ds.length ? t.cells[ds[i].col] : null; };
+    ds.forEach(function (d, i) {
+      var c = t.cells[d.col];
+      if (!c || c.kind !== '出荷' || !String(c.text || '').trim()) return;
+      var own = dgrid_isOrderNoOnly_(c.text);
+      if (own && /[←→↖↗↙↘]/.test(c.text)) return;           // 矢印だけのマスは、となりの行き先の注文（↖ は ← と同じ）
+      var refs = own ? dgrid_refs_(c.text) : [];
+      var nx = cell(i + 1), pv = cell(i - 1);
+      if (nx && dgrid_isOrderNoOnly_(nx.text) && /[←↖↙]/.test(nx.text)) refs = refs.concat(dgrid_refs_(nx.text));
+      if (pv && dgrid_isOrderNoOnly_(pv.text) && /[→↗↘]/.test(pv.text)) refs = refs.concat(dgrid_refs_(pv.text));
+      if (!refs.length) return;
+      var lo = dgrid_shiftDate_(d.date, -7), hi = dgrid_shiftDate_(d.date, 7);
+      var s20 = 0, s50 = 0, dates = {}, missing = [], seen = {};
+      refs.forEach(function (r) {
+        var k = r.no + '(' + r.ver + ')';
+        if (seen[k]) return; seen[k] = true;
+        var os = (byNo[r.no] || []).filter(function (o) { return o.date >= lo && o.date <= hi && (r.ver == null || o.ver === r.ver || (r.ver === 0 && o.ver == null)); });
+        if (!os.length) { missing.push(r.no + (r.ver != null ? '(' + r.ver + ')' : '')); return; }
+        os.forEach(function (o) {
+          var z = shpd_size_(o.size);
+          if (z === '20kg') s20 += o.qty; else if (z === '50kg') s50 += o.qty;
+          dates[o.date] = true;
+        });
+      });
+      var issues = [];
+      if (missing.length) issues.push('指図書なし ' + missing.join('・'));
+      var other = Object.keys(dates).filter(function (x) { return x !== d.date; }).sort();
+      if (other.length) issues.push('指図書の出荷日 ' + other.map(md).join('・'));
+      if (!missing.length) {
+        if ((c.q20 || 0) !== s20) issues.push('20k 配車表 ' + (c.q20 || 0) + '・指図書 ' + s20);
+        if ((c.q50 || 0) !== s50) issues.push('50k 配車表 ' + (c.q50 || 0) + '・指図書 ' + s50);
+      }
+      c.check = { refs: refs.map(function (r) { return r.no; }), s20: s20, s50: s50, dates: Object.keys(dates).sort(), issues: issues };
+    });
+  });
+  return trucks;
+}
+
 /* トラックに載っていない指図書（純関数）。★ 12/14 落合さん「コンテナ構成がわからない」
    配車表の「コンテナ」「小口」は本数しか書いていない。その日の指図書のうち、週のどのトラックのマスにも
    依頼Noが無く、行き先の住所からも拾えなかったものが、コンテナ・小口（・まだ配車していない分）の中身。
@@ -565,6 +625,8 @@ function dgrid_buildWeek_(ctx, weekOffset) {
   data.totals = dgrid_readTotals_(values, block);
   // ★ 12/14 トラックに載っていない指図書（コンテナ・小口の中身）
   if (ctx.sz) { try { data.loose = dgrid_loose_(data.trucks, block.days, ctx.sz); } catch (errL) { Logger.log('配車表：載っていない指図書: ' + String(errL)); } }
+  // ★ 12/16 便ごとに、配車表の本数・日と指図書を突き合わせる（設計書 作る順番4「確認」）
+  if (ctx.sz) { try { dgrid_check_(data.trucks, block.days, ctx.sz); } catch (errK) { Logger.log('配車表：突き合わせ: ' + String(errK)); } }
   return data;
 }
 

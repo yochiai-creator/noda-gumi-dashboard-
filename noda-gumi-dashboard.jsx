@@ -4241,7 +4241,7 @@ const DGRID_KIND_ORDER = { "出荷": 0, "引取": 1, "": 2, "運休": 3, "休み
 function dgridIsOrderNoOnly(text) {
   const t = String(text || "").trim();
   if (t === "" || !/\d{4,5}/.test(t)) return false;
-  return /^[\s0-9,，、.()（）\-ー–—→←↓↑]+$/.test(t);
+  return /^[\s0-9,，、.()（）\-ー–—→←↓↑↖↗↙↘]+$/.test(t);
 }
 
 /* 傭車（スポットで頼む外部の車）。予定が入っていなくても「空いている自社の車」
@@ -4412,6 +4412,9 @@ function DispatchGrid({ grid, onSave, onWeek, saving }) {
   const idleTrucks = g.trucks.filter((t) =>
     !curGroup.cols.some((d) => hasSomething(t.cells[d.col])));
   const shipCount = dayRows.filter((r) => r.c.kind === "出荷").length;
+  // ★ 12/16 指図書との突き合わせ（設計書 作る順番4「確認」）。依頼Noがある便のうち、合う・合わない
+  const checked = dayRows.filter((r) => r.c.check);
+  const ngRows = checked.filter((r) => r.c.check.issues.length > 0);
   // 分かれている列の本数を足して、その日ぶんを1つにする
   const dayTotals = (() => {
     const keys = ["合計20k", "合計50k", "小口", "コンテナ"];
@@ -4559,6 +4562,19 @@ function DispatchGrid({ grid, onSave, onWeek, saving }) {
 
           {/* ★ 12/14 落合さん「コンテナ構成がわからない」：配車表のコンテナ・小口は本数だけ。
                  その日の指図書で、どのトラックにも載っていないものを中身として出す */}
+          {/* ★ 12/16 指図書との突き合わせのまとめ（依頼Noが書いてある便だけ。住所だけの便は比べられない） */}
+          {checked.length > 0 && (
+            <div className="rounded-md px-3 py-2 mb-3 text-[12px] tabular-nums" data-dgrid-checksum="1"
+              style={{ background: ngRows.length ? "#fffbeb" : "#f0fdf4", color: ngRows.length ? "#b45309" : "#15803d" }}>
+              <span className="font-semibold">{ngRows.length ? "⚠ 指図書と合わない便 " + ngRows.length + "台" : "✓ 依頼Noのある便は指図書と合っています"}</span>
+              <span className="text-[11px]" style={{ color: VIZ.ink2 }}>　（依頼Noのある便 {checked.length}台を本数・出荷日で比べた）</span>
+              {ngRows.length > 0 && ngRows.map((r) => (
+                <span key={r.t.row + "-" + r.d.col} className="block text-[11px]" style={{ color: "#92400e" }}>
+                  {r.t.truck}：{r.c.check.issues.join("／")}
+                </span>
+              ))}
+            </div>
+          )}
           <DgridLoose loose={g.loose && g.loose[curGroup.date]} totals={dayTotals} hasData={!!g.loose} />
 
           {/* トラックごと */}
@@ -4627,6 +4643,15 @@ function DispatchGrid({ grid, onSave, onWeek, saving }) {
                              ・マスに依頼ナンバーが書いてある → 確実（青ベタ）
                              ・行き先の住所と出荷希望日から拾った → 推定（青枠）
                              どちらもタップでPDFが開く。 */}
+                      {/* ★ 12/16 指図書と突き合わせた結果（依頼Noがある便だけ） */}
+                      {r.c.check && (
+                        <span className="block mt-1 text-[11px] tabular-nums" data-dgrid-check={r.c.check.issues.length ? "ng" : "ok"}
+                          style={{ color: r.c.check.issues.length ? "#b45309" : "#15803d" }}>
+                          {r.c.check.issues.length
+                            ? "⚠ " + r.c.check.issues.join("／")
+                            : "✓ 指図書と合う（" + [r.c.check.s20 ? "20k " + r.c.check.s20 : "", r.c.check.s50 ? "50k " + r.c.check.s50 : ""].filter(Boolean).join("・") + "）"}
+                        </span>
+                      )}
                       {r.c.orders && r.c.orders.length > 0 && (
                         <span className="block mt-1">
                           {r.c.orders.some((o) => o.guess) && (
