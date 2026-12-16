@@ -134,7 +134,7 @@ chk('棚卸は在庫の動きの一覧に出る', sb.WSTOCK_CONFIG.LOG_KINDS.ind
   const call = await page.evaluate(() => window.__calls.filter((c) => c[0] === 'save')[0]);
   chk('★入れる：月・置場・サイズ・本数・名前を送る', call && call[1].no === '15' && call[1].size === '20kg' && call[1].qty === '318' && call[1].name === '落合' && /^\d{4}-\d{2}$/.test(call[1].month), call);
   t = await page.evaluate(() => document.querySelector('[data-stk-row="15|20kg"]').innerText);
-  chk('★数えた 318本・差 -2・「合わせる」', /数えた 318本/.test(t) && /差 -2/.test(t) && await page.locator('[data-stk-apply="15|20kg"]').count() === 1, t);
+  chk('★数えた 318本・差 −2（12/16 増減は ＋／−）・「合わせる」', /数えた 318本/.test(t) && /差 −2/.test(t) && await page.locator('[data-stk-apply="15|20kg"]').count() === 1, t);
   chk('差を全部合わせる（1）', /差を全部合わせる（1）/.test(await page.evaluate(() => document.querySelector('[data-stocktake]').innerText)));
   await page.click('[data-stk-apply="15|20kg"]');
   await page.waitForTimeout(300);

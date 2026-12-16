@@ -171,7 +171,7 @@ function stk_applyOne_(sh, r, name) {
     if (out.error) throw new Error(out.error);
     work_append_({ 名前: name, 種類: '棚卸', 対象: size, 本数: Math.abs(delta),
                    元: delta < 0 ? wstock_place_(loc) : '', 先: delta > 0 ? wstock_place_(loc) : '',
-                   メモ: '棚卸 ' + String(r.月).slice(0, 7) + '：アプリ ' + now + '本 → 数えた ' + counted + '本（' + (delta > 0 ? '+' : '') + delta + '）' });
+                   メモ: '棚卸 ' + String(r.月).slice(0, 7) + '：アプリ ' + now + '本 → 数えた ' + counted + '本（' + (delta > 0 ? '+' + delta : delta < 0 ? '−' + (-delta) : '±0') + '）' });
   }
   var c = STK_CONFIG.HEADERS.indexOf('合わせた') + 1;
   var rg = sh.getRange(r.__row, c, 1, 3);

@@ -2450,7 +2450,7 @@ function OrderBacklogCard() {
         <div className="text-[11px] text-slate-500"><span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, background: color, marginRight: 4 }} />{z} の受注残</div>
         <div className="font-bold tabular-nums" style={{ color: VIZ.ink, fontSize: 18 }}>{vizComma(v)}<span className="text-[11px] text-slate-400" style={{ marginLeft: 2 }}>本</span></div>
         {d != null && <div className="text-[11px] tabular-nums" style={{ color: d > 0 ? "#b45309" : "#047857" }}>
-          {vizShortDate(ago.日付)}より {d > 0 ? "+" : ""}{vizComma(d)}本</div>}
+          {vizShortDate(ago.日付)}より {vizSigned_(d)}本</div>}
       </div>
     );
   };
@@ -3549,7 +3549,7 @@ function StockTake({ onRefresh }) {
     });
   };
   const fmt = (n) => (n || 0).toLocaleString();
-  const sign = (n) => (n > 0 ? "+" : "") + n;
+  const sign = vizSigned_;   // ★ 12/16 増減は ＋／−／±0 にそろえる
   const shown = (x) => filter === "all" || (filter === "todo" ? x.counted == null : x.counted != null && x.diff !== 0);
   const places = ((data && data.places) || []).map((p) => Object.assign({}, p, { sizes: p.sizes.filter(shown) })).filter((p) => p.sizes.length);
   return (
@@ -3926,7 +3926,8 @@ function InventoryTrendMini({ label, color, dataKey, days, bounds, pick, setPick
   );
 }
 
-/* 増減を ＋120／−50／±0 で（12/16 落合さん「在庫推移の表示プラスマイナスにして」） */
+/* 増減を ＋120／−50／±0 で（12/16 落合さん「在庫推移の表示プラスマイナスにして」「基本増減はプラスマイナス表示に固定して」）。
+   ★ 増減を出すところは全部これを使う（▲▼・「-120」・「0」は使わない） */
 function vizSigned_(n) {
   const v = Math.round(Number(n) || 0);
   return v > 0 ? "+" + vizComma(v) : v < 0 ? "−" + vizComma(-v) : "±0";
@@ -7405,7 +7406,7 @@ export default function App() {
         value: (() => {
           const d = live.orderPlan && live.orderPlan.yesterdayDiff != null ? live.orderPlan.yesterdayDiff : null;
           if (d == null) return "—";
-          return (d > 0 ? "+" : "") + d.toLocaleString();
+          return vizSigned_(d);
         })(),
         unit: "本", icon: Package, tone: planStale && planStale.missing.length ? "warn" : "ok"
       },
@@ -7448,7 +7449,7 @@ export default function App() {
           sub: cur && cur.出荷予定 > 0 ? "予定 +" + vizComma(cur.出荷予定) + " 本" : undefined },
         { label: "LP容器 在庫", value: invNow != null ? vizComma(invNow) : "—",
           unit: "本", icon: Boxes, tone: "neutral",
-          sub: invDiff != null ? (invDiff > 0 ? "+" : "") + vizComma(invDiff) + " 本（" + invBase + "）" : undefined },
+          sub: invDiff != null ? vizSigned_(invDiff) + " 本（" + invBase + "）" : undefined },
         /* ★ アームは容器と単位が違う（台）。同じ並びに置くが、単位を「台」に
                しておけば取り違えない。中身は実績だけ（先の予定は入っていない）。 */
         { label: "アーム 累計" + (armRange ? "（" + armRange + "）" : ""),
