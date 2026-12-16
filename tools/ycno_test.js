@@ -332,6 +332,11 @@ console.log('■ 出し直しで番号が変わった古い版は使わない（
   chk('★26-70523 は新しい HXR20901 だけ', L.indexOf('26-70523:20401') === -1 && L.indexOf('26-70523:20901') >= 0, L);
   chk('1回の取込の何枚かは全部残す', L.indexOf('26-70495:94446') >= 0 && L.indexOf('26-70495:93293') >= 0, L);
   chk('取込日時が無いものは残す', L.indexOf('26-99999:1') >= 0, L);
+  const S = [
+    ok({ no: '26-70409', eda: '0', prefix: 'HEP', a: 73301, b: 73385, date: '2026-12-21', size: '50kg', at: '2026-12-17 10:49:53' }),
+    ok({ no: '26-70409', eda: '0', prefix: 'HEP', a: 73387, b: 73400, date: '2026-12-21', size: '50kg', at: '2026-12-19 14:48:27' }),
+  ];
+  chk('★あとから足された分（本数ちがい・番号も別）では前の範囲を外さない', s.ycno_latest_(S).length === 2, s.ycno_latest_(S));
   chk('★重なりは無くなる', s.ycno_conflicts_(X, '2026-12-16').length === 0, s.ycno_conflicts_(X, '2026-12-16'));
   const out = s.ycno_attachToBlocks_({ '50k': [], '20k': [{ found: true, pos: 38, rangeStart: 20401, rangeEnd: 20450, orders: [] }] },
     { ranges: X, byOrder: {} }, '2026-12-16');

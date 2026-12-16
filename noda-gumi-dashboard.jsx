@@ -4666,7 +4666,13 @@ function DispatchGrid({ grid, onSave, onWeek, saving }) {
                           style={{ color: r.c.check.issues.length ? "#b45309" : "#15803d" }}>
                           {r.c.check.issues.length
                             ? "⚠ " + r.c.check.issues.join("／")
-                            : "✓ 指図書" + (r.c.check.list ? "・作業指示一覧表" : "") + "と合う（" + [r.c.check.s20 ? "20k " + r.c.check.s20 : "", r.c.check.s50 ? "50k " + r.c.check.s50 : ""].filter(Boolean).join("・") + "）"}
+                            : r.c.check.noQty
+                              // ★ 12/16 配車表に本数が書いていない便（福安「↑61120,…」）は本数を比べていない
+                              ? "✓ 指図書あり" + (r.c.check.list ? "・作業指示一覧表と合う" : "") + "（配車表に本数なし。指図書 " + [r.c.check.s20 ? "20k " + r.c.check.s20 : "", r.c.check.s50 ? "50k " + r.c.check.s50 : ""].filter(Boolean).join("・") + "）"
+                              : r.c.check.partial
+                              // ★ 12/16 「(1)」付きは分納。配車表の本数が指図書の合計以下なら合う
+                              ? "✓ 分納" + (r.c.check.list ? "・作業指示一覧表と合う" : "") + "（配車表 " + [r.c.q20 ? "20k " + r.c.q20 : "", r.c.q50 ? "50k " + r.c.q50 : ""].filter(Boolean).join("・") + "／指図書 " + [r.c.check.s20 ? "20k " + r.c.check.s20 : "", r.c.check.s50 ? "50k " + r.c.check.s50 : ""].filter(Boolean).join("・") + "）"
+                              : "✓ 指図書" + (r.c.check.list ? "・作業指示一覧表" : "") + "と合う（" + [r.c.check.s20 ? "20k " + r.c.check.s20 : "", r.c.check.s50 ? "50k " + r.c.check.s50 : ""].filter(Boolean).join("・") + "）"}
                         </span>
                       )}
                       {r.c.orders && r.c.orders.length > 0 && (

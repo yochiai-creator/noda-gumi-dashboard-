@@ -508,11 +508,14 @@ function dgrid_check_(trucks, days, sz, list) {
       if (pv && dgrid_isOrderNoOnly_(pv.text) && /[→↗↘]/.test(pv.text)) refs = refs.concat(dgrid_refs_(pv.text));
       if (!refs.length) return;
       var lo = dgrid_shiftDate_(d.date, -7), hi = dgrid_shiftDate_(d.date, 7);
-      var s20 = 0, s50 = 0, dates = {}, missing = [], seen = {}, uniq = {};
+      /* ★ 12/16 実データ：「(1)」は版ではなく分納の1回目のことが多い（③「20474,→ 20488(1)」の 200本は 20474 の150＋20488 の版2 の50、
+           野村「30821(1)」の 100本は版3〜5 の 1＋33＋66）。「(n)」付きはその注文の全部の版を足し、配車表の本数がそれ以下なら合う（分納）とする */
+      var s20 = 0, s50 = 0, dates = {}, missing = [], seen = {}, uniq = {}, partial = false;
       refs.forEach(function (r) {
-        var k = r.no + '(' + r.ver + ')';
+        if (r.ver != null) partial = true;
+        var k = r.no;
         if (seen[k]) return; seen[k] = true;
-        var os = (byNo[r.no] || []).filter(function (o) { return o.date >= lo && o.date <= hi && (r.ver == null || o.ver === r.ver || (r.ver === 0 && o.ver == null)); });
+        var os = (byNo[r.no] || []).filter(function (o) { return o.date >= lo && o.date <= hi; });
         if (!os.length) { missing.push(r.no + (r.ver != null ? '(' + r.ver + ')' : '')); return; }
         os.forEach(function (o) {
           var z = shpd_size_(o.size);
@@ -525,21 +528,27 @@ function dgrid_check_(trucks, days, sz, list) {
       if (missing.length) issues.push('指図書なし ' + missing.join('・'));
       var other = Object.keys(dates).filter(function (x) { return x !== d.date; }).sort();
       if (other.length) issues.push('指図書の出荷日 ' + other.map(md).join('・'));
-      if (!missing.length) {
-        if ((c.q20 || 0) !== s20) issues.push('20k 配車表 ' + (c.q20 || 0) + '・指図書 ' + s20);
-        if ((c.q50 || 0) !== s50) issues.push('50k 配車表 ' + (c.q50 || 0) + '・指図書 ' + s50);
+      // ★ 12/16 配車表に本数が書いていない便（福安 12/16「↑61120,61134,…」）は本数を比べない（小口などで本数は別の欄）
+      var hasQty = !!(c.q20 || c.q50);
+      if (!missing.length && hasQty) {
+        var bad = function (q, sx) { return partial ? q > sx : q !== sx; };
+        if (bad(c.q20 || 0, s20)) issues.push('20k 配車表 ' + (c.q20 || 0) + '・指図書 ' + s20 + (partial ? '（分納）' : ''));
+        if (bad(c.q50 || 0, s50)) issues.push('50k 配車表 ' + (c.q50 || 0) + '・指図書 ' + s50 + (partial ? '（分納）' : ''));
       }
       var lst = null;
-      if (list && list.idx && list.dates && list.dates[d.date] && (!list.today || d.date <= list.today) && !missing.length) {
+      if (list && list.idx && list.dates && list.dates[d.date] && (!list.today || d.date <= list.today) && !missing.length && (!partial || hasQty)) {
         lst = { s20: 0, s50: 0 };
         Object.keys(uniq).forEach(function (k) {
           var u = uniq[k], q = shpd_onDate_(list.idx, u.no, u.eda, d.date, u.size);
           if (u.size === '20kg') lst.s20 += q; else if (u.size === '50kg') lst.s50 += q;
         });
-        if (lst.s20 < s20) issues.push('作業指示一覧表 20k ' + lst.s20 + '・指図書 ' + s20);
-        if (lst.s50 < s50) issues.push('作業指示一覧表 50k ' + lst.s50 + '・指図書 ' + s50);
+        // 分納はその便の本数（配車表）、ほかは指図書の本数が一覧表に載っているはず
+        var w20 = partial ? Math.min(c.q20 || 0, s20) : s20, w50 = partial ? Math.min(c.q50 || 0, s50) : s50;
+        var lbl = partial ? '配車表' : '指図書';
+        if (lst.s20 < w20) issues.push('作業指示一覧表 20k ' + lst.s20 + '・' + lbl + ' ' + w20);
+        if (lst.s50 < w50) issues.push('作業指示一覧表 50k ' + lst.s50 + '・' + lbl + ' ' + w50);
       }
-      c.check = { refs: refs.map(function (r) { return r.no; }), s20: s20, s50: s50, dates: Object.keys(dates).sort(), issues: issues, list: lst };
+      c.check = { refs: refs.map(function (r) { return r.no; }), s20: s20, s50: s50, dates: Object.keys(dates).sort(), issues: issues, list: lst, noQty: !hasQty, partial: partial };
     });
   });
   return trucks;

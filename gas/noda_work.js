@@ -46,7 +46,7 @@ var WORK_CONFIG = {
   // ★ 過ぎた日は押さなくても出荷済なので出さない（10/26 落合さん「23日になってる」）
   PAST_DAYS: 0,
   NEXT_DAYS: 7,
-  BASE_CACHE: 'shipProgBase7',   // 指図書とチェックの状態（重い）。作業記録は毎回読み直す。12/12 作業指示一覧表の出荷済みを足した。12/13 出し直し前の版を外した
+  BASE_CACHE: 'shipProgBase8',   // 指図書とチェックの状態（重い）。作業記録は毎回読み直す。12/12 作業指示一覧表の出荷済みを足した。12/13 出し直し前の版を外した。12/16 番号ごと変わった出し直しも
   BASE_TTL: 600
 };
 
@@ -371,6 +371,22 @@ function work_dropReissued_(orders) {
     var os = g[k].filter(ok);
     os.forEach(function (o) {
       if (os.some(function (p) { return p !== o && p.__pre === o.__pre && p.__at - o.__at >= GAP && p.__s <= o.__e && o.__s <= p.__e; })) drop[o.key] = true;
+    });
+    /* ★ 12/16 落合さん（配車表 12/16 野村「20k 配車表 200・指図書 400」）：出し直しで容器番号ごと変わることもある。
+         26-30811 は 12/10 に HXR18201〜18400、12/11 に HXR19101〜19300（どちらも 12/16・200本）で、両方を足して 400本になっていた。
+         同じ依頼No-枝番・同じサイズで、あとから（20分より後に）・前の版の出荷日までに取り込まれた版があるとき、前の版は
+           ・あとの版と本数が同じ（出荷希望日は同じか先に延びた。26-61156 は 12/16 → 12/18）か、
+           ・前の版の容器番号を、あとから取り込まれた別の注文が使っている（26-70499 の HEP97434〜 は 26-70555 に移った）
+         なら出し直し前として外す。あとから足された分（26-70409 の版4・14本）では前の版を外さない。 */
+    g[k].forEach(function (o) {
+      if (drop[o.key]) return;
+      var end = work_minutes_(o.date + ' 23:59');
+      var later = g[k].filter(function (p) { return p !== o && p.__at - o.__at >= GAP && (!end || p.__at <= end) && String(p.size) === String(o.size); });
+      if (!later.length) return;
+      if (later.some(function (p) { return p.qty === o.qty && p.date >= o.date; })) { drop[o.key] = true; return; }
+      if (ok(o) && orders.some(function (q) {
+        return q.no !== o.no && ok(q) && q.__pre === o.__pre && q.__at - o.__at >= GAP && q.date >= o.date && q.__s <= o.__e && o.__s <= q.__e;
+      })) drop[o.key] = true;
     });
   });
   return orders.filter(function (o) { return !drop[o.key]; });

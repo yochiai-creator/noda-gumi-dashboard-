@@ -323,27 +323,34 @@ function ycno_conflicts_(ranges, fromDate) {
   return out.sort(function (p, q) { return p.orders[0].date < q.orders[0].date ? -1 : p.orders[0].date > q.orders[0].date ? 1 : p.a - q.a; });
 }
 
-/* ★ 12/16 出し直しで容器番号が変わった古い版を外す（純関数）。
+/* ★ 12/16 出し直しで容器番号が変わった古い版を外す（純関数）。決まりは出荷の進捗（work_dropReissued_）と同じ。
    26-70523 は 12/14 に HXR20401〜20500、12/16 に出し直して HXR20901〜21000。古いほうを使うと
-   入込場 20k <38> に 26-11245 と2つ付いて見えた。26-30811・26-61156・26-70499 も同じ（出し直しで番号が変わる）。
-   同じ依頼No-枝番で、いちばん新しく取り込んだ回（最後の取込から30分以内）の範囲だけ残す。
-   1回の取込で何枚も来る指図書（26-70495 の4枚）は全部残る。取込日時が無い範囲はそのまま残す。 */
-var YCNO_BATCH_MIN = 30;
+   入込場 20k <38> に 26-11245 と2つ付いて見えた。
+   同じ依頼No-枝番・同じサイズで、あとから（20分より後に）・前の出荷日までに取り込まれた範囲があるとき、前の範囲は
+     ・重なっている　・本数が同じ（出荷希望日は同じか先）　・別の注文があとからその番号を使っている
+   なら外す。あとから足された分（本数がちがい、番号も重ならない）では外さない。取込日時が無い範囲はそのまま残す。 */
+var YCNO_REISSUE_GAP = 20;
 function ycno_atMin_(s) {
   var m = /(\d{4})-(\d{1,2})-(\d{1,2})[ T]+(\d{1,2}):(\d{2})/.exec(String(s || ''));
   return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) / 60000 : 0;
 }
 function ycno_latest_(ranges) {
-  var last = {};
+  var GAP = YCNO_REISSUE_GAP;
+  var rs = (ranges || []).filter(function (s) { return !!s; });
+  var at = rs.map(function (s) { return ycno_atMin_(s.at); });
   var key = function (s) { return ycno_bare_(s.no) + '-' + String(s.eda || 0); };
-  (ranges || []).forEach(function (s) {
-    var t = s ? ycno_atMin_(s.at) : 0;
-    if (t && (!last[key(s)] || t > last[key(s)])) last[key(s)] = t;
-  });
-  return (ranges || []).filter(function (s) {
-    if (!s) return false;
-    var t = ycno_atMin_(s.at), l = last[key(s)];
-    return !t || !l || t >= l - YCNO_BATCH_MIN;
+  var ov = function (x, y) { return x.prefix === y.prefix && x.a <= y.b && y.a <= x.b; };
+  var grp = {};
+  rs.forEach(function (s, i) { (grp[key(s)] = grp[key(s)] || []).push(i); });
+  return rs.filter(function (s, i) {
+    if (!at[i]) return true;
+    var end = ycno_atMin_(String(s.date || '') + ' 23:59');
+    var later = grp[key(s)].filter(function (j) {
+      return j !== i && at[j] && at[j] - at[i] >= GAP && (!end || at[j] <= end) && String(rs[j].size || '') === String(s.size || '');
+    });
+    if (!later.length) return true;
+    if (later.some(function (j) { return ov(rs[j], s) || (Number(rs[j].qty) === Number(s.qty) && String(rs[j].date || '') >= String(s.date || '')); })) return false;
+    return !rs.some(function (q, j) { return key(q) !== key(s) && at[j] && at[j] - at[i] >= GAP && String(q.date || '') >= String(s.date || '') && ov(q, s); });
   });
 }
 
