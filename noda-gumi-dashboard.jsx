@@ -7413,13 +7413,15 @@ export default function App() {
       // ★ 受注出荷計画表のサイズ別受注本数の合計。「LP容器 合計本数」だと在庫と見分けが付かなかった
       { label: "受注 合計本数（LP容器）", value: fmtN(planLpTotalForKpi), unit: "本", icon: Boxes, tone: "neutral" },
     ],
+    /* ★ 12/16 落合さん「ここの順番を20kg在庫→20キロ搬入可能数」：サイズごとに 在庫 → 搬入可能数 を並べる（20kg が先）。
+         呼び方は kg にそろえる。全サイズの合計は最後 */
     yard: [
-      { label: "50k 在庫", value: fmtN(inv50), unit: "本", icon: Boxes, tone: "ok" },
-      { label: "20k 在庫", value: fmtN(inv20), unit: "本", icon: Boxes, tone: "ok" },
-      // ★ 全サイズ（10K・30Kなども）の合計。50k＋20kと合わないので、そうと書く
-      { label: "在庫合計（全サイズ）", value: fmtN(invTotal), unit: "本", icon: Boxes, tone: "neutral" },
-      { label: "50kg 搬入可能数", value: yardEmpty50k.toLocaleString(), unit: "本", icon: Boxes, tone: "neutral" },
+      { label: "20kg 在庫", value: fmtN(inv20), unit: "本", icon: Boxes, tone: "ok" },
       { label: "20kg 搬入可能数", value: yardEmpty20k.toLocaleString(), unit: "本", icon: Boxes, tone: "neutral" },
+      { label: "50kg 在庫", value: fmtN(inv50), unit: "本", icon: Boxes, tone: "ok" },
+      { label: "50kg 搬入可能数", value: yardEmpty50k.toLocaleString(), unit: "本", icon: Boxes, tone: "neutral" },
+      // ★ 全サイズ（10K・30Kなども）の合計。50kg＋20kgと合わないので、そうと書く
+      { label: "在庫合計（全サイズ）", value: fmtN(invTotal), unit: "本", icon: Boxes, tone: "neutral" },
     ],
     // 実績・推移タブ。ほかのタブと同じ大きな数字のタイルを出す。
     // ★ 在庫は残高なので累計を出さない（4月〜9月の月末在庫を足しても意味が無い）。

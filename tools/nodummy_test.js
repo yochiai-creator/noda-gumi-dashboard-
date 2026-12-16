@@ -62,7 +62,8 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); }
     await p.waitForTimeout(300); await p.$eval('[data-sub="kikan"]', (e) => e.click()); // 12/8 タブの中の切り替え
     await p.waitForTimeout(500);
     t = await text(p);
-    chk('★在庫のKPIに見本の数字を出さず「—」', /50k 在庫\n—/.test(t) && /在庫合計（全サイズ）\n—/.test(t), t.slice(0, 300));
+    chk('★在庫のKPIに見本の数字を出さず「—」', /50kg 在庫\n—/.test(t) && /20kg 在庫\n—/.test(t) && /在庫合計（全サイズ）\n—/.test(t), t.slice(0, 300));
+    chk('★並びは 20kg 在庫 → 20kg 搬入可能数 → 50kg 在庫 → 50kg 搬入可能数 → 在庫合計（12/16）', /20kg 在庫[\s\S]*20kg 搬入可能数[\s\S]*50kg 在庫[\s\S]*50kg 搬入可能数[\s\S]*在庫合計（全サイズ）/.test(t), t.slice(0, 400));
     chk('★見本の在庫合計（6,111）を出さない', !/6,111/.test(t));
     chk('画面は落ちない', !/エラーが発生しました/.test(t));
   }
