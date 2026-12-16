@@ -262,6 +262,30 @@ function sfc_alloc_(ranges, today, skipped) {
   return out;
 }
 
+/* 受注出荷計画表の引当数のうち、指図書がまだの分（純関数）。★ 12/16 落合さん「出荷可能が多く見える」
+   all: getOrderWatch().all（計画表の注文と、計画表から消えた指図書の注文「指図書: true」）。ranges: 指図書の容器番号（依頼No-枝番に指図書があるか）。
+   指図書がある注文・出荷済みは数えない（一部出荷は残り）。希望日が今日か過ぎたものは明日の分にする（今日の出荷可能から引く）。
+   → { byDate: { 'yyyy-MM-dd': { '50kg': n } }, totals: { '50kg': n, '20kg': n } } */
+function sfc_planAlloc_(all, ranges, today) {
+  var has = {};
+  (ranges || []).forEach(function (r) { if (r && r.no) has[String(r.no).replace(/^\d{2}-/, '') + '-' + (Number(r.eda) || 0)] = true; });
+  var byDate = {}, totals = {}, tomorrow = sfc_add_(today, 1);
+  SFC_CONFIG.SIZES.forEach(function (z) { totals[z] = 0; });
+  (all || []).forEach(function (v) {
+    if (!v || v.指図書) return;
+    var z = v.サイズ, n = Number(v.引当数) || 0;
+    if (SFC_CONFIG.SIZES.indexOf(z) < 0 || n <= 0) return;
+    if (has[String(v.依頼No || '').replace(/^\d{2}-/, '') + '-' + (Number(v.枝番) || 0)]) return;
+    if (v.出荷) { if (v.出荷.済) return; n = Math.max(0, n - (Number(v.出荷.本数) || 0)); }
+    if (!n) return;
+    var d = v.希望日 && v.希望日 > today ? v.希望日 : tomorrow;
+    var o = byDate[d] = byDate[d] || {};
+    o[z] = (o[z] || 0) + n;
+    totals[z] += n;
+  });
+  return { byDate: byDate, totals: totals };
+}
+
 function sfc_table_(today, until, stock, ship, plans, insp, unins, alloc) {
   var dates = [];
   for (var d = today; d <= until; d = sfc_add_(d, 1)) dates.push(d);
@@ -357,7 +381,7 @@ function sfc_diag_(name, text) {
 
 /* 画面から */
 function getStockForecast(force) {
-  return nc_cached_('stockForecast14', force, 1800, function () {
+  return nc_cached_('stockForecast15', force, 1800, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, until: '', at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 csv: '', csvDay: '', plans: [], sizes: [], notes: [] };
@@ -432,7 +456,26 @@ function getStockForecast(force) {
       out.未受検 = unins;
       var alloc = {};
       var skipped = [];
-      try { alloc = sfc_alloc_(shipact_index_().ranges || [], today, skipped); } catch (eA) { out.notes.push('指図書が読めませんでした（引当済を引けません）'); }
+      var ranges = [];
+      try {
+        ranges = shipact_index_().ranges || [];
+        // ★ 12/16 出し直し前の古い版（番号ごと変わったもの）は数えない（noda_yard_cno_match.js）
+        try { ranges = ycno_latest_(ranges); } catch (eR) { /* そのまま */ }
+        alloc = sfc_alloc_(ranges, today, skipped);
+      } catch (eA) { out.notes.push('指図書が読めませんでした（引当済を引けません）'); }
+      /* ★ 12/16 落合さん「出荷可能が多く見える」：基幹は指図書の前（受注出荷計画表の「引当数」）から引当している。
+           計画表の注文は作業指示が出ると消えるので、計画表の引当数（指図書がまだの分）も引当済として引く */
+      try {
+        var ow = getOrderWatch(false);
+        if (ow && !ow.error) {
+          var pa = sfc_planAlloc_(ow.all || [], ranges, today);
+          out.計画表の引当 = pa.totals;
+          Object.keys(pa.byDate).forEach(function (d) {
+            var o = alloc[d] = alloc[d] || {};
+            Object.keys(pa.byDate[d]).forEach(function (z) { o[z] = (o[z] || 0) + pa.byDate[d][z]; });
+          });
+        } else out.notes.push('受注出荷計画表が読めませんでした（指図書がまだの引当を引けません）');
+      } catch (eP) { out.notes.push('受注出荷計画表が読めませんでした（指図書がまだの引当を引けません）'); }
       skipped.forEach(function (k) {
         out.notes.push('指図書 ' + k.no + '（' + k.size + '・' + Number(k.date.slice(5, 7)) + '/' + Number(k.date.slice(8, 10)) + '）は本数が読めず、容器番号の範囲（' + k.n.toLocaleString() + '本分）もおかしいので、引当済に入れていません');
       });
