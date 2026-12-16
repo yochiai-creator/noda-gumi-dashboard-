@@ -6643,9 +6643,10 @@ function MiniKpis({ kind, title, items }) {
       <div className="text-[11px] font-semibold text-slate-500 mb-1">{title}</div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(" + Math.min(4, (items || []).length) + ", minmax(0, 1fr))", gap: 6 }}>
         {(items || []).map((k, i) => (
-          <div key={i} className="rounded-md border border-slate-200 bg-white px-2 py-1.5" style={{ minWidth: 0 }}>
+          /* ★ 12/16 落合さん「段違い直して」：見出しが2行になるタイルがあっても、数字は下にそろえる */
+          <div key={i} data-mini-tile={i} className="rounded-md border border-slate-200 bg-white px-2 py-1.5" style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
             <div className="text-[10px] text-slate-500 leading-tight" style={{ overflowWrap: "anywhere" }}>{k.label}</div>
-            <div className="flex items-baseline" style={{ gap: 2 }}>
+            <div className="flex items-baseline" style={{ gap: 2, marginTop: "auto" }}>
               <span className="text-base font-bold tabular-nums text-slate-900">{k.value}</span>
               <span className="text-[10px] text-slate-400">{k.unit}</span>
             </div>
@@ -7607,12 +7608,13 @@ export default function App() {
             const Icon = k.icon;
             const t = TONE[k.tone];
             return (
-              <Card key={i} className={`nd-kpi p-3.5 ${k.tone === "alert" ? "ring-2 ring-red-200" : ""}`}>
+              <Card key={i} className={`nd-kpi p-3.5 ${k.tone === "alert" ? "ring-2 ring-red-200" : ""}`} style={{ display: "flex", flexDirection: "column" }}>
                 <div className="nd-kpi-head flex items-center gap-1.5 mb-2">
                   <Icon size={15} className={t.text} />
                   <span className="text-[11px] text-slate-500 leading-tight">{k.label}</span>
                 </div>
-                <div className="flex items-baseline gap-1">
+                {/* ★ 12/16 「段違い直して」：見出しが2行でも数字は下にそろえる */}
+                <div className="flex items-baseline gap-1" style={{ marginTop: "auto" }}>
                   <span className="nd-kpi-val text-2xl font-bold tabular-nums text-slate-900">{k.value}</span>
                   <span className="text-[11px] text-slate-400">{k.unit}</span>
                 </div>

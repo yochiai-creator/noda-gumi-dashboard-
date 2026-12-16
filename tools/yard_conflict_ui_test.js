@@ -32,6 +32,11 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); } else {
   await page.click('[data-tab="stock"]');
   await page.waitForTimeout(300); await page.$eval('[data-sub="kikan"]', (e) => e.click());
   await page.waitForTimeout(500);
+  console.log('■ 構内・基幹の数字の高さ（12/16「段違い直して」）');
+  const tops = await page.evaluate(() => [...document.querySelectorAll('[data-mini-kpi="yard"] [data-mini-tile]')].slice(0, 4).map((t) => ({
+    label: t.firstChild.getBoundingClientRect().height, val: Math.round(t.lastChild.getBoundingClientRect().bottom) })));
+  chk('見出しが2行のタイルがある（試す意味がある）', tops.some((t) => t.label > 20) && tops.some((t) => t.label < 20), tops);
+  chk('★1段目の4つの数字の下の位置がそろう', tops.length === 4 && new Set(tops.map((t) => t.val)).size === 1, tops);
   const lay = page.locator('button', { hasText: '構内レイアウト' }).first();
   if (!(await page.locator('button', { hasText: '20k 入込場' }).count())) await lay.click();
   await page.waitForTimeout(300);

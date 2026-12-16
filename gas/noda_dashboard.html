@@ -12877,11 +12877,17 @@ function MiniKpis({
       gridTemplateColumns: "repeat(" + Math.min(4, (items || []).length) + ", minmax(0, 1fr))",
       gap: 6
     }
-  }, (items || []).map((k, i) => /*#__PURE__*/React.createElement("div", {
+  }, (items || []).map((k, i) =>
+  /*#__PURE__*/
+  /* ★ 12/16 落合さん「段違い直して」：見出しが2行になるタイルがあっても、数字は下にそろえる */
+  React.createElement("div", {
     key: i,
+    "data-mini-tile": i,
     className: "rounded-md border border-slate-200 bg-white px-2 py-1.5",
     style: {
-      minWidth: 0
+      minWidth: 0,
+      display: "flex",
+      flexDirection: "column"
     }
   }, /*#__PURE__*/React.createElement("div", {
     className: "text-[10px] text-slate-500 leading-tight",
@@ -12891,7 +12897,8 @@ function MiniKpis({
   }, k.label), /*#__PURE__*/React.createElement("div", {
     className: "flex items-baseline",
     style: {
-      gap: 2
+      gap: 2,
+      marginTop: "auto"
     }
   }, /*#__PURE__*/React.createElement("span", {
     className: "text-base font-bold tabular-nums text-slate-900"
@@ -14406,7 +14413,11 @@ function App() {
     const t = TONE[k.tone];
     return /*#__PURE__*/React.createElement(Card, {
       key: i,
-      className: `nd-kpi p-3.5 ${k.tone === "alert" ? "ring-2 ring-red-200" : ""}`
+      className: `nd-kpi p-3.5 ${k.tone === "alert" ? "ring-2 ring-red-200" : ""}`,
+      style: {
+        display: "flex",
+        flexDirection: "column"
+      }
     }, /*#__PURE__*/React.createElement("div", {
       className: "nd-kpi-head flex items-center gap-1.5 mb-2"
     }, /*#__PURE__*/React.createElement(Icon, {
@@ -14415,7 +14426,10 @@ function App() {
     }), /*#__PURE__*/React.createElement("span", {
       className: "text-[11px] text-slate-500 leading-tight"
     }, k.label)), /*#__PURE__*/React.createElement("div", {
-      className: "flex items-baseline gap-1"
+      className: "flex items-baseline gap-1",
+      style: {
+        marginTop: "auto"
+      }
     }, /*#__PURE__*/React.createElement("span", {
       className: "nd-kpi-val text-2xl font-bold tabular-nums text-slate-900"
     }, k.value), /*#__PURE__*/React.createElement("span", {
