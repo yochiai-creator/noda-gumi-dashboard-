@@ -99,6 +99,8 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
     counts: { 新しい: 2, 新しい本数: 305, 変わった: 2, 消えた: 2, 過ぎた: od.length, 過ぎた本数: 800, 引当済: 2, 引当済本数: 70, 引当済サイズ: { '50kg': 40, '20kg': 30 }, 全部: 3, 全部本数: 700, 配車済: 2, 指図書: 1 } }));
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
+  // ★ 12/16 見本の日付（12/15〜）に合わせて画面の「今日」を 12/12 に固定する（日が進むと過ぎた日がたたまれてテストが落ちていた）
+  await page.clock.setFixedTime(new Date('2026-12-12T09:00:00+09:00'));
   const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
   await page.addInitScript(({ d, reply }) => {
     window.__calls = [];
