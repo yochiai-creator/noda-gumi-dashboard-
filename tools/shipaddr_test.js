@@ -11,6 +11,8 @@ function mkAct(a) {
   r[0] = a.fileId; r[1] = '出荷作業指図書_x.pdf'; r[3] = a.no; r[4] = a.branch == null ? 0 : a.branch;
   r[5] = a.ver == null ? 0 : a.ver; r[6] = a.date; r[9] = a.size || '50kg'; r[10] = a.qty == null ? 0 : a.qty;
   r[18] = a.code;
+  if (a.pre) { r[12] = '一致'; r[15] = a.pre; r[16] = a.a; r[17] = a.b; }
+  if (a.at) r[21] = a.at;
   if (a.addr) { r[22] = a.addr; r[23] = a.pref; r[24] = a.city; }
   return r;
 }
@@ -136,6 +138,26 @@ console.log('■ 索引を作る');
   check('リンクの形', s.shipact_fileUrl_('F2') === 'https://drive.google.com/file/d/F2/view');
   check('日付は M/D にする', s.shipact_shortDate_('2026-09-14') === '9/14', s.shipact_shortDate_('2026-09-14'));
   check('日付が無ければnull', s.shipact_shortDate_('') === null);
+}
+
+console.log('■ 容器番号の範囲に取込日時を持つ（12/16 出し直しを見分ける）');
+{
+  const s = build([
+    mkAct({ fileId: 'F1', no: '26-70495', ver: 2, date: '2026-12-16', qty: 2, code: '1', pre: 'HEP', a: 93293, b: 93294, at: '2026-12-09 19:50:36' }),
+    mkAct({ fileId: 'F2', no: '26-70523', ver: 1, date: '2026-12-21', qty: 100, code: '2', pre: 'HXR', a: 20401, b: 20500, at: '2026-12-14 17:49:33' }),
+    // 同じ範囲の出し直し（出荷希望日が 12/17 に変わった）
+    mkAct({ fileId: 'F3', no: '26-70495', ver: 2, date: '2026-12-17', qty: 2, code: '1', pre: 'HEP', a: 93293, b: 93294, at: '2026-12-15 19:48:52' }),
+    // 別の番号で出し直し
+    mkAct({ fileId: 'F4', no: '26-70523', ver: 2, date: '2026-12-21', qty: 100, code: '2', pre: 'HXR', a: 20901, b: 21000, at: '2026-12-16 10:48:51' }),
+  ], {});
+  const rs = s.shipact_index_().ranges;
+  const r495 = rs.filter((r) => r.no === '26-70495');
+  check('同じ範囲は1つ', r495.length === 1, JSON.stringify(r495));
+  check('★同じ範囲の出し直しは新しい取込日時・出荷希望日・PDFにする',
+    r495[0].at === '2026-12-15 19:48:52' && r495[0].date === '2026-12-17' && r495[0].fileId === 'F3', JSON.stringify(r495[0]));
+  check('別の番号の出し直しは2つとも持つ（古いほうは ycno_latest_ で外す）',
+    rs.filter((r) => r.no === '26-70523').map((r) => r.a + ':' + r.at).join(',') === '20401:2026-12-14 17:49:33,20901:2026-12-16 10:48:51',
+    JSON.stringify(rs.filter((r) => r.no === '26-70523')));
 }
 
 console.log('\n===== ' + pass + ' PASS / ' + fail + ' FAIL =====');

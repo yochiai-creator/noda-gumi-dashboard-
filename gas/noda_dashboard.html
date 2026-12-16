@@ -6745,7 +6745,9 @@ function yard_mergeLiveBlocks_(rawData, liveForSize) {
         shipDate: liveB.shipDate !== undefined ? liveB.shipDate : b.shipDate,
         orders,
         // チェック前／チェック済／一部チェック済（50kだけ。◆チェック完了のコピーから）
-        check: liveB.check || null
+        check: liveB.check || null,
+        // ★ 12/16 同じ容器番号に別の注文の指図書が2つ（二重の引当か番号ちがい）
+        conflicts: liveB.conflicts || null
       };
     })
   };
@@ -7554,7 +7556,28 @@ function YardMap({
     className: "text-[11px] text-slate-400 mt-2"
   }, "\u6307\u56F3\u66F8PDF\u3092\u691C\u7D22\u4E2D\u2026"), !editing && orderLookupStatus && orderLookupStatus.indexOf("error") === 0 && /*#__PURE__*/React.createElement("p", {
     className: "text-[11px] text-red-500 mt-2"
-  }, "\u691C\u7D22\u30A8\u30E9\u30FC: ", orderLookupStatus), !editing && sel.orders && sel.orders.length > 0 && /*#__PURE__*/React.createElement("div", {
+  }, "\u691C\u7D22\u30A8\u30E9\u30FC: ", orderLookupStatus), !editing && sel.conflicts && sel.conflicts.length > 0 && /*#__PURE__*/React.createElement("div", {
+    className: "mt-2.5 rounded-md px-3 py-2 text-[12px]",
+    style: {
+      background: "#fef2f2",
+      color: "#b91c1c"
+    },
+    "data-yard-conflict": "1"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "font-bold"
+  }, "\u26A0 \u540C\u3058\u5BB9\u5668\u756A\u53F7\u306B\u6307\u56F3\u66F8\u304C2\u3064\u3042\u308A\u307E\u3059"), sel.conflicts.map((c, i) => /*#__PURE__*/React.createElement("div", {
+    key: i,
+    className: "text-[11px] tabular-nums",
+    style: {
+      marginTop: 2
+    }
+  }, c.prefix, c.a, c.b > c.a ? "〜" + c.b : "", "\uFF08", c.本数, "\u672C\uFF09\uFF1A", c.orders.map(o => o.no + "（" + (/^\d{4}-\d{2}-\d{2}/.test(String(o.date || "")) ? Number(o.date.slice(5, 7)) + "/" + Number(o.date.slice(8, 10)) : o.date || "?") + (o.name ? "・" + o.name : "") + "）").join(" と "))), /*#__PURE__*/React.createElement("div", {
+    className: "text-[10px]",
+    style: {
+      color: "#7f1d1d",
+      marginTop: 2
+    }
+  }, "\u4E8C\u91CD\u306E\u5F15\u5F53\u304B\u3001\u3069\u3061\u3089\u304B\u306E\u6307\u56F3\u66F8\u306E\u756A\u53F7\u3061\u304C\u3044\u3067\u3059\u3002\u795E\u92FC\u6A5F\u5668\u306B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044")), !editing && sel.orders && sel.orders.length > 0 && /*#__PURE__*/React.createElement("div", {
     className: "mt-2.5 pt-2.5 border-t border-slate-200"
   }, /*#__PURE__*/React.createElement("div", {
     className: "text-[10px] text-slate-400 mb-1.5"

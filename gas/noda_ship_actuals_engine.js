@@ -1282,10 +1282,19 @@ function shipact_index_() {
         var rb = r[H['容器No終了']] === '' ? null : Number(r[H['容器No終了']]);
         if (rp && ra != null && rb != null && !isNaN(ra) && !isNaN(rb)) {
           var rk = no + '|' + rp + '|' + ra + '|' + rb;
-          if (!rangeSeen[rk]) {
-            rangeSeen[rk] = true;
-            idx.ranges.push({ no: no, prefix: rp, a: ra, b: rb,
-                              date: shipact_dateKey_(r[H['出荷希望日']]),
+          /* ★ 12/16 取込日時も持つ。出し直しで別の番号に変わった古い版を見分けるため（ycno_latest_）。
+               同じ範囲がもう一度取り込まれたら（出し直しで番号は同じ）、新しいほうの取込日時・出荷希望日・PDFにする */
+          var rAt = nc_dateText_(r[H['取込日時']], 'yyyy-MM-dd HH:mm:ss');
+          var rDate = shipact_dateKey_(r[H['出荷希望日']]);
+          var prevR = rangeSeen[rk];
+          if (prevR) {
+            if (rAt && String(rAt) >= String(prevR.at || '')) {
+              prevR.at = rAt; prevR.fileId = fileId;
+              if (rDate) prevR.date = rDate;
+            }
+          } else {
+            rangeSeen[rk] = { no: no, prefix: rp, a: ra, b: rb, at: rAt,
+                              date: rDate,
                               size: String(r[H['サイズ']] || ''),
                               qty: Number(r[H['数量']]) || 0,
                               check: String(r[H['検算']] || ''),
@@ -1296,7 +1305,8 @@ function shipact_index_() {
                               name: String(r[H['出荷先名']] || '').trim(),
                               addr: String(r[H['住所']] || '').trim(),
                               item: String(r[H['品名']] || '').trim(),
-                              fileId: fileId });
+                              fileId: fileId };
+            idx.ranges.push(rangeSeen[rk]);
           }
         }
         var key = no + '_' + String(r[H['枝番']]);

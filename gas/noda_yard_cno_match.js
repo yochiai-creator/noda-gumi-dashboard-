@@ -262,15 +262,21 @@ function 入込場の容器番号で指図書を当ててみる() {
      もう出て行った容器なので区画には無い（50k <3> に 10/5出荷の 26-60448 が付いていた）。
      人が打った依頼Noはそのまま残す（人が消すまでは人の判断）。 */
 function ycno_attachToBlocks_(raw, idx, todayKey) {
-  var ranges = (idx && idx.ranges) || [];
+  var ranges = ycno_latest_((idx && idx.ranges) || []);
   if (!todayKey) todayKey = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
+  var allConflicts = ycno_conflicts_(ranges, todayKey);
   ['50k', '20k'].forEach(function (sizeKey) {
+    var want = YCNO_CONFIG.SIZE[sizeKey];
+    var conflicts = allConflicts.filter(function (c) { return c.size === want; });
     (raw[sizeKey] || []).forEach(function (r) {
       if (!r || !r.found) return;
       var rng = (r.rangeStart != null && r.rangeEnd != null && r.rangeStart !== '' && r.rangeEnd !== '')
         ? { a: Number(r.rangeStart), b: Number(r.rangeEnd) } : null;
       if (!rng || isNaN(rng.a) || isNaN(rng.b)) return;
 
+      // ★ 12/16 この区画の番号に、別の注文の指図書が重なっていれば印（区画の明細に出す）
+      var cf = conflicts.filter(function (c) { return c.a <= rng.b && rng.a <= c.b; });
+      if (cf.length) r.conflicts = cf;
       var have = {};
       (r.orders || []).forEach(function (o) {
         o.src = '手入力';
@@ -291,6 +297,54 @@ function ycno_attachToBlocks_(raw, idx, todayKey) {
     });
   });
   return raw;
+}
+
+/* ★ 12/16 落合さん（20k入込場 <38> GNo409 に 26-11245 と 26-70523）：同じ容器番号に、別の注文の指図書が2つ以上ある（二重の引当か、どちらかの番号ちがい）（純関数）。
+   ranges: shipact_index_ の ranges（全部の行）。fromDate より先の出荷希望日のものだけ（出荷が済んだ古い指図書どうしは見ない）。
+   範囲を信じてよいもの（ycno_trustRange_）・本数が1以上（0本＝取り消し）だけ。同じ依頼No-枝番の版ちがい（出し直し）は数えない。
+   → [{ prefix, a, b（重なっている番号）, 本数, orders: [{ no, eda, date, name, qty, a, b, fileId }] }]（出荷希望日の早い順） */
+function ycno_conflicts_(ranges, fromDate) {
+  var rs = ycno_latest_(ranges).filter(function (s) { return s && s.prefix && String(s.date || '') >= String(fromDate || '') && Number(s.qty) > 0 && ycno_trustRange_(s); });
+  var out = [], seen = {};
+  for (var i = 0; i < rs.length; i++) {
+    for (var j = i + 1; j < rs.length; j++) {
+      var x = rs[i], y = rs[j];
+      if (x.prefix !== y.prefix) continue;
+      if (ycno_bare_(x.no) === ycno_bare_(y.no) && String(x.eda || 0) === String(y.eda || 0)) continue;
+      var lo = Math.max(x.a, y.a), hi = Math.min(x.b, y.b);
+      if (hi < lo) continue;
+      var k = x.prefix + lo + '-' + hi + '|' + [x.no + '-' + (x.eda || 0), y.no + '-' + (y.eda || 0)].sort().join(',');
+      if (seen[k]) continue;
+      seen[k] = true;
+      var o = function (s) { return { no: s.no, eda: String(s.eda || 0), date: s.date, name: s.name || '', qty: s.qty, a: s.a, b: s.b, fileId: s.fileId || null }; };
+      out.push({ prefix: x.prefix, size: x.size || y.size || '', a: lo, b: hi, 本数: hi - lo + 1, orders: [o(x), o(y)].sort(function (p, q) { return p.date < q.date ? -1 : 1; }) });
+    }
+  }
+  return out.sort(function (p, q) { return p.orders[0].date < q.orders[0].date ? -1 : p.orders[0].date > q.orders[0].date ? 1 : p.a - q.a; });
+}
+
+/* ★ 12/16 出し直しで容器番号が変わった古い版を外す（純関数）。
+   26-70523 は 12/14 に HXR20401〜20500、12/16 に出し直して HXR20901〜21000。古いほうを使うと
+   入込場 20k <38> に 26-11245 と2つ付いて見えた。26-30811・26-61156・26-70499 も同じ（出し直しで番号が変わる）。
+   同じ依頼No-枝番で、いちばん新しく取り込んだ回（最後の取込から30分以内）の範囲だけ残す。
+   1回の取込で何枚も来る指図書（26-70495 の4枚）は全部残る。取込日時が無い範囲はそのまま残す。 */
+var YCNO_BATCH_MIN = 30;
+function ycno_atMin_(s) {
+  var m = /(\d{4})-(\d{1,2})-(\d{1,2})[ T]+(\d{1,2}):(\d{2})/.exec(String(s || ''));
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) / 60000 : 0;
+}
+function ycno_latest_(ranges) {
+  var last = {};
+  var key = function (s) { return ycno_bare_(s.no) + '-' + String(s.eda || 0); };
+  (ranges || []).forEach(function (s) {
+    var t = s ? ycno_atMin_(s.at) : 0;
+    if (t && (!last[key(s)] || t > last[key(s)])) last[key(s)] = t;
+  });
+  return (ranges || []).filter(function (s) {
+    if (!s) return false;
+    var t = ycno_atMin_(s.at), l = last[key(s)];
+    return !t || !l || t >= l - YCNO_BATCH_MIN;
+  });
 }
 
 /* 年度の頭（26-）を外した依頼No。同じものを二重に出さないための鍵。 */

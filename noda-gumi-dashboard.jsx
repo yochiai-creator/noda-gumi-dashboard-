@@ -2711,6 +2711,8 @@ function yard_mergeLiveBlocks_(rawData, liveForSize) {
         orders,
         // チェック前／チェック済／一部チェック済（50kだけ。◆チェック完了のコピーから）
         check: liveB.check || null,
+        // ★ 12/16 同じ容器番号に別の注文の指図書が2つ（二重の引当か番号ちがい）
+        conflicts: liveB.conflicts || null,
       };
     }),
   };
@@ -3336,6 +3338,18 @@ function YardMap({ yardLive, onRefresh }) {
           )}
           {!editing && orderLookupStatus && orderLookupStatus.indexOf("error") === 0 && (
             <p className="text-[11px] text-red-500 mt-2">検索エラー: {orderLookupStatus}</p>
+          )}
+          {/* ★ 12/16 落合さん（<38> GNo409 に 26-11245 と 26-70523）：同じ容器番号に別の注文の指図書が重なっている */}
+          {!editing && sel.conflicts && sel.conflicts.length > 0 && (
+            <div className="mt-2.5 rounded-md px-3 py-2 text-[12px]" style={{ background: "#fef2f2", color: "#b91c1c" }} data-yard-conflict="1">
+              <div className="font-bold">⚠ 同じ容器番号に指図書が2つあります</div>
+              {sel.conflicts.map((c, i) => (
+                <div key={i} className="text-[11px] tabular-nums" style={{ marginTop: 2 }}>
+                  {c.prefix}{c.a}{c.b > c.a ? "〜" + c.b : ""}（{c.本数}本）：{c.orders.map((o) => o.no + "（" + (/^\d{4}-\d{2}-\d{2}/.test(String(o.date || "")) ? Number(o.date.slice(5, 7)) + "/" + Number(o.date.slice(8, 10)) : (o.date || "?")) + (o.name ? "・" + o.name : "") + "）").join(" と ")}
+                </div>
+              ))}
+              <div className="text-[10px]" style={{ color: "#7f1d1d", marginTop: 2 }}>二重の引当か、どちらかの指図書の番号ちがいです。神鋼機器に確かめてください</div>
+            </div>
           )}
           {!editing && sel.orders && sel.orders.length > 0 && (
             <div className="mt-2.5 pt-2.5 border-t border-slate-200">

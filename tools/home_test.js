@@ -27,6 +27,18 @@ chk('何も無ければ空', sb.home_alerts_({ sizes: [], orders: [] }, { counts
 const sh = sb.home_ship_({ days: [{ past: true, label: '12/4' }, { today: true, label: '12/5', weekday: '金', date: '2026-12-05', qty: 300, pendingQty: 100, count: 3 }, { label: '12/8', weekday: '月', qty: 500, pendingQty: 0, count: 4 }] });
 chk('出荷：今日と次の出荷日', sh.today.本数 === 300 && sh.today.まだ === 100 && sh.next.label === '12/8' && sh.next.本数 === 500, sh);
 
+console.log('■ 同じ容器番号に指図書が2つ（12/16）');
+{
+  const cf = [{ prefix: 'HEP', size: '50kg', a: 93293, b: 93294, 本数: 2, orders: [{ no: '26-70496', date: '2026-12-16' }, { no: '26-70495', date: '2026-12-17' }] }];
+  const a = sb.home_conflictAlert_(cf);
+  chk('★赤で入込場へ飛ぶ', a && a.level === 'red' && a.go === 'yard' && a.key === 'dupcno', a);
+  chk('★文：番号と2つの依頼No・出荷日', a && a.text === '同じ容器番号に指図書が2つ 1件（HEP93293〜93294：26-70496（12/16）と26-70495（12/17））', a && a.text);
+  const many = sb.home_conflictAlert_([cf[0], cf[0], Object.assign({}, cf[0], { a: 1, b: 1 })]);
+  chk('3件以上は2件まで出して「ほか」', /ほか）$/.test(many.text) && many.text.indexOf('3件') > 0, many.text);
+  chk('1本だけなら「〜」なし', sb.home_conflictAlert_([Object.assign({}, cf[0], { b: 93293 })]).text.indexOf('HEP93293：') > 0);
+  chk('無ければ null', sb.home_conflictAlert_([]) === null && sb.home_conflictAlert_(null) === null);
+}
+
 (async () => {
   const data = {}; Object.keys(REPLY).forEach((kk) => { data[kk] = REPLY[kk](); });
   const reply = JSON.parse(JSON.stringify({ error: null, at: '2026-12-05 08:40', ship: sh, arm: { label: '12/7', weekday: '月', 台数: 21 }, lots, alerts: al, notes: [] }));

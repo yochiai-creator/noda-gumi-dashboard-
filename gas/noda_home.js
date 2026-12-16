@@ -61,6 +61,16 @@ function home_ship_(prog) {
            next: pick(days.filter(function (d) { return !d.past && !d.today; })[0]) };
 }
 
+/* ★ 12/16 同じ容器番号に別の注文の指図書が2つ → 赤い知らせ（純関数）。cf: ycno_conflicts_ の結果 */
+function home_conflictAlert_(cf) {
+  if (!cf || !cf.length) return null;
+  var md = function (d) { return d ? Number(String(d).slice(5, 7)) + '/' + Number(String(d).slice(8, 10)) : '?'; };
+  return { level: 'red', go: 'yard', key: 'dupcno',
+    text: '同じ容器番号に指図書が2つ ' + cf.length + '件（' + cf.slice(0, 2).map(function (c) {
+      return c.prefix + c.a + (c.b > c.a ? '〜' + c.b : '') + '：' + c.orders.map(function (o) { return o.no + '（' + md(o.date) + '）'; }).join('と');
+    }).join('、') + (cf.length > 2 ? ' ほか' : '') + '）' };
+}
+
 function getHomeSummary(force) {
   return nc_cached_('homeSummary', force, 300, function () {
     var out = { error: null, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
@@ -75,6 +85,15 @@ function getHomeSummary(force) {
       if (g) out.arm = { label: g.label, weekday: g.weekday, 台数: g.count };
     } catch (e5) { out.notes.push('アームの予定が読めませんでした'); }
     out.alerts = home_alerts_(ready, watch, out.lots);
+    // ★ 12/16 同じ容器番号に別の注文の指図書が2つ（二重の引当か番号ちがい）。noda_yard_cno_match.js
+    try {
+      // 入込場にある 50kg・20kg だけ（10kg の1本どうしは読み違いが多い）
+      var cf = ycno_conflicts_(shipact_index_().ranges, Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd'))
+        .filter(function (c) { return c.size === '50kg' || c.size === '20kg'; });
+      var al = home_conflictAlert_(cf);
+      if (al) out.alerts.unshift(al);
+      out.conflicts = cf;
+    } catch (e6) { out.notes.push('指図書の容器番号の重なりを調べられませんでした'); }
     return out;
   });
 }

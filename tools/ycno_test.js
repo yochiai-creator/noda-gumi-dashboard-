@@ -272,5 +272,71 @@ console.log('■ 同じ依頼Noが何本当たっても1件');
   chk('★50k#16 は手入力と番号がぴったり一致する', g.一致 === 1, g);
 }
 
+console.log('■ 同じ容器番号に指図書が2つ（12/16 20k入込場 <38> GNo409）');
+{
+  const s = sb();
+  const X = [
+    ok({ no: '26-11245', eda: '0', prefix: 'HXR', a: 20401, b: 20500, date: '2026-12-18', size: '20kg', name: 'サカキ産業' }),
+    ok({ no: '26-70523', eda: '0', prefix: 'HXR', a: 20401, b: 20500, date: '2026-12-21', size: '20kg', name: 'JA全農みえ' }),
+    // 同じ依頼No-枝番の版ちがい（出し直し）は数えない
+    ok({ no: '26-30758', eda: '0', prefix: 'HEP', a: 89901, b: 90100, date: '2026-12-20', size: '50kg' }),
+    ok({ no: '26-30758', eda: '0', prefix: 'HEP', a: 89901, b: 90000, date: '2026-12-20', size: '50kg' }),
+    // 出荷が済んだ古いものどうしは見ない
+    ok({ no: '26-10010', eda: '0', prefix: 'HXP', a: 100, b: 199, date: '2026-12-01', size: '20kg' }),
+    ok({ no: '26-10011', eda: '0', prefix: 'HXP', a: 150, b: 249, date: '2026-12-02', size: '20kg' }),
+    // 0本（取り消し）は数えない
+    Object.assign(ok({ no: '26-10012', eda: '0', prefix: 'HXR', a: 20401, b: 20410, date: '2026-12-19', size: '20kg' }), { qty: 0 }),
+    // 検算が合わない範囲は信じない
+    Object.assign(ok({ no: '26-10013', eda: '0', prefix: 'HXR', a: 20450, b: 20460, date: '2026-12-19', size: '20kg' }), { check: '不一致' }),
+    // 接頭辞がちがえば別の容器
+    ok({ no: '26-10014', eda: '0', prefix: 'HEP', a: 20401, b: 20500, date: '2026-12-19', size: '50kg' }),
+  ];
+  const c = s.ycno_conflicts_(X, '2026-12-16');
+  chk('★1件だけ見つける', c.length === 1, c);
+  const c0 = c[0] || { orders: [] };
+  chk('容器番号 HXR20401〜20500・100本', c0.prefix === 'HXR' && c0.a === 20401 && c0.b === 20500 && c0.本数 === 100, c0);
+  chk('出荷希望日の早い順（26-11245 → 26-70523）', c0.orders.map((o) => o.no).join(',') === '26-11245,26-70523', c0.orders);
+  chk('出荷先名を持つ', c0.orders[0].name === 'サカキ産業', c0.orders[0]);
+  chk('サイズを持つ', c0.size === '20kg', c0);
+  chk('日付で古いものも見れば HXP も出る', s.ycno_conflicts_(X, '2026-11-01').length === 2);
+  chk('空でも落ちない', s.ycno_conflicts_(null, '2026-12-16').length === 0);
+
+  // 区画に印が付く（20k だけ。重ならない区画には付かない）
+  s.shipact_fileUrl_ = (id) => 'https://drive/' + id;
+  s.shipact_shortDate_ = (d) => String(d).slice(5);
+  const raw = { '50k': [{ found: true, pos: 1, rangeStart: 20401, rangeEnd: 20500, orders: [] }],
+                '20k': [{ found: true, pos: 38, rangeStart: 20401, rangeEnd: 20450, orders: [] },
+                        { found: true, pos: 39, rangeStart: 30001, rangeEnd: 30100, orders: [] }] };
+  const out = s.ycno_attachToBlocks_(raw, { ranges: X, byOrder: {} }, '2026-12-16');
+  chk('★20k <38> に重なりの印', (out['20k'][0].conflicts || []).length === 1, out['20k'][0]);
+  chk('重ならない区画には付かない', !out['20k'][1].conflicts, out['20k'][1]);
+  chk('50kの区画には20kgの重なりを付けない', !out['50k'][0].conflicts, out['50k'][0]);
+}
+
+console.log('■ 出し直しで番号が変わった古い版は使わない（12/16 26-70523）');
+{
+  const s = sb();
+  s.shipact_fileUrl_ = (id) => 'https://drive/' + id;
+  s.shipact_shortDate_ = (d) => String(d).slice(5);
+  const X = [
+    ok({ no: '26-11245', eda: '0', prefix: 'HXR', a: 20401, b: 20500, date: '2026-12-18', size: '20kg', at: '2026-12-14 17:50:20' }),
+    ok({ no: '26-70523', eda: '0', prefix: 'HXR', a: 20401, b: 20500, date: '2026-12-21', size: '20kg', at: '2026-12-14 17:49:33' }),
+    ok({ no: '26-70523', eda: '0', prefix: 'HXR', a: 20901, b: 21000, date: '2026-12-21', size: '20kg', at: '2026-12-16 10:48:51' }),
+    // 1回の取込で何枚も来るもの（数秒ずつずれる）は全部残す
+    ok({ no: '26-70495', eda: '0', prefix: 'HEP', a: 94446, b: 94500, date: '2026-12-17', size: '50kg', at: '2026-12-15 19:48:36' }),
+    ok({ no: '26-70495', eda: '0', prefix: 'HEP', a: 93293, b: 93294, date: '2026-12-17', size: '50kg', at: '2026-12-15 19:48:52' }),
+    // 取込日時が無いものは残す
+    ok({ no: '26-99999', eda: '0', prefix: 'HXR', a: 1, b: 10, date: '2026-12-20', size: '20kg' }),
+  ];
+  const L = s.ycno_latest_(X).map((r) => r.no + ':' + r.a);
+  chk('★26-70523 は新しい HXR20901 だけ', L.indexOf('26-70523:20401') === -1 && L.indexOf('26-70523:20901') >= 0, L);
+  chk('1回の取込の何枚かは全部残す', L.indexOf('26-70495:94446') >= 0 && L.indexOf('26-70495:93293') >= 0, L);
+  chk('取込日時が無いものは残す', L.indexOf('26-99999:1') >= 0, L);
+  chk('★重なりは無くなる', s.ycno_conflicts_(X, '2026-12-16').length === 0, s.ycno_conflicts_(X, '2026-12-16'));
+  const out = s.ycno_attachToBlocks_({ '50k': [], '20k': [{ found: true, pos: 38, rangeStart: 20401, rangeEnd: 20450, orders: [] }] },
+    { ranges: X, byOrder: {} }, '2026-12-16');
+  chk('★20k <38> には 26-11245 だけ付く', out['20k'][0].orders.map((o) => o.no).join(',') === '26-11245', out['20k'][0].orders);
+}
+
 console.log('\n===== ' + pass + ' PASS / ' + fail + ' FAIL =====');
 process.exit(fail ? 1 : 0);
