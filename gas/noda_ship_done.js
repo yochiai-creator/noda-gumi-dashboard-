@@ -71,8 +71,13 @@ function shpd_parseText_(text) {
     while ((m = re.exec(seg)) !== null) heads.push({ at: m.index, end: re.lastIndex, m: m });
     heads.forEach(function (h, i) {
       // ★ まとまりが次のページに続くと、ページの最後の行のあとに次のページの見出しが来る。そこで切る
-      var chunk = seg.slice(h.end, i + 1 < heads.length ? heads[i + 1].at : seg.length).split(/作業指示一覧表/)[0].replace(/\s+/g, ' ');
-      var r = /\s(\d{1,4})\s+([A-Z]{2,4}\d{3,7})\s+([A-Z]{2,4}\d{3,7})\s*$/.exec(' ' + chunk.trim());
+      /* ★ 12/16 落合さん（佐伯 26-30786「一覧表に15本」）：ページのいちばん下の行（26-30786-0-3 85本）を読み落としていた。
+           文字にしたときに、そのあとへ次のページの「出荷日：」「作業担当：」が先に来たり、チェックの印が字になって付いたりすると、
+           行の終わりに容器番号が来ないため。見出しの字でも切り、行の中で最後の「数量 容器番号 容器番号」を取る */
+      var chunk = seg.slice(h.end, i + 1 < heads.length ? heads[i + 1].at : seg.length)
+        .split(/作業指示一覧表|出荷日\s*[：:]|処理日|作業担当|指示印/)[0].replace(/\s+/g, ' ');
+      var all = (' ' + chunk.trim()).match(/\s\d{1,4}\s+[A-Z]{2,4}\d{3,7}\s+[A-Z]{2,4}\d{3,7}(?![0-9])/g);
+      var r = all ? /\s(\d{1,4})\s+([A-Z]{2,4}\d{3,7})\s+([A-Z]{2,4}\d{3,7})/.exec(all[all.length - 1]) : null;
       if (!r) return;   // 容器番号の無い行（空気槽・アームなど）
       // ★ 12/12「注文おかし」：指図書の出荷先名は空いていたり化けていたりする。一覧表の「マーク名称 出荷先」（運送の前まで）も持つ
       var wm = /^(.*?)\s+\S+\s+---\s/.exec(chunk.trim());
@@ -213,9 +218,17 @@ function shpd_pickFiles_(groups, oldest, today) {
   return files.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
 }
 
+/* ファイルごとのキャッシュの鍵（純関数）。★ 12/16 ページの最後の行の読み落としを直したので、
+   出荷日が recentFrom 以降の一覧表だけ鍵を変えて読み直す（全部を一度に読み直すと時間切れで出荷済みが一時的に減る。
+   古いものは6時間の期限で順に読み直される） */
+function shpd_fileKey_(f, date, recentFrom) {
+  var v = recentFrom && date && date >= recentFrom ? 'shpdF3_' : 'shpdF2_';
+  return v + f.id + '_' + String(f.modifiedTime || '').replace(/\D/g, '');
+}
+
 /* 1ファイルを文字にして行を読む（ファイルごとにキャッシュ） */
-function shpd_readFile_(f) {
-  var key = 'shpdF2_' + f.id + '_' + String(f.modifiedTime || '').replace(/\D/g, '');
+function shpd_readFile_(f, key) {
+  key = key || shpd_fileKey_(f, null, null);
   var hit = nc_peek_(key);
   if (hit && hit.rows) return hit.rows;
   var file = DriveApp.getFileById(f.id), tmp = null, rows = [];
@@ -247,6 +260,7 @@ function getShipDone(force) {
     folders.push({ id: SHPD_CONFIG.OVERDUE_FOLDER, src: '出荷日超過' });
     folders.push({ id: SHPD_CONFIG.PENDING_FOLDER, src: 'チェック前', pastOnly: true });
     var today = Utilities.formatDate(now, 'Asia/Tokyo', 'yyyy-MM-dd');
+    var recentFrom = Utilities.formatDate(new Date(now.getTime() - 4 * 864e5), 'Asia/Tokyo', 'yyyy-MM-dd');
     var files = shpd_pickFiles_(folders.map(function (fo) {
       return { src: fo.src, pastOnly: !!fo.pastOnly,
                files: ychk_list_("'" + fo.id + "' in parents and mimeType = 'application/pdf' and trashed = false", 'id, name, modifiedTime') };
@@ -254,10 +268,11 @@ function getShipDone(force) {
     files.forEach(function (x) {
       var fo = { src: x.src }, f = x.f, date = x.date;
       (function () {
-          var cached = nc_peek_('shpdF2_' + f.id + '_' + String(f.modifiedTime || '').replace(/\D/g, ''));
+          var fkey = shpd_fileKey_(f, date, recentFrom);
+          var cached = nc_peek_(fkey);
           if (!cached && Date.now() - start > SHPD_CONFIG.BUDGET_MS) { out.partial = true; return; }
           try {
-            var rows = cached && cached.rows ? cached.rows : shpd_readFile_(f);
+            var rows = cached && cached.rows ? cached.rows : shpd_readFile_(f, fkey);
             lists.push({ date: date, name: f.name, rows: rows });
             out.files.push({ date: date, name: f.name, rows: rows.length, src: fo.src });
           } catch (e1) { out.notes.push(f.name + ' が読めませんでした'); }
