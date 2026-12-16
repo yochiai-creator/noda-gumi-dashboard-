@@ -11,7 +11,7 @@ const SP = '/tmp/claude-0/-home-user-GAS-/302da6aa-62eb-5fdd-b3ab-d0a545e5e7fd/s
   const today = new Date(); const p = (n) => String(n).padStart(2, '0'); const tk = today.getFullYear() + '-' + p(today.getMonth() + 1) + '-' + p(today.getDate());
   const g = data.getDispatchGridData;
   g.days[0].date = tk; g.days[1].date = tk;
-  const T0 = g.trucks; T0[2].cells[2] = Object.assign({}, T0[2].cells[2], { check: { refs: ['30412'], s20: 50, s50: 30, dates: [tk], issues: [] } });
+  const T0 = g.trucks; T0[2].cells[2] = Object.assign({}, T0[2].cells[2], { check: { refs: ['30412'], s20: 50, s50: 30, dates: [tk], issues: [], list: { s20: 50, s50: 30 } } });
   T0[1].cells[3] = Object.assign({}, T0[1].cells[3] || { kind: '出荷', text: '岐阜県可児市' }, { check: { refs: ['30500'], s20: 80, s50: 0, dates: [tk], issues: ['20k 配車表 100・指図書 80'] } });
   g.loose = { [tk]: { n: 3, q20: 5, q50: 239, items: [
     { no: '26-40488', eda: '0', size: '50kg', qty: 159, dest: 'ひかり工機株式会社', addr: '宮城県仙台市', url: 'https://drive/1' },
@@ -29,10 +29,10 @@ const SP = '/tmp/claude-0/-home-user-GAS-/302da6aa-62eb-5fdd-b3ab-d0a545e5e7fd/s
   await page.$eval('[data-sub="dispatch"]', (e) => e.click()).catch(() => {});
   await page.waitForTimeout(800);
   const sum = await page.evaluate(() => (document.querySelector('[data-dgrid-checksum]') || {}).innerText || '');
-  chk('★まとめ：指図書と合わない便 1台・比べた便の数・合わない便と理由', /指図書と合わない便 1台/.test(sum) && /依頼Noのある便 2台/.test(sum) && /佐伯：20k 配車表 100・指図書 80/.test(sum), sum);
+  chk('★まとめ：指図書・作業指示一覧表と合わない便 1台・一覧表とも比べた便の数・比べた便の数・合わない便と理由', /指図書・作業指示一覧表と合わない便 1台/.test(sum) && /依頼Noのある便 2台/.test(sum) && /うち 1台はチェック済の作業指示一覧表とも/.test(sum) && /佐伯：20k 配車表 100・指図書 80/.test(sum), sum);
   const ng = await page.evaluate(() => [...document.querySelectorAll('[data-dgrid-check="ng"]')].map((e) => e.innerText));
   const ok = await page.evaluate(() => [...document.querySelectorAll('[data-dgrid-check="ok"]')].map((e) => e.innerText));
-  chk('★便の行に ⚠ 理由／✓ 指図書と合う（本数）', ng.length === 1 && /⚠ 20k 配車表 100・指図書 80/.test(ng[0]) && ok.length === 1 && /✓ 指図書と合う（20k 50・50k 30）/.test(ok[0]), { ng, ok });
+  chk('★便の行に ⚠ 理由／✓ 指図書と合う（本数）', ng.length === 1 && /⚠ 20k 配車表 100・指図書 80/.test(ng[0]) && ok.length === 1 && /✓ 指図書・作業指示一覧表と合う（20k 50・50k 30）/.test(ok[0]), { ng, ok });
   const over = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   chk('横にはみ出さない', !over);
   await page.screenshot({ path: SP + '/check.png' });

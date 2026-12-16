@@ -455,7 +455,17 @@ function dgrid_context_() {
     sz = work_orders_(shipact_getSheet_().getDataRange().getValues(), dgrid_shiftDate_(today, -21), dgrid_shiftDate_(today, 42));
     work_applyCopyNames_(sz, work_copyEntriesAll_());   // ★ 12/16 崩れた・無い出荷先名は写しのファイル名から
   } catch (errS) { Logger.log('配車表：指図書を読めず: ' + String(errS)); }
-  return { src: src, values: values, blocks: blocks,
+  /* ★ 12/16 作業指示一覧表（チェック済・出荷日超過）。先読みが作った答えだけを使う（ここで PDF は読まない：重い） */
+  var list = null;
+  try {
+    var sd = nc_peek_(SHPD_CONFIG.CACHE);
+    if (sd && !sd.error && sd.index) {
+      var ld = {};
+      (sd.files || []).forEach(function (f) { if (f && f.date) ld[f.date] = true; });
+      list = { idx: sd.index, dates: ld, today: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd') };
+    }
+  } catch (errD) { Logger.log('配車表：作業指示一覧表を読めず: ' + String(errD)); }
+  return { src: src, values: values, blocks: blocks, list: list,
            baseIdx: dgrid_todayBlockIndex_(blocks),
            shipIndex: shipact_index_(),   // 出荷実績シートの索引（全週で使い回す）
            checkEntries: checkEntries, sz: sz };
@@ -476,8 +486,11 @@ function dgrid_refs_(text) {
    その行き先の日の前後7日の指図書を引き、
      ・指図書が無い依頼No　・指図書の出荷希望日がその便の日とちがう　・本数（20kg・50kg）が配車表とちがう
    を issues に入れる。依頼Noが無い（住所だけの）便は突き合わせない。
-   → cell.check = { refs: ['11163'], s20, s50, dates: ['2026-12-15'], issues: ['本数 50k 配車表 96・指図書 100', …] } */
-function dgrid_check_(trucks, days, sz) {
+   → cell.check = { refs: ['11163'], s20, s50, dates: ['2026-12-15'], issues: ['本数 50k 配車表 96・指図書 100', …] }
+   ★ 12/16 「開発進めて」（作る順番4の残り）：list = { idx: getShipDone の index, dates: { 'yyyy-MM-dd': true }（一覧表が読めた日）, today }
+     があれば、今日までの便は作業指示一覧表（チェック済・出荷日超過）のその日の本数とも比べる（cell.check.list = { s20, s50 }）。
+     一覧表がまだ無い日（今日のチェック前など）は比べない。 */
+function dgrid_check_(trucks, days, sz, list) {
   var byNo = {};
   (sz || []).forEach(function (o) { var n5 = String(o.no).replace(/^\d{2}-/, ''); (byNo[n5] = byNo[n5] || []).push(o); });
   var ds = (days || []).slice().sort(function (a, b) { return a.col - b.col; });
@@ -495,7 +508,7 @@ function dgrid_check_(trucks, days, sz) {
       if (pv && dgrid_isOrderNoOnly_(pv.text) && /[→↗↘]/.test(pv.text)) refs = refs.concat(dgrid_refs_(pv.text));
       if (!refs.length) return;
       var lo = dgrid_shiftDate_(d.date, -7), hi = dgrid_shiftDate_(d.date, 7);
-      var s20 = 0, s50 = 0, dates = {}, missing = [], seen = {};
+      var s20 = 0, s50 = 0, dates = {}, missing = [], seen = {}, uniq = {};
       refs.forEach(function (r) {
         var k = r.no + '(' + r.ver + ')';
         if (seen[k]) return; seen[k] = true;
@@ -505,6 +518,7 @@ function dgrid_check_(trucks, days, sz) {
           var z = shpd_size_(o.size);
           if (z === '20kg') s20 += o.qty; else if (z === '50kg') s50 += o.qty;
           dates[o.date] = true;
+          uniq[o.no + '|' + (o.eda || 0) + '|' + z] = { no: o.no, eda: o.eda, size: z };
         });
       });
       var issues = [];
@@ -515,7 +529,17 @@ function dgrid_check_(trucks, days, sz) {
         if ((c.q20 || 0) !== s20) issues.push('20k 配車表 ' + (c.q20 || 0) + '・指図書 ' + s20);
         if ((c.q50 || 0) !== s50) issues.push('50k 配車表 ' + (c.q50 || 0) + '・指図書 ' + s50);
       }
-      c.check = { refs: refs.map(function (r) { return r.no; }), s20: s20, s50: s50, dates: Object.keys(dates).sort(), issues: issues };
+      var lst = null;
+      if (list && list.idx && list.dates && list.dates[d.date] && (!list.today || d.date <= list.today) && !missing.length) {
+        lst = { s20: 0, s50: 0 };
+        Object.keys(uniq).forEach(function (k) {
+          var u = uniq[k], q = shpd_onDate_(list.idx, u.no, u.eda, d.date, u.size);
+          if (u.size === '20kg') lst.s20 += q; else if (u.size === '50kg') lst.s50 += q;
+        });
+        if (lst.s20 < s20) issues.push('作業指示一覧表 20k ' + lst.s20 + '・指図書 ' + s20);
+        if (lst.s50 < s50) issues.push('作業指示一覧表 50k ' + lst.s50 + '・指図書 ' + s50);
+      }
+      c.check = { refs: refs.map(function (r) { return r.no; }), s20: s20, s50: s50, dates: Object.keys(dates).sort(), issues: issues, list: lst };
     });
   });
   return trucks;
@@ -626,7 +650,7 @@ function dgrid_buildWeek_(ctx, weekOffset) {
   // ★ 12/14 トラックに載っていない指図書（コンテナ・小口の中身）
   if (ctx.sz) { try { data.loose = dgrid_loose_(data.trucks, block.days, ctx.sz); } catch (errL) { Logger.log('配車表：載っていない指図書: ' + String(errL)); } }
   // ★ 12/16 便ごとに、配車表の本数・日と指図書を突き合わせる（設計書 作る順番4「確認」）
-  if (ctx.sz) { try { dgrid_check_(data.trucks, block.days, ctx.sz); } catch (errK) { Logger.log('配車表：突き合わせ: ' + String(errK)); } }
+  if (ctx.sz) { try { dgrid_check_(data.trucks, block.days, ctx.sz, ctx.list); } catch (errK) { Logger.log('配車表：突き合わせ: ' + String(errK)); } }
   return data;
 }
 

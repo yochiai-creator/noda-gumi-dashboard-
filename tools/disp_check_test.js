@@ -40,5 +40,28 @@ chk('★番号だけの行き先（↑20458）で指図書が無ければ「指�
 chk('住所だけの便・矢印のマスには付けない', !trucks[6].cells[2].check && !trucks[0].cells[3].check && !trucks[2].cells[6].check);
 chk('依頼Noの読み方（版つき）', JSON.stringify(sb.dgrid_refs_('←11163(1), 61093')) === '[{"no":"11163","ver":1},{"no":"61093","ver":null}]');
 
+console.log('■ 作業指示一覧表とも比べる（12/16 作る順番4の残り）');
+{
+  const tr = () => [
+    T('10ｔ平 金田', { 2: C('熊本市中央区萩原町', 0, 200), 3: C('←61028,\n 61093') }),   // 12/14：一覧表に 61028 だけ
+    T('4ｔ平ﾜｲﾄﾞ 井上', { 2: C('富山県富山市', 0, 96), 3: C('←11163(1)') }),           // 12/14：一覧表に載っている
+    T('10ｔ平 ③', { 3: C('20474,→\n 20488(1)'), 4: C('島根県出雲市', 0, 200) }),       // 12/16（今日）：一覧表はまだ
+  ];
+  const R = (no, qty, item) => ({ no: '26-' + no, eda: 0, line: 1, from: 'HEP1', to: 'HEP' + qty, qty, item: item || 'LPガス容器 50kg', who: 'x' });
+  const idx = sb.shpd_index_([{ date: '2026-12-14', rows: [R('61028', 100), R('11163', 96)] }]);
+  const t2 = tr();
+  sb.dgrid_check_(t2, days, sz, { idx, dates: { '2026-12-14': true }, today: '2026-12-16' });
+  const c0 = t2[0].cells[2].check, c1 = t2[1].cells[2].check, c2 = t2[2].cells[4].check;
+  chk('★一覧表に足りない便は「作業指示一覧表 50k 100・指図書 200」', c0.issues.join() === '作業指示一覧表 50k 100・指図書 200' && c0.list.s50 === 100, c0);
+  chk('一覧表に全部載っていれば印なし（list に本数）', c1.issues.length === 0 && c1.list && c1.list.s50 === 96, c1);
+  chk('★一覧表がまだ無い日（今日）は比べない', c2.issues.length === 0 && c2.list === null, c2);
+  const t3 = tr();
+  sb.dgrid_check_(t3, days, sz, { idx, dates: { '2026-12-14': true }, today: '2026-12-13' });
+  chk('明日より先の便は一覧表と比べない', t3[0].cells[2].check.list === null && t3[0].cells[2].check.issues.length === 0, t3[0].cells[2].check);
+  const t4 = tr();
+  sb.dgrid_check_(t4, days, sz);
+  chk('一覧表を渡さなければ今までどおり', t4[0].cells[2].check.list === null && t4[0].cells[2].check.issues.length === 0);
+}
+
 console.log('\n===== ' + pass + ' PASS / ' + fail + ' FAIL =====');
 process.exit(fail ? 1 : 0);

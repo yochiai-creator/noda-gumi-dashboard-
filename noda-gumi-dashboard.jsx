@@ -4429,6 +4429,8 @@ function DispatchGrid({ grid, onSave, onWeek, saving }) {
   // ★ 12/16 指図書との突き合わせ（設計書 作る順番4「確認」）。依頼Noがある便のうち、合う・合わない
   const checked = dayRows.filter((r) => r.c.check);
   const ngRows = checked.filter((r) => r.c.check.issues.length > 0);
+  // ★ 12/16 作業指示一覧表（チェック済）とも比べた便（今日までで、その日の一覧表が読めているとき）
+  const listed = checked.filter((r) => r.c.check.list);
   // 分かれている列の本数を足して、その日ぶんを1つにする
   const dayTotals = (() => {
     const keys = ["合計20k", "合計50k", "小口", "コンテナ"];
@@ -4580,8 +4582,9 @@ function DispatchGrid({ grid, onSave, onWeek, saving }) {
           {checked.length > 0 && (
             <div className="rounded-md px-3 py-2 mb-3 text-[12px] tabular-nums" data-dgrid-checksum="1"
               style={{ background: ngRows.length ? "#fffbeb" : "#f0fdf4", color: ngRows.length ? "#b45309" : "#15803d" }}>
-              <span className="font-semibold">{ngRows.length ? "⚠ 指図書と合わない便 " + ngRows.length + "台" : "✓ 依頼Noのある便は指図書と合っています"}</span>
-              <span className="text-[11px]" style={{ color: VIZ.ink2 }}>　（依頼Noのある便 {checked.length}台を本数・出荷日で比べた）</span>
+              <span className="font-semibold">{ngRows.length ? "⚠ " + (listed.length ? "指図書・作業指示一覧表" : "指図書") + "と合わない便 " + ngRows.length + "台"
+                : "✓ 依頼Noのある便は指図書" + (listed.length ? "・作業指示一覧表" : "") + "と合っています"}</span>
+              <span className="text-[11px]" style={{ color: VIZ.ink2 }}>　（依頼Noのある便 {checked.length}台を本数・出荷日で比べた{listed.length ? "。うち " + listed.length + "台はチェック済の作業指示一覧表とも" : ""}）</span>
               {ngRows.length > 0 && ngRows.map((r) => (
                 <span key={r.t.row + "-" + r.d.col} className="block text-[11px]" style={{ color: "#92400e" }}>
                   {r.t.truck}：{r.c.check.issues.join("／")}
@@ -4663,7 +4666,7 @@ function DispatchGrid({ grid, onSave, onWeek, saving }) {
                           style={{ color: r.c.check.issues.length ? "#b45309" : "#15803d" }}>
                           {r.c.check.issues.length
                             ? "⚠ " + r.c.check.issues.join("／")
-                            : "✓ 指図書と合う（" + [r.c.check.s20 ? "20k " + r.c.check.s20 : "", r.c.check.s50 ? "50k " + r.c.check.s50 : ""].filter(Boolean).join("・") + "）"}
+                            : "✓ 指図書" + (r.c.check.list ? "・作業指示一覧表" : "") + "と合う（" + [r.c.check.s20 ? "20k " + r.c.check.s20 : "", r.c.check.s50 ? "50k " + r.c.check.s50 : ""].filter(Boolean).join("・") + "）"}
                         </span>
                       )}
                       {r.c.orders && r.c.orders.length > 0 && (

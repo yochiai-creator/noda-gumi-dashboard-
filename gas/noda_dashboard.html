@@ -9275,6 +9275,8 @@ function DispatchGrid({
   // ★ 12/16 指図書との突き合わせ（設計書 作る順番4「確認」）。依頼Noがある便のうち、合う・合わない
   const checked = dayRows.filter(r => r.c.check);
   const ngRows = checked.filter(r => r.c.check.issues.length > 0);
+  // ★ 12/16 作業指示一覧表（チェック済）とも比べた便（今日までで、その日の一覧表が読めているとき）
+  const listed = checked.filter(r => r.c.check.list);
   // 分かれている列の本数を足して、その日ぶんを1つにする
   const dayTotals = (() => {
     const keys = ["合計20k", "合計50k", "小口", "コンテナ"];
@@ -9449,12 +9451,12 @@ function DispatchGrid({
     }
   }, /*#__PURE__*/React.createElement("span", {
     className: "font-semibold"
-  }, ngRows.length ? "⚠ 指図書と合わない便 " + ngRows.length + "台" : "✓ 依頼Noのある便は指図書と合っています"), /*#__PURE__*/React.createElement("span", {
+  }, ngRows.length ? "⚠ " + (listed.length ? "指図書・作業指示一覧表" : "指図書") + "と合わない便 " + ngRows.length + "台" : "✓ 依頼Noのある便は指図書" + (listed.length ? "・作業指示一覧表" : "") + "と合っています"), /*#__PURE__*/React.createElement("span", {
     className: "text-[11px]",
     style: {
       color: VIZ.ink2
     }
-  }, "\u3000\uFF08\u4F9D\u983CNo\u306E\u3042\u308B\u4FBF ", checked.length, "\u53F0\u3092\u672C\u6570\u30FB\u51FA\u8377\u65E5\u3067\u6BD4\u3079\u305F\uFF09"), ngRows.length > 0 && ngRows.map(r => /*#__PURE__*/React.createElement("span", {
+  }, "\u3000\uFF08\u4F9D\u983CNo\u306E\u3042\u308B\u4FBF ", checked.length, "\u53F0\u3092\u672C\u6570\u30FB\u51FA\u8377\u65E5\u3067\u6BD4\u3079\u305F", listed.length ? "。うち " + listed.length + "台はチェック済の作業指示一覧表とも" : "", "\uFF09"), ngRows.length > 0 && ngRows.map(r => /*#__PURE__*/React.createElement("span", {
     key: r.t.row + "-" + r.d.col,
     className: "block text-[11px]",
     style: {
@@ -9544,7 +9546,7 @@ function DispatchGrid({
       style: {
         color: r.c.check.issues.length ? "#b45309" : "#15803d"
       }
-    }, r.c.check.issues.length ? "⚠ " + r.c.check.issues.join("／") : "✓ 指図書と合う（" + [r.c.check.s20 ? "20k " + r.c.check.s20 : "", r.c.check.s50 ? "50k " + r.c.check.s50 : ""].filter(Boolean).join("・") + "）"), r.c.orders && r.c.orders.length > 0 && /*#__PURE__*/React.createElement("span", {
+    }, r.c.check.issues.length ? "⚠ " + r.c.check.issues.join("／") : "✓ 指図書" + (r.c.check.list ? "・作業指示一覧表" : "") + "と合う（" + [r.c.check.s20 ? "20k " + r.c.check.s20 : "", r.c.check.s50 ? "50k " + r.c.check.s50 : ""].filter(Boolean).join("・") + "）"), r.c.orders && r.c.orders.length > 0 && /*#__PURE__*/React.createElement("span", {
       className: "block mt-1"
     }, r.c.orders.some(o => o.guess) && /*#__PURE__*/React.createElement("span", {
       className: "block text-[10px]",
