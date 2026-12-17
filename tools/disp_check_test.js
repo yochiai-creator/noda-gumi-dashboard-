@@ -31,12 +31,12 @@ const sz = [O('61028', 1, '2026-12-14', '50kg', 100), O('61093', 1, '2026-12-14'
 sb.dgrid_check_(trucks, days, sz);
 const ck = (ti, col) => trucks[ti].cells[col].check;
 chk('★次の日の「←61028, 61093」を前の日の行き先（熊本 50k 200）につなぐ・合っていれば印なし', ck(0, 2) && ck(0, 2).refs.join() === '61028,61093' && ck(0, 2).s50 === 200 && ck(0, 2).issues.length === 0, ck(0, 2));
-chk('★本数がちがう（栃木県小山市 20k 配車表 400・指図書 350）', ck(0, 4).issues.join() === '20k 配車表 400・指図書 350', ck(0, 4));
+chk('★本数がちがう（栃木県小山市 20k 配車表 400・指図書 350）', ck(0, 4).issues.join() === '20kg の本数：配車表 400本／指図書 350本', ck(0, 4));
 chk('★「(1)」は分納：全部の版（96＋4＝100）以下なら合う（配車表 96）', ck(1, 2).s50 === 100 && ck(1, 2).partial === true && ck(1, 2).issues.length === 0, ck(1, 2));
-chk('★前の日の「11113→」を次の行き先（御坊市）につなぐ・指図書の出荷日がちがえば出す', ck(2, 7).refs.join() === '11113' && ck(2, 7).issues.join() === '指図書の出荷日 12/17', ck(2, 7));
+chk('★前の日の「11113→」を次の行き先（御坊市）につなぐ・指図書の出荷日がちがえば出す', ck(2, 7).refs.join() === '11113' && ck(2, 7).issues.join() === '指図書の出荷日は 12/17（配車表は 12/18）', ck(2, 7));
 chk('★「↖」は上の行の前の日（12/17：④ の 12/15「↖61044, 61045」は ③ の 12/14 福岡 20k 50・50k 100）', ck(4, 2) && ck(4, 2).refs.join() === '61044,61045' && ck(4, 2).s20 === 50 && ck(4, 2).s50 === 100 && ck(4, 2).issues.length === 0 && !trucks[3].cells[2].check, [ck(4, 2), trucks[3].cells[2].check]);
 chk('★「20474,→ 20488(1)」：→ で次の日の行き先へ・分納なので全部の版（100＋100＋50＝250）以下の 200 で合う', ck(4, 4).s50 === 250 && ck(4, 4).issues.length === 0, ck(4, 4));
-chk('★番号だけの行き先（↑20458）で指図書が無ければ「指図書なし」', ck(5, 2).issues.join() === '指図書なし 20458', ck(5, 2));
+chk('★番号だけの行き先（↑20458）で指図書が無ければ「指図書なし」', ck(5, 2).issues.join() === '指図書が無い：20458', ck(5, 2));
 chk('住所だけの便・矢印のマスには付けない', !trucks[6].cells[2].check && !trucks[0].cells[3].check && !trucks[2].cells[6].check);
 chk('依頼Noの読み方（版つき）', JSON.stringify(sb.dgrid_refs_('←11163(1), 61093')) === '[{"no":"11163","ver":1},{"no":"61093","ver":null}]');
 
@@ -49,7 +49,7 @@ console.log('■ 分納「(1)」で配車表が指図書より多い（12/16 実
   chk('★30821(1)：版3〜5で100本になる分納は合う（9本だけと比べない）', t[0].cells[4].check.issues.length === 0, t[0].cells[4].check);
   const t2 = [T('x', { 4: C('茨城県土浦市', 0, 150), 5: C('←30821(1)') })];
   sb.dgrid_check_(t2, days, z);
-  chk('分納でも配車表が指図書の合計より多ければ出す', t2[0].cells[4].check.issues.join() === '50k 配車表 150・指図書 109（分納）', t2[0].cells[4].check);
+  chk('分納でも配車表が指図書の合計より多ければ出す', t2[0].cells[4].check.issues.join() === '50kg の本数：配車表 150本／指図書 109本（分納）', t2[0].cells[4].check);
   const idx = sb.shpd_index_([{ date: '2026-12-16', rows: [{ no: '26-30811', eda: 0, line: 1, from: 'a', to: 'b', qty: 200, item: '20kg', who: 'x' },
     { no: '26-30821', eda: 0, line: 1, from: 'a', to: 'b', qty: 100, item: '50kg', who: 'x' }] }]);
   const t3 = [T('10ｔ平 野村', { 4: C('茨城県土浦市', 200, 100), 5: C('←30821(1)\n30811') })];
@@ -62,7 +62,12 @@ console.log('■ 先の日・読み違い・30kg（12/16「指示書と合わな
   const t = [T('10ｔ箱 佐伯', { 6: C('福岡県福岡市', 0, 100), 7: C('←61179') }), T('x', { 2: C('↑20458', 0, 0) })];
   sb.dgrid_check_(t, days, [], null, '2026-12-16');
   chk('★今日より先の日の「指図書なし」は合わないに数えず「まだ」', t[0].cells[6].check.issues.length === 0 && t[0].cells[6].check.pending.join() === '61179', t[0].cells[6].check);
-  chk('今日までの日の「指図書なし」は今までどおり', t[1].cells[2].check.issues.join() === '指図書なし 20458', t[1].cells[2].check);
+  const tp = [T('10ｔ箱 佐伯', { 6: C('福岡県福岡市', 0, 100), 7: C('←61179') })];
+  sb.dgrid_check_(tp, days, [], null, '2026-12-16', { '61179': [{ 出荷先: '岩谷産業 福岡', サイズ: '50kg', 本数: 100, 引当数: 100, 希望日: '2026-12-18' }] });
+  const pi = tp[0].cells[6].check.pendingInfo;
+  chk('★指図書がまだの注文に受注出荷計画表の出荷先・本数・希望日を付ける（12/17「何がないか分かりにくい」）', pi.length === 1 && pi[0].no === '61179' && pi[0].plan[0].出荷先 === '岩谷産業 福岡' && pi[0].plan[0].本数 === 100, pi);
+  chk('計画表を読めていなければ plan は null', t[0].cells[6].check.pendingInfo[0].plan === null);
+  chk('今日までの日の「指図書なし」は今までどおり', t[1].cells[2].check.issues.join() === '指図書が無い：20458', t[1].cells[2].check);
   // 26-61154 の実物：版1 は数量 400・容器番号 1本（検算 不一致）、版3 は数量 18・容器番号 101本（検算 不一致）
   const M = (ver, qty, a, b, ck) => ({ no: '26-61154', eda: 0, ver, date: '2026-12-18', size: '50kg', qty, 検算: ck, 範囲: b - a + 1 <= Math.max(qty, 1) * 2 ? { p: 'HEP', a, b } : null });
   const t2 = [T('10ｔ平 寺脇', { 6: C('長崎県佐世保市', 0, 200), 7: C('←61154') })];
@@ -93,7 +98,7 @@ console.log('■ 作業指示一覧表とも比べる（12/16 作る順番4の�
   const t2 = tr();
   sb.dgrid_check_(t2, days, sz, { idx, dates: { '2026-12-14': true }, today: '2026-12-16' });
   const c0 = t2[0].cells[2].check, c1 = t2[1].cells[2].check, c2 = t2[2].cells[4].check;
-  chk('★一覧表に足りない便は「作業指示一覧表 50k 100・指図書 200」', c0.issues.join() === '作業指示一覧表 50k 100・指図書 200' && c0.list.s50 === 100, c0);
+  chk('★一覧表に足りない便は「作業指示一覧表 50k 100・指図書 200」', c0.issues.join() === '50kg のチェック：作業指示一覧表 100本／指図書 200本' && c0.list.s50 === 100, c0);
   chk('一覧表に全部載っていれば印なし（list に本数）', c1.issues.length === 0 && c1.list && c1.list.s50 === 96, c1);
   chk('★一覧表がまだ無い日（今日）は比べない', c2.issues.length === 0 && c2.list === null, c2);
   const t3 = tr();

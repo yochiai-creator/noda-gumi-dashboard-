@@ -9025,6 +9025,14 @@ const DGRID_KIND_ORDER = {
    矢印は向き（←＝引取・→＝出荷）で、数字が依頼No。
    ★ 地名と見分けが付かないので、画面では「依頼No」と添える。
      種類の判定（引取／出荷）は今までどおり矢印で決めるので台数は変わらない。 */
+/* ★ 12/17 配車表の行き先のマスを1行に（「茨城県筑西市\n栃木県佐野市」→「茨城県筑西市・栃木県佐野市」） */
+function dgridDest_(text) {
+  return String(text || "").split(/\n+/).map(x => x.trim()).filter(Boolean).join("・").slice(0, 30);
+}
+/* 便の本数（20k 200・50k 100） */
+function dgridQty_(c) {
+  return [c && c.q20 ? "20k " + vizComma(c.q20) : "", c && c.q50 ? "50k " + vizComma(c.q50) : ""].filter(Boolean).join("・");
+}
 function dgridIsOrderNoOnly(text) {
   const t = String(text || "").trim();
   if (t === "" || !/\d{4,5}/.test(t)) return false;
@@ -9458,20 +9466,38 @@ function DispatchGrid({
     style: {
       color: VIZ.ink2
     }
-  }, "\u3000\uFF08\u4F9D\u983CNo\u306E\u3042\u308B\u4FBF ", checked.length, "\u53F0\u3092\u672C\u6570\u30FB\u51FA\u8377\u65E5\u3067\u6BD4\u3079\u305F", listed.length ? "。うち " + listed.length + "台はチェック済の作業指示一覧表とも" : "", waiting.length ? "。" + waiting.length + "台は指図書がまだ" : "", "\uFF09"), ngRows.length > 0 && ngRows.map(r => /*#__PURE__*/React.createElement("span", {
+  }, "\u3000\uFF08\u4F9D\u983CNo\u306E\u3042\u308B\u4FBF ", checked.length, "\u53F0\u3092\u672C\u6570\u30FB\u51FA\u8377\u65E5\u3067\u6BD4\u3079\u305F", listed.length ? "。うち " + listed.length + "台はチェック済の作業指示一覧表とも" : "", waiting.length ? "。" + waiting.length + "台は指図書がまだ" : "", "\uFF09"), ngRows.length > 0 && ngRows.map(r => /*#__PURE__*/React.createElement("div", {
     key: r.t.row + "-" + r.d.col,
-    className: "block text-[11px]",
+    className: "text-[11px]",
     style: {
-      color: "#92400e"
+      color: "#92400e",
+      marginTop: 6
+    },
+    "data-dgrid-ng": "1"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "font-semibold"
+  }, r.t.truck, "\u3000", dgridDest_(r.c.text)), r.c.check.issues.map((x, i) => /*#__PURE__*/React.createElement("div", {
+    key: i
+  }, "\u30FB", x)))), waiting.length > 0 && /*#__PURE__*/React.createElement("div", {
+    className: "text-[11px]",
+    style: {
+      color: VIZ.ink2,
+      marginTop: 6
     }
-  }, r.t.truck, "\uFF1A", r.c.check.issues.join("／"))), waiting.length > 0 && waiting.map(r => /*#__PURE__*/React.createElement("span", {
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "font-semibold"
+  }, "\u6307\u56F3\u66F8\u304C\u307E\u3060\u6765\u3066\u3044\u306A\u3044\u4FBF ", waiting.length, "\u53F0"), waiting.map(r => /*#__PURE__*/React.createElement("div", {
     key: "w" + r.t.row + "-" + r.d.col,
-    className: "block text-[11px]",
     style: {
-      color: VIZ.ink2
+      marginTop: 3
     },
     "data-dgrid-waiting": "1"
-  }, r.t.truck, r.c.text ? "（" + String(r.c.text).replace(/\s+/g, " ").slice(0, 16) + "）" : "", "\uFF1A\u6307\u56F3\u66F8\u307E\u3060 ", r.c.check.pending.join("・")))), /*#__PURE__*/React.createElement(DgridLoose, {
+  }, /*#__PURE__*/React.createElement("div", null, r.t.truck, "\u3000", dgridDest_(r.c.text), dgridQty_(r.c) ? "（配車表 " + dgridQty_(r.c) + "）" : ""), (r.c.check.pendingInfo || r.c.check.pending.map(no => ({
+    no,
+    plan: null
+  }))).map(pi => /*#__PURE__*/React.createElement("div", {
+    key: pi.no
+  }, "\u30FB", pi.no, "\uFF1A", pi.plan && pi.plan.length ? "受注 " + pi.plan.map(p => (p.出荷先 ? p.出荷先 + " " : "") + (p.サイズ || "") + " " + vizComma(p.本数) + "本" + (p.希望日 ? "・希望日 " + vizShortDate(p.希望日) : "")).join("、") : pi.plan ? "受注出荷計画表にも見当たりません" : "指図書まだ")))))), /*#__PURE__*/React.createElement(DgridLoose, {
     loose: g.loose && g.loose[curGroup.date],
     totals: dayTotals,
     hasData: !!g.loose
@@ -9553,9 +9579,10 @@ function DispatchGrid({
       className: "block mt-1 text-[11px] tabular-nums",
       "data-dgrid-check": r.c.check.issues.length ? "ng" : r.c.check.pending && r.c.check.pending.length ? "wait" : "ok",
       style: {
+        whiteSpace: "pre-line",
         color: r.c.check.issues.length ? "#b45309" : r.c.check.pending && r.c.check.pending.length ? VIZ.muted : "#15803d"
       }
-    }, r.c.check.issues.length ? "⚠ " + r.c.check.issues.join("／") : r.c.check.pending && r.c.check.pending.length
+    }, r.c.check.issues.length ? "⚠ " + r.c.check.issues.join("\n⚠ ") : r.c.check.pending && r.c.check.pending.length
     // ★ 12/16 「指示書と合わないが出まくってる」：先の日の便は指図書がまだ来ていないだけ
     ? "… 指図書まだ（" + r.c.check.pending.join("・") + "）" : r.c.check.noQty
     // ★ 12/16 配車表に本数が書いていない便（福安「↑61120,…」）は本数を比べていない

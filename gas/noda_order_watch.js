@@ -266,8 +266,9 @@ function ordw_days_(from, to) {
 }
 
 /* 画面から */
+var ORDW_CACHE_KEY = 'orderWatch15';   // 配車表（noda_dispatch_grid.js）も作り置きを読む
 function getOrderWatch(force) {
-  if (!force) { var hit = nc_peek_('orderWatch15'); if (hit) return hit; }
+  if (!force) { var hit = nc_peek_(ORDW_CACHE_KEY); if (hit) return hit; }
   var data = (function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
@@ -365,7 +366,7 @@ function getOrderWatch(force) {
   // ★ 12/12 見直し：作業指示一覧表を読み終わっていないときは5分だけ置く（40分おくと、その間ずっと出荷済みが欠ける）
   var floor = NC_TTL_FLOOR_SEC;
   if (data && data.shipPartial) NC_TTL_FLOOR_SEC = 0;
-  try { nc_put_('orderWatch15', data, data && data.shipPartial ? 300 : 2400); } finally { NC_TTL_FLOOR_SEC = floor; }
+  try { nc_put_(ORDW_CACHE_KEY, data, data && data.shipPartial ? 300 : 2400); } finally { NC_TTL_FLOOR_SEC = floor; }
   if (data) data.cached = false;
   return data;
 }

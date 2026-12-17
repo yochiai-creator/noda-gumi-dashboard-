@@ -4252,6 +4252,14 @@ const DGRID_KIND_ORDER = { "出荷": 0, "引取": 1, "": 2, "運休": 3, "休み
    矢印は向き（←＝引取・→＝出荷）で、数字が依頼No。
    ★ 地名と見分けが付かないので、画面では「依頼No」と添える。
      種類の判定（引取／出荷）は今までどおり矢印で決めるので台数は変わらない。 */
+/* ★ 12/17 配車表の行き先のマスを1行に（「茨城県筑西市\n栃木県佐野市」→「茨城県筑西市・栃木県佐野市」） */
+function dgridDest_(text) {
+  return String(text || "").split(/\n+/).map((x) => x.trim()).filter(Boolean).join("・").slice(0, 30);
+}
+/* 便の本数（20k 200・50k 100） */
+function dgridQty_(c) {
+  return [c && c.q20 ? "20k " + vizComma(c.q20) : "", c && c.q50 ? "50k " + vizComma(c.q50) : ""].filter(Boolean).join("・");
+}
 function dgridIsOrderNoOnly(text) {
   const t = String(text || "").trim();
   if (t === "" || !/\d{4,5}/.test(t)) return false;
@@ -4587,17 +4595,28 @@ function DispatchGrid({ grid, onSave, onWeek, saving }) {
               <span className="font-semibold">{ngRows.length ? "⚠ " + (listed.length ? "指図書・作業指示一覧表" : "指図書") + "と合わない便 " + ngRows.length + "台"
                 : waiting.length === checked.length ? "… 依頼Noのある便は、指図書がまだ来ていません" : "✓ 依頼Noのある便は指図書" + (listed.length ? "・作業指示一覧表" : "") + "と合っています"}</span>
               <span className="text-[11px]" style={{ color: VIZ.ink2 }}>　（依頼Noのある便 {checked.length}台を本数・出荷日で比べた{listed.length ? "。うち " + listed.length + "台はチェック済の作業指示一覧表とも" : ""}{waiting.length ? "。" + waiting.length + "台は指図書がまだ" : ""}）</span>
+              {/* ★ 12/17 落合さん「何がないか分かりにくい」：便ごとに 行き先 と、合わないこと・無いものを1行ずつ */}
               {ngRows.length > 0 && ngRows.map((r) => (
-                <span key={r.t.row + "-" + r.d.col} className="block text-[11px]" style={{ color: "#92400e" }}>
-                  {r.t.truck}：{r.c.check.issues.join("／")}
-                </span>
+                <div key={r.t.row + "-" + r.d.col} className="text-[11px]" style={{ color: "#92400e", marginTop: 6 }} data-dgrid-ng="1">
+                  <div className="font-semibold">{r.t.truck}　{dgridDest_(r.c.text)}</div>
+                  {r.c.check.issues.map((x, i) => <div key={i}>・{x}</div>)}
+                </div>
               ))}
-              {/* ★ 12/17 落合さん「何が出てないか表示して」：指図書がまだの便と依頼No */}
-              {waiting.length > 0 && waiting.map((r) => (
-                <span key={"w" + r.t.row + "-" + r.d.col} className="block text-[11px]" style={{ color: VIZ.ink2 }} data-dgrid-waiting="1">
-                  {r.t.truck}{r.c.text ? "（" + String(r.c.text).replace(/\s+/g, " ").slice(0, 16) + "）" : ""}：指図書まだ {r.c.check.pending.join("・")}
-                </span>
-              ))}
+              {waiting.length > 0 && (
+                <div className="text-[11px]" style={{ color: VIZ.ink2, marginTop: 6 }}>
+                  <div className="font-semibold">指図書がまだ来ていない便 {waiting.length}台</div>
+                  {waiting.map((r) => (
+                    <div key={"w" + r.t.row + "-" + r.d.col} style={{ marginTop: 3 }} data-dgrid-waiting="1">
+                      <div>{r.t.truck}　{dgridDest_(r.c.text)}{dgridQty_(r.c) ? "（配車表 " + dgridQty_(r.c) + "）" : ""}</div>
+                      {(r.c.check.pendingInfo || r.c.check.pending.map((no) => ({ no, plan: null }))).map((pi) => (
+                        <div key={pi.no}>・{pi.no}：{pi.plan && pi.plan.length
+                          ? "受注 " + pi.plan.map((p) => (p.出荷先 ? p.出荷先 + " " : "") + (p.サイズ || "") + " " + vizComma(p.本数) + "本" + (p.希望日 ? "・希望日 " + vizShortDate(p.希望日) : "")).join("、")
+                          : pi.plan ? "受注出荷計画表にも見当たりません" : "指図書まだ"}</div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           <DgridLoose loose={g.loose && g.loose[curGroup.date]} totals={dayTotals} hasData={!!g.loose} />
@@ -4671,9 +4690,9 @@ function DispatchGrid({ grid, onSave, onWeek, saving }) {
                       {/* ★ 12/16 指図書と突き合わせた結果（依頼Noがある便だけ） */}
                       {r.c.check && (
                         <span className="block mt-1 text-[11px] tabular-nums" data-dgrid-check={r.c.check.issues.length ? "ng" : (r.c.check.pending && r.c.check.pending.length) ? "wait" : "ok"}
-                          style={{ color: r.c.check.issues.length ? "#b45309" : (r.c.check.pending && r.c.check.pending.length) ? VIZ.muted : "#15803d" }}>
+                          style={{ whiteSpace: "pre-line", color: r.c.check.issues.length ? "#b45309" : (r.c.check.pending && r.c.check.pending.length) ? VIZ.muted : "#15803d" }}>
                           {r.c.check.issues.length
-                            ? "⚠ " + r.c.check.issues.join("／")
+                            ? "⚠ " + r.c.check.issues.join("\n⚠ ")
                             : (r.c.check.pending && r.c.check.pending.length)
                               // ★ 12/16 「指示書と合わないが出まくってる」：先の日の便は指図書がまだ来ていないだけ
                               ? "… 指図書まだ（" + r.c.check.pending.join("・") + "）"
