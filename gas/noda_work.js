@@ -46,7 +46,7 @@ var WORK_CONFIG = {
   // ★ 過ぎた日は押さなくても出荷済なので出さない（10/26 落合さん「23日になってる」）
   PAST_DAYS: 0,
   NEXT_DAYS: 7,
-  BASE_CACHE: 'shipProgBase8',   // 指図書とチェックの状態（重い）。作業記録は毎回読み直す。12/12 作業指示一覧表の出荷済みを足した。12/13 出し直し前の版を外した。12/16 番号ごと変わった出し直しも
+  BASE_CACHE: 'shipProgBase9',   // 指図書とチェックの状態（重い）。作業記録は毎回読み直す。12/12 作業指示一覧表の出荷済みを足した。12/13 出し直し前の版を外した。12/16 番号ごと変わった出し直しも
   BASE_TTL: 600
 };
 
@@ -291,7 +291,7 @@ function work_orders_(values, from, to) {
     var w = o.__e - o.__s + 1;
     o.範囲 = o.__pre && o.__s > 0 && w >= 1 && w <= Math.max(o.qty, 1) * 2 ? { p: o.__pre.toUpperCase(), a: o.__s, b: o.__e } : null;
     delete o.__at; delete o.__pre; delete o.__s; delete o.__e;
-    var nm = names[String(o.destCode || '').trim()];
+    var nm = work_destName_(names, o.destCode, o.addr);
     if (nm) { o.dest = nm; o.destClean = true; }
   });
   return list;
@@ -323,7 +323,7 @@ function work_copyEntriesAll_() {
 
 /* 指図書の読み取りで崩れやすい字（注音記号・部首・カタカナに似た漢字）。
    例「(株)小一厶工儿半一近畿 姫路七夕一」＝(株)ホームエネルギー近畿 姫路センター */
-var WORK_NAME_SUSPECT = /[\u3100-\u312F\u2E80-\u2FDF厶夕书半乜礻弋艹廿仗玫几▽门艺术卜汁>”]|七夕|七七|一ム|小一|本一|一工|工十一|二ク|少八|\(\(|\)\)|^\((?!株|有|同)|^.(\(株|株式会社)|^[^(（株有A-Za-zァ-ヶぁ-ん一-龠]/;
+var WORK_NAME_SUSPECT = /[\u3100-\u312F\u2E80-\u2FDF厶夕书半乜礻弋艹廿仗玫几▽门艺术卜汁>”亻]|^工口|又一|七夕|七七|一ム|小一|本一|一工|工十一|二ク|少八|\(\(|\)\)|^\((?!株|有|同)|^.(\(株|株式会社)|^[^(（株有A-Za-zァ-ヶぁ-ん一-龠]/;
 
 /* 出荷先コード → 名前（純関数）。rows は work_table_ の行（出荷先コード・出荷先名）。
    ★ 12/13 落合さん「もっと細かいところの作りをしっかりして」：受注に「(株)一ムエルル半一近畿 姫路セター」のような
@@ -331,11 +331,32 @@ var WORK_NAME_SUSPECT = /[\u3100-\u312F\u2E80-\u2FDF厶夕书半乜礻弋艹廿�
      点数＝字数＋2×log2(回数)。ほかの名前を含む長い名前は、その回数も足す
      （「ナ株式会社 三和基地」×6 より「シナネン株式会社 三和基地」、「…センタ」より「…センター」）。
      空白のちがいは同じ名前として数え、いちばん多い書き方で出す。きれいな名前が1つも無いコードは何もしない */
+/* ★ 12/17 落合さん（受注：26-11216 が「ガスワン北関東 日光配送センター・愛媛県松山市」）：出荷先コードが同じでも別の出荷先のことがある
+     （1774 は「エコ株式会社」愛媛県松山市 と「ガスワン北関東 日光配送センター」栃木県日光市）。コード＋都道府県ごとに名前を選ぶ。
+     住所の無い指図書は、そのコードの都道府県が1つだけならその名前 */
+function work_pref_(addr) {
+  var m = /^\s*(東京都|北海道|(?:京都|大阪)府|.{2,3}?県)/.exec(String(addr || ''));
+  return m ? m[1] : '';
+}
+function work_destName_(names, code, addr) {
+  var c = String(code || '').trim(), p = work_pref_(addr);
+  if (!c) return null;
+  return names[c + '|' + p] || (!p ? names[c + '|*'] : null) || null;
+}
 function work_destNames_(rows) {
-  var by = {};
+  var by = {}, prefs = {};
   (rows || []).forEach(function (r) {
-    var c = String(r.出荷先コード || '').trim();
-    var n = String(r.出荷先名 || '').replace(/\s+/g, ' ').replace(/[\s\-－.．…・,、]+$/, '').trim();
+    var c0 = String(r.出荷先コード || '').trim();
+    var p = String(r.都道府県 || '').trim() || work_pref_(r.住所);
+    if (c0 && p) { prefs[c0] = prefs[c0] || {}; prefs[c0][p] = true; }
+  });
+  (rows || []).forEach(function (r) {
+    var c0 = String(r.出荷先コード || '').trim();
+    var p = String(r.都道府県 || '').trim() || work_pref_(r.住所);
+    // 住所の無い行は、そのコードの都道府県が1つだけならその都道府県の名前に入れる（きれいな名前は住所の無い行にもある）
+    if (!p && c0 && prefs[c0]) { var ps0 = Object.keys(prefs[c0]); if (ps0.length === 1) p = ps0[0]; }
+    var c = c0 ? c0 + '|' + p : '';
+    var n = String(r.出荷先名 || '').replace(/產/g, '産').replace(/\s+/g, ' ').replace(/[\s\-－.．…・,、]+$/, '').trim();
     if (!c || !n || WORK_NAME_SUSPECT.test(n)) return;
     var k = n.replace(/\s+/g, '');
     var m = by[c] = by[c] || {};
@@ -354,6 +375,11 @@ function work_destNames_(rows) {
     var forms = m[best].forms, form = null;
     Object.keys(forms).forEach(function (f) { if (!form || forms[f] > forms[form]) form = f; });
     out[c] = form;
+  });
+  // 住所の無い指図書用：都道府県が1つ（空を除く）だけのコードはその名前
+  Object.keys(out).forEach(function (k) {
+    var c = k.split('|')[0], ps = Object.keys(prefs[c] || {});
+    if (ps.length <= 1 && !out[c + '|*']) out[c + '|*'] = out[c + '|' + (ps[0] || '')] || out[k];
   });
   return out;
 }
