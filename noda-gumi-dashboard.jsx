@@ -4592,6 +4592,12 @@ function DispatchGrid({ grid, onSave, onWeek, saving }) {
                   {r.t.truck}：{r.c.check.issues.join("／")}
                 </span>
               ))}
+              {/* ★ 12/17 落合さん「何が出てないか表示して」：指図書がまだの便と依頼No */}
+              {waiting.length > 0 && waiting.map((r) => (
+                <span key={"w" + r.t.row + "-" + r.d.col} className="block text-[11px]" style={{ color: VIZ.ink2 }} data-dgrid-waiting="1">
+                  {r.t.truck}{r.c.text ? "（" + String(r.c.text).replace(/\s+/g, " ").slice(0, 16) + "）" : ""}：指図書まだ {r.c.check.pending.join("・")}
+                </span>
+              ))}
             </div>
           )}
           <DgridLoose loose={g.loose && g.loose[curGroup.date]} totals={dayTotals} hasData={!!g.loose} />

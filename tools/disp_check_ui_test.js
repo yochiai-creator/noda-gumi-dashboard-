@@ -40,6 +40,8 @@ const SP = '/tmp/claude-0/-home-user-GAS-/302da6aa-62eb-5fdd-b3ab-d0a545e5e7fd/s
   chk('★本数の無い便は「✓ 指図書あり（配車表に本数なし。…）」', await page.evaluate(() => [...document.querySelectorAll('[data-dgrid-check="ok"]')].some((e) => /✓ 指図書あり（配車表に本数なし。指図書 20k 17・50k 30）/.test(e.innerText))));
   const wait = await page.evaluate(() => [...document.querySelectorAll('[data-dgrid-check="wait"]')].map((e) => e.innerText));
   chk('★先の日で指図書がまだの便は「… 指図書まだ（61179）」（合わないに数えない）', wait.length === 1 && /… 指図書まだ（61179）/.test(wait[0]) && /合わない便 1台/.test(sum), { wait, sum });
+  const wl = await page.evaluate(() => [...document.querySelectorAll('[data-dgrid-waiting]')].map((e) => e.innerText));
+  chk('★まとめに指図書がまだの便と依頼No（「…：指図書まだ 61179」）', wl.length === 1 && /指図書まだ 61179/.test(wl[0]), wl);
   const over = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   chk('横にはみ出さない', !over);
   await page.screenshot({ path: SP + '/check.png' });

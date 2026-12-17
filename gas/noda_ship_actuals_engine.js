@@ -1251,6 +1251,15 @@ function shipact_dateKey_(v) {
  */
 var SHIPACT_INDEX_MEMO_ = null;
 
+/* ★ 12/17 落合さん（配車表 12/18 4t④ の 11113 が「指図書まだ」なのに指図書がある）：出荷希望日の年が読み違えられていた（26-11113 が 2016-12-18）。
+   ファイル名「出荷作業指図書_26.12.18_…」の日（10月からは出荷希望日と同じ）と年がちがう・日が空なら、ファイル名の日にする（純関数。noda_work.js の work_fixDate_ と同じ） */
+function shipact_fixDate_(date, fileName) {
+  var m = /_(\d{2})\.(\d{1,2})\.(\d{1,2})_/.exec(String(fileName || ''));
+  if (!m) return date;
+  var f = '20' + m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  return !date || String(date).slice(0, 4) !== f.slice(0, 4) ? f : date;
+}
+
 function shipact_index_() {
   if (SHIPACT_INDEX_MEMO_) return SHIPACT_INDEX_MEMO_;
   /* ★ ranges は「依頼No_枝番」ごとに1件。byOrder は依頼Noで1件にまとめるので、
@@ -1285,7 +1294,7 @@ function shipact_index_() {
           /* ★ 12/16 取込日時も持つ。出し直しで別の番号に変わった古い版を見分けるため（ycno_latest_）。
                同じ範囲がもう一度取り込まれたら（出し直しで番号は同じ）、新しいほうの取込日時・出荷希望日・PDFにする */
           var rAt = nc_dateText_(r[H['取込日時']], 'yyyy-MM-dd HH:mm:ss');
-          var rDate = shipact_dateKey_(r[H['出荷希望日']]);
+          var rDate = shipact_fixDate_(shipact_dateKey_(r[H['出荷希望日']]), r[H['ファイル名']]);
           var prevR = rangeSeen[rk];
           if (prevR) {
             if (rAt && String(rAt) >= String(prevR.at || '')) {
@@ -1314,7 +1323,7 @@ function shipact_index_() {
         if (best[key] && best[key].ver >= ver) return;
         best[key] = {
           no: no, ver: ver, fileId: fileId,
-          date: shipact_dateKey_(r[H['出荷希望日']]),
+          date: shipact_fixDate_(shipact_dateKey_(r[H['出荷希望日']]), r[H['ファイル名']]),
           code: r[H['出荷先コード']] ? String(r[H['出荷先コード']]) : '',
           size: String(r[H['サイズ']] || ''),
           qty: Number(r[H['数量']]) || 0,

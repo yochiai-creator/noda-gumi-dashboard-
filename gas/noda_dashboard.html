@@ -9464,7 +9464,14 @@ function DispatchGrid({
     style: {
       color: "#92400e"
     }
-  }, r.t.truck, "\uFF1A", r.c.check.issues.join("／")))), /*#__PURE__*/React.createElement(DgridLoose, {
+  }, r.t.truck, "\uFF1A", r.c.check.issues.join("／"))), waiting.length > 0 && waiting.map(r => /*#__PURE__*/React.createElement("span", {
+    key: "w" + r.t.row + "-" + r.d.col,
+    className: "block text-[11px]",
+    style: {
+      color: VIZ.ink2
+    },
+    "data-dgrid-waiting": "1"
+  }, r.t.truck, r.c.text ? "（" + String(r.c.text).replace(/\s+/g, " ").slice(0, 16) + "）" : "", "\uFF1A\u6307\u56F3\u66F8\u307E\u3060 ", r.c.check.pending.join("・")))), /*#__PURE__*/React.createElement(DgridLoose, {
     loose: g.loose && g.loose[curGroup.date],
     totals: dayTotals,
     hasData: !!g.loose

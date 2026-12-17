@@ -248,6 +248,14 @@ function cancelWorkRecord(req) {
 /* 「実績」シートの行 → 指図書1枚ずつ（純関数）。
    同じファイル名の指図書（依頼No-枝番(版)）が何行もあれば、取り込みの新しいほうを採る。
    from〜to は出荷希望日（'yyyy-MM-dd'）。 */
+/* ★ 12/17 落合さん（配車表 12/18 4t④ の 11113 が「指図書まだ」なのに指図書がある）：出荷希望日の年が読み違えられていた（26-11113 が 2016-12-18）。
+   ファイル名「出荷作業指図書_26.12.18_…」の日（10月からは出荷希望日と同じ）と年がちがう・日が空なら、ファイル名の日にする（純関数） */
+function work_fixDate_(date, fileName) {
+  var m = /_(\d{2})\.(\d{1,2})\.(\d{1,2})_/.exec(String(fileName || ''));
+  if (!m) return date;
+  var f = '20' + m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  return !date || String(date).slice(0, 4) !== f.slice(0, 4) ? f : date;
+}
 function work_orders_(values, from, to) {
   var rows = work_table_(values);
   var by = {};
@@ -255,13 +263,13 @@ function work_orders_(values, from, to) {
        （日が無いと数えず、配車表の 200本が 167本に見えていた） */
   var dayOf = {};
   rows.forEach(function (r) {
-    var d = String(r.出荷希望日 || '').slice(0, 10);
+    var d = work_fixDate_(String(r.出荷希望日 || '').slice(0, 10), r.ファイル名);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !r.依頼No) return;
     var k = r.依頼No + '-' + (r.枝番 || '0'), at = work_minutes_(r.取込日時);
     if (!dayOf[k] || at >= dayOf[k].at) dayOf[k] = { d: d, at: at };
   });
   rows.forEach(function (r) {
-    var date = String(r.出荷希望日 || '').slice(0, 10);
+    var date = work_fixDate_(String(r.出荷希望日 || '').slice(0, 10), r.ファイル名);
     if (!date && r.依頼No && dayOf[r.依頼No + '-' + (r.枝番 || '0')]) date = dayOf[r.依頼No + '-' + (r.枝番 || '0')].d;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < from || date > to) return;
     if (!r.依頼No) return;
