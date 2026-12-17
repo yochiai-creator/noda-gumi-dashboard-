@@ -95,6 +95,7 @@ const check = (l, c, e) => { if (c) { pass++; console.log('  OK   ' + l); } else
     const box = await page.evaluate(() => {
       const svg = [...document.querySelectorAll('svg')].find((s) => s.querySelector('path[fill="#eb6834"]'));
       const labels = [...svg.querySelectorAll('text')].filter((t) => /^\d+月$/.test(t.textContent));
+      labels[3].scrollIntoView({ block: 'center' });   // ★ 12/17 上にカード（廃却・欠番）が増えて画面の外に出ていた
       const r = labels[3].getBoundingClientRect();    // 7月
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
     });

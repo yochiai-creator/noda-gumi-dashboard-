@@ -2283,6 +2283,73 @@ function AllocHit({ hit, fmt, md }) {
 /* ---------- コンテナ予定（12/15 落合さん「コンテナ予定表を出荷の所で見れるよぉにして」） ----------
    神鋼機器の「委託品出荷計画配布分」（'010_コンテナ予定表 の Excel）を日ごとに。今日から先を出し、過ぎた日はたたむ。
    サーバは getContainerPlan（noda_container_plan.js） */
+/* ---------- 廃却・欠番（本社の書類）（12/17 落合さん「50キロ2型廃却数」→「1」）----------
+   Drive「永久欠番・廃却」の書類を月ごとに。50kg は1型・2型に分ける（近くの番号の指図書の品名で）。開いたら読む */
+function ScrapBody() {
+  const [data, setData] = useState(() => memoData_("scrap"));
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = (force) => {
+    if (typeof google === "undefined" || !google.script || !google.script.run) return;
+    const run = google.script.run.withSuccessHandler((r) => { setBusy(false); setData(r); memoSet_("scrap", r); })
+      .withFailureHandler((e) => { setBusy(false); setErr("読めませんでした：" + errMsg_(e)); });
+    if (!run || typeof run.getScrapStats !== "function") return;
+    setBusy(true); setErr("");
+    run.getScrapStats(!!force);
+  };
+  useEffect(() => { const m = memoGet_("scrap"); if (!data || !m || Date.now() - m.t > 30 * 60 * 1000) load(false); }, []);
+  const months = (data && data.months) || [], files = (data && data.files) || [];
+  const unknown = months.reduce((a, m) => a + (m["50kg 不明"] || 0), 0);
+  const md = (d) => Number(d.slice(5, 7)) + "/" + Number(d.slice(8, 10));
+  return (
+    <div>
+      {err && <p className="text-[11px] text-amber-700">{err}</p>}
+      {!data ? (
+        <div className="text-xs text-slate-400 py-4 text-center">{busy ? "読み込み中…（書類を文字にするので少しかかります）" : "読み込み中…"}</div>
+      ) : data.error ? (
+        <div className="text-xs text-amber-700 py-2">{errMsg_(data.error)}</div>
+      ) : (
+        <div data-scrap="1">
+          <div className="rounded-md border border-slate-200 overflow-hidden">
+            <div className="flex text-[11px] font-semibold text-slate-500 bg-slate-50 px-2.5 py-2">
+              <span className="w-16">月</span>
+              <span className="flex-1 text-right">50kg 2型</span>
+              <span className="flex-1 text-right">50kg 1型</span>
+              <span className="flex-1 text-right">20kg</span>
+            </div>
+            {months.length === 0 ? (
+              <div className="text-xs text-slate-500 px-2.5 py-2">書類がありません</div>
+            ) : months.slice().reverse().map((m) => (
+              <div key={m.月} className="flex text-[13px] tabular-nums px-2.5 py-2 border-t border-slate-100" data-scrap-month={m.月}>
+                <span className="w-16 text-slate-600">{m.月.slice(2, 4)}年{Number(m.月.slice(5, 7))}月</span>
+                <span className="flex-1 text-right font-bold" style={{ color: NAVY }}>{vizComma(m["50kg 2型"] || 0)}</span>
+                <span className="flex-1 text-right">{vizComma(m["50kg 1型"] || 0)}</span>
+                <span className="flex-1 text-right">{vizComma(m["20kg"] || 0)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="mt-2" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            {files.map((f, i) => (
+              <div key={i} className="text-[11px] flex gap-2" style={{ color: VIZ.ink2 }} data-scrap-file="1">
+                <span className="shrink-0 tabular-nums" style={{ minWidth: 40 }}>{md(f.date)}</span>
+                <span className="min-w-0" style={{ flex: 1, overflowWrap: "anywhere" }}>
+                  {f.url ? <a href={f.url} target="_blank" rel="noopener noreferrer" style={{ color: NAVY }}>{f.name.replace(/^\d{6}_?/, "").replace(/\.(pdf|xlsx?)$/i, "")}</a> : f.name}
+                </span>
+                <span className="shrink-0 tabular-nums">{f.size} {f.count}本{f.size === "50kg" && f.byType ? "（" + Object.keys(f.byType).map((t) => t + " " + f.byType[t]).join("・") + "）" : ""}</span>
+              </div>
+            ))}
+          </div>
+          <p className="text-[10px] mt-1.5" style={{ color: VIZ.muted }}>
+            書類に型は書いていないので、50kg は近くの番号の指図書の品名（「新軽量２型」）で1型・2型に分けています（2型は HEP86000番台から・HER）。
+            {unknown ? " 近くに指図書が無く型が分からないもの " + unknown + "本。" : ""}
+            {(data.notes || []).length ? " " + data.notes.join(" ") : ""}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ContainerTab() {
   const [data, setData] = useState(() => memoData_("containerPlan"));
   const [busy, setBusy] = useState(false);
@@ -5080,6 +5147,11 @@ function ActualsTab({ invTrend, monthly, armMonthly, onRefresh, prodActual }) {
             </p>
           </div>
         )}
+      </Card>
+
+      {/* ★ 12/17 落合さん「50キロ2型廃却数」：廃却・欠番（本社の書類） */}
+      <Card title="廃却・欠番" note="本社の書類（永久欠番・廃却）から月ごと">
+        <ScrapBody />
       </Card>
 
       {/* ---- 在庫・出荷・受注をまとめて（月次） ----

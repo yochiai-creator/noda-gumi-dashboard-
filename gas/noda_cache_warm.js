@@ -68,7 +68,9 @@ function warm_jobs_() {
     { name: '在庫の見通し',   slow: true,  run: function () { return getStockForecast(true); } },
     { name: '今日',           slow: false, run: function () { return getHomeSummary(true); } },
     // ★ 12/16 落合さん「コンテナ予定表毎回読み込みダルい」
-    { name: 'コンテナ予定',   slow: true,  run: function () { return getContainerPlan(true); } }
+    { name: 'コンテナ予定',   slow: true,  run: function () { return getContainerPlan(true); } },
+    // ★ 12/17 落合さん「50キロ2型廃却数」（書類は月に数回。ファイルごとに6時間覚える）
+    { name: '廃却・欠番',     slow: true,  run: function () { return getScrapStats(true); } }
   ];
 }
 
