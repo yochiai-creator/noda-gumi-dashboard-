@@ -156,9 +156,13 @@ function ordw_byDate_(a, b) {
    依頼No-枝番＋出荷希望日で1行（同じ日の版は足す）。指図書が出ている＝引当済みとして 引当数＝本数。
    出荷済み：その日の一覧表に本数ぶん載った、または 依頼No-枝番の一覧表の合計が指図書の合計以上（日がずれて出したとき）。
    その日の一覧表に少しだけ載っていれば一部出荷 */
-function ordw_instructed_(sz, cur, disp, shipIdx, fromDate) {
+function ordw_instructed_(sz, cur, disp, shipIdx, fromDate, prev) {
   var inPlan = {};
   (cur || []).forEach(function (o) { inPlan[shpd_key_(o.orderNo, o.eda)] = true; });
+  /* ★ 12/17 「文字化けしてる」：指図書の名前が読めないとき（work_hideGarbled_）は、前の日の計画表の出荷先、
+       作業指示一覧表の「マーク名称 出荷先」の順に使う（どちらも文字の崩れが無い） */
+  var planName = {};
+  (prev || []).forEach(function (o) { var pl = ordw_place_(o.full, o.dest); if (pl.name || o.dest) planName[shpd_key_(o.orderNo, o.eda)] = pl.name || o.dest; });
   // ★ 12/12 見直し：依頼No-枝番＋サイズ＋日で1行（50kg と 20kg を足さない）
   var g = {}, keys = [];
   (sz || []).forEach(function (o) {
@@ -200,6 +204,13 @@ function ordw_instructed_(sz, cur, disp, shipIdx, fromDate) {
       });
     });
   }
+  keys.forEach(function (gk) {
+    var v = g[gk];
+    if (v.出荷先 && v.出荷先 !== WORK_NAME_UNREAD) return;
+    var e = shipIdx && shipIdx[v.__k];
+    var nm = planName[v.__k] || (e && e.名前) || '';
+    if (nm) v.出荷先 = nm;
+  });
   return keys.map(function (gk) { var v = g[gk]; delete v.__k; return v; })
     .filter(function (v) { return !fromDate || v.希望日 >= fromDate; });
 }
@@ -256,7 +267,7 @@ function ordw_days_(from, to) {
 
 /* 画面から */
 function getOrderWatch(force) {
-  if (!force) { var hit = nc_peek_('orderWatch14'); if (hit) return hit; }
+  if (!force) { var hit = nc_peek_('orderWatch15'); if (hit) return hit; }
   var data = (function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
@@ -317,7 +328,8 @@ function getOrderWatch(force) {
         // 割り当ては一覧表を読む範囲（今月と前の2か月）の指図書で行い、出すのは2週間前から先
         var sz = szAll = work_orders_(shipact_getSheet_().getDataRange().getValues(), shpd_oldest_(new Date()), '9999-12-31');
         try { work_applyCopyNames_(sz, work_copyEntriesAll_()); } catch (eN) { /* 名前は元のまま */ }   // ★ 12/16
-        var ins = ordw_instructed_(sz, cur, disp, shipDone && shipDone.index, dgrid_shiftDate_(today, -ORDW_CONFIG.SASHIZU_PAST_DAYS));
+        work_hideGarbled_(sz);   // ★ 12/17 「文字化けしてる」
+        var ins = ordw_instructed_(sz, cur, disp, shipDone && shipDone.index, dgrid_shiftDate_(today, -ORDW_CONFIG.SASHIZU_PAST_DAYS), prevOrders);
         out.all = out.all.concat(ins).sort(ordw_byDate_);
         out.counts.指図書 = ins.length;
         out.sashizuFrom = dgrid_shiftDate_(today, -ORDW_CONFIG.SASHIZU_PAST_DAYS);
@@ -353,7 +365,7 @@ function getOrderWatch(force) {
   // ★ 12/12 見直し：作業指示一覧表を読み終わっていないときは5分だけ置く（40分おくと、その間ずっと出荷済みが欠ける）
   var floor = NC_TTL_FLOOR_SEC;
   if (data && data.shipPartial) NC_TTL_FLOOR_SEC = 0;
-  try { nc_put_('orderWatch14', data, data && data.shipPartial ? 300 : 2400); } finally { NC_TTL_FLOOR_SEC = floor; }
+  try { nc_put_('orderWatch15', data, data && data.shipPartial ? 300 : 2400); } finally { NC_TTL_FLOOR_SEC = floor; }
   if (data) data.cached = false;
   return data;
 }

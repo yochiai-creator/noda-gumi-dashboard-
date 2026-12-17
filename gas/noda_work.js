@@ -46,7 +46,7 @@ var WORK_CONFIG = {
   // ★ 過ぎた日は押さなくても出荷済なので出さない（10/26 落合さん「23日になってる」）
   PAST_DAYS: 0,
   NEXT_DAYS: 7,
-  BASE_CACHE: 'shipProgBase9',   // 指図書とチェックの状態（重い）。作業記録は毎回読み直す。12/12 作業指示一覧表の出荷済みを足した。12/13 出し直し前の版を外した。12/16 番号ごと変わった出し直しも
+  BASE_CACHE: 'shipProgBase10',   // 指図書とチェックの状態（重い）。作業記録は毎回読み直す。12/12 作業指示一覧表の出荷済みを足した。12/13 出し直し前の版を外した。12/16 番号ごと変わった出し直しも
   BASE_TTL: 600
 };
 
@@ -307,7 +307,20 @@ function work_applyCopyNames_(orders, entries) {
   (orders || []).forEach(function (o) {
     if (o.destClean) return;
     var d = m[o.no + '-' + (Number(o.eda) || 0)];
-    if (d) { o.dest = d; n++; }
+    if (d) { o.dest = d; o.destCopy = true; n++; }
+  });
+  return n;
+}
+
+/* ★ 12/17 落合さん「文字化けしてる」：きれいな名前も写しの名前も無く、指図書の読み取りで崩れた名前（「亻工又一(株)」「工口株式会社」）は
+   出さずに「（名前が読めません）」にする（純関数）。元の字は destRaw に残す。住所はそのまま出る */
+var WORK_NAME_UNREAD = '（名前が読めません）';
+function work_hideGarbled_(orders) {
+  var n = 0;
+  (orders || []).forEach(function (o) {
+    if (!o || o.destClean || o.destCopy || !o.dest) return;
+    if (!WORK_NAME_SUSPECT.test(String(o.dest).replace(/\s+/g, ' ').trim())) return;
+    o.destRaw = o.dest; o.dest = WORK_NAME_UNREAD; o.destUnread = true; n++;
   });
   return n;
 }
@@ -503,6 +516,7 @@ function getShipProgressBase(force) {
     });
     work_attachCheck_(orders, entries);
     work_applyCopyNames_(orders, nameEntries);   // ★ 12/16 崩れた・無い出荷先名は写しのファイル名から
+    work_hideGarbled_(orders);   // ★ 12/17 それでも崩れた名前は出さない
     /* ★ 12/12 出荷実績：チェック済の作業指示一覧表で、その指図書の出荷希望日の一覧表に載っていれば出荷済み
          （指図書は版ごとに分かれるので、依頼No-枝番だけでなく日も合わせる） */
     try {

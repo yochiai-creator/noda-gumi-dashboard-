@@ -454,6 +454,7 @@ function dgrid_context_() {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     sz = work_orders_(shipact_getSheet_().getDataRange().getValues(), dgrid_shiftDate_(today, -21), dgrid_shiftDate_(today, 42));
     work_applyCopyNames_(sz, work_copyEntriesAll_());   // ★ 12/16 崩れた・無い出荷先名は写しのファイル名から
+    work_hideGarbled_(sz);   // ★ 12/17 それでも崩れた名前は出さない
   } catch (errS) { Logger.log('配車表：指図書を読めず: ' + String(errS)); }
   /* ★ 12/16 作業指示一覧表（チェック済・出荷日超過）。先読みが作った答えだけを使う（ここで PDF は読まない：重い） */
   var list = null;
