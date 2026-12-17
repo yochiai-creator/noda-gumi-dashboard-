@@ -1,7 +1,11 @@
 /**
- * 廃却・欠番（本社の書類）を数える。★ 12/17 落合さん「50キロ2型廃却数」→「1」（本社の書類から月ごと）
+ * 廃却・欠番を数える。★ 12/17 落合さん「50キロ2型廃却数」→「1」（本社の書類から月ごと）→「メール」
  * ------------------------------------------------------------------
- * Drive の「永久欠番・廃却」フォルダ（容器課が出す書類。PDF・Excel）を読む。読むだけ（書き込まない）。
+ * ① 容器課（吉田さん）のメール「永久欠番処理のお願い(50k 工場内廃却)」：本文に「Ｏ．Ｎｏ．－１６８ ５０ｋｇＬＰＧ 3本」と
+ *    「HEP ９９５８２ / HER ０９２５７、０９２８８」。O.No. が型（168＝50kg 2型・123＝50kg 1型・165＝20kg・166＝20kg 三部・163＝30kg 把手付）。
+ *    【訂正】のメール（誤：８７７００ 正：８８７００）は前の番号を直す。RE:・FW: と引用の部分は数えない（二重になる）。
+ * ② Drive の「永久欠番・廃却」フォルダ（容器課が出す書類。PDF・Excel）。読むだけ（書き込まない）。
+ * 同じ番号は1本（メールと書類の両方にあっても）。
  *   ファイル名：「261014_50k 塗装後外観検査不合格による欠番.pdf」→ 日 2026-10-14・50kg
  *   中身：「1 HEP 67565 上周溶接ハズレ 2 HEP 67839 …」→ 容器番号を1本ずつ
  * 50kg は1型・2型に分ける。書類に型は書いていないので、近くの番号の指図書の品名（「新軽量２型」）で決める
@@ -10,7 +14,11 @@
  */
 var SCRAP_CONFIG = {
   FOLDER_ID: '1JZYG3GqIbotL3su95C_0DRbzPCZNEBlx',   // 永久欠番・廃却（読むだけ）
-  CACHE: 'scrap1',
+  CACHE: 'scrap2',
+  MAIL_QUERY: 'subject:永久欠番処理のお願い newer_than:400d',
+  MAIL_MAX: 300,
+  // O.No.（品目コード）→ 表の列
+  CODE: { '168': '50kg 2型', '123': '50kg 1型', '165': '20kg', '166': '20kg', '163': 'ほか', '113': 'ほか' },
   TTL: 21600,
   FILE_TTL: 21600,
   NEAR: 3000   // 型を決めるとき、この番号の差までの指図書を見る
@@ -39,6 +47,64 @@ function scrap_parseText_(text) {
   return out;
 }
 
+
+/* 全角 → 半角（数字・英字・記号の一部）（純関数） */
+function scrap_half_(t) {
+  return String(t || '').replace(/[！-～]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+    .replace(/\u3000/g, ' ').replace(/[－−]/g, '-');
+}
+
+/* メール本文 → { blocks: [{ code, size, label, said, nums:[{p,n}] }], fix: [{ from, to }] }（純関数）。
+   引用（長い「-----」の線から下）は読まない。理由の括弧書き（「周溶接ビード不良8本」）の数字は拾わない（4〜6桁だけ） */
+function scrap_parseMail_(body) {
+  var t = scrap_half_(body).split(/\n-{60,}/)[0];
+  var out = { blocks: [], fix: [] };
+  var fx = /誤\s*[:：]\s*([A-Z]{0,4})\s*(\d{4,6})[\s\S]*?正\s*[:：]\s*([A-Z]{0,4})\s*(\d{4,6})/.exec(t);
+  if (fx) out.fix.push({ fromP: fx[1] || '', from: Number(fx[2]), toP: fx[3] || '', to: Number(fx[4]) });
+  var parts = t.split(/O\.\s*No\.?/i);
+  for (var i = 1; i < parts.length; i++) {
+    var seg = parts[i].split(/\n-{20,}/)[0];
+    var h = /^\s*-?\s*(\d{3})\s*(\d+)\s*kg[^\n]*?(\d+)\s*本/i.exec(seg);
+    if (!h) continue;
+    var b = { code: h[1], size: Number(h[2]) + 'kg', said: Number(h[3]), nums: [] };
+    b.label = SCRAP_CONFIG.CODE[b.code] || (b.size === '50kg' ? '50kg 不明' : b.size === '20kg' ? '20kg' : 'ほか');
+    var rest = seg.slice(h.index + h[0].length), cur = '', seen = {}, re = /([A-Z]{2,4})|(\d{4,6})(?!\d)/g, m;
+    while ((m = re.exec(rest)) !== null) {
+      if (m[1]) { cur = m[1]; continue; }
+      if (!cur) continue;
+      var k = cur + Number(m[2]);
+      if (seen[k]) continue;
+      seen[k] = true;
+      b.nums.push({ p: cur, n: Number(m[2]) });
+    }
+    out.blocks.push(b);
+  }
+  return out;
+}
+
+/* メール（[{ id, date, subject, body, url }] 古い順）→ 1通ずつの知らせ（純関数）。訂正は前の知らせの番号を直す */
+function scrap_mailNotices_(msgs) {
+  var notices = [], where = {};
+  (msgs || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }).forEach(function (m) {
+    if (/^\s*(RE|FW|Fwd)\s*[:：]/i.test(m.subject || '')) return;
+    var r = scrap_parseMail_(m.body);
+    if (/訂正/.test(m.subject || '') && r.fix.length) {
+      r.fix.forEach(function (f) {
+        var hit = where[f.from];
+        if (hit) { hit.n = f.to; if (f.toP) hit.p = f.toP; hit.fixed = true; }
+      });
+      return;
+    }
+    r.blocks.forEach(function (b) {
+      var why = ((/\(([^)]*)\)\s*$/.exec(scrap_half_(m.subject).replace(/【[^】]*】/g, '')) || [])[1] || '').replace(/^\d+\s*k\S*\s*/i, '');
+      var nt = { date: m.date, src: 'メール', label: b.label, code: b.code, size: b.size, said: b.said, nums: b.nums, why: why, url: m.url || null, id: m.id };
+      b.nums.forEach(function (x) { where[x.n] = x; });
+      notices.push(nt);
+    });
+  });
+  return notices;
+}
+
 /* 50kg の型（純関数）。ranges：指図書の容器番号（shipact_index_().ranges。item＝品名）。
    同じ接頭辞で、番号がいちばん近い指図書の品名に「２型」があれば2型。近くに無ければ '不明' */
 function scrap_type_(p, n, ranges) {
@@ -52,7 +118,42 @@ function scrap_type_(p, n, ranges) {
   return /[２2]\s*型/.test(String(best.item)) ? '2型' : '1型';
 }
 
-/* ファイルごと・月ごとにまとめる（純関数）。docs: [{ name, url, nums }] */
+/* 書類（Drive）→ 知らせの形（純関数）。50kg の型は近くの番号の指図書の品名で */
+function scrap_docNotices_(docs, ranges) {
+  var out = [];
+  (docs || []).forEach(function (d) {
+    var meta = scrap_fileMeta_(d.name);
+    if (!meta) return;
+    var groups = {};
+    (d.nums || []).forEach(function (x) {
+      var lb = meta.size === '50kg' ? '50kg ' + scrap_type_(x.p, x.n, ranges) : meta.size === '20kg' ? '20kg' : 'ほか';
+      (groups[lb] = groups[lb] || []).push(x);
+    });
+    Object.keys(groups).forEach(function (lb) {
+      out.push({ date: meta.date, src: '書類', label: lb, size: meta.size, nums: groups[lb], said: null,
+                 why: String(d.name).replace(/^\d{6}_?/, '').replace(/^\d{2}\s*k\s*/i, '').replace(/\.(pdf|xlsx?)$/i, ''), url: d.url || null });
+    });
+  });
+  return out;
+}
+
+/* 知らせ → 月ごと・一覧（純関数）。同じ番号は1本（先に来たほう） */
+function scrap_summary2_(notices) {
+  var seen = {}, months = {}, list = [];
+  (notices || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }).forEach(function (nt) {
+    var nums = (nt.nums || []).filter(function (x) { var k = x.p + x.n; if (seen[k]) return false; seen[k] = true; return true; });
+    if (!nums.length) return;
+    var ym = String(nt.date).slice(0, 7);
+    var mo = months[ym] = months[ym] || { 月: ym, '50kg 2型': 0, '50kg 1型': 0, '50kg 不明': 0, '20kg': 0, ほか: 0 };
+    mo[nt.label] = (mo[nt.label] || 0) + nums.length;
+    list.push({ date: nt.date, src: nt.src, label: nt.label, count: nums.length, said: nt.said, why: nt.why, url: nt.url,
+                nums: nums.slice(0, 40).map(function (x) { return x.p + x.n; }) });
+  });
+  list.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+  return { months: Object.keys(months).sort().map(function (k) { return months[k]; }), list: list };
+}
+
+/* 前の形（書類だけ）。テストのため残す */
 function scrap_summary_(docs, ranges) {
   var files = [], months = {};
   (docs || []).forEach(function (d) {
@@ -63,13 +164,11 @@ function scrap_summary_(docs, ranges) {
       var t = meta.size === '50kg' ? scrap_type_(x.p, x.n, ranges) : '';
       by[t] = (by[t] || 0) + 1;
     });
-    var f = { date: meta.date, name: d.name, url: d.url || null, size: meta.size, kind: meta.kind, count: (d.nums || []).length, byType: by,
-              first: d.nums && d.nums.length ? d.nums[0].p + d.nums[0].n : '' };
-    files.push(f);
+    files.push({ date: meta.date, name: d.name, url: d.url || null, size: meta.size, kind: meta.kind, count: (d.nums || []).length, byType: by });
     var ym = meta.date.slice(0, 7), mo = months[ym] = months[ym] || { 月: ym, '50kg 2型': 0, '50kg 1型': 0, '50kg 不明': 0, '20kg': 0, ほか: 0 };
     if (meta.size === '50kg') Object.keys(by).forEach(function (t) { mo['50kg ' + t] = (mo['50kg ' + t] || 0) + by[t]; });
-    else if (meta.size === '20kg') mo['20kg'] += f.count;
-    else mo.ほか += f.count;
+    else if (meta.size === '20kg') mo['20kg'] += (d.nums || []).length;
+    else mo.ほか += (d.nums || []).length;
   });
   files.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
   return { files: files, months: Object.keys(months).sort().map(function (k) { return months[k]; }) };
@@ -99,23 +198,50 @@ function scrap_readFile_(file) {
   return nums;
 }
 
-/* 画面用：廃却・欠番の書類を月ごとに */
+/* メールを読む（[{ id, date, subject, body, url }]） */
+function scrap_readMails_() {
+  var out = [];
+  GmailApp.search(SCRAP_CONFIG.MAIL_QUERY, 0, SCRAP_CONFIG.MAIL_MAX).forEach(function (th) {
+    th.getMessages().forEach(function (m) {
+      var subj = m.getSubject() || '';
+      if (subj.indexOf('永久欠番処理のお願い') < 0) return;
+      out.push({ id: m.getId(), date: Utilities.formatDate(m.getDate(), 'Asia/Tokyo', 'yyyy-MM-dd'), subject: subj,
+                 body: m.getPlainBody(), url: 'https://mail.google.com/mail/u/0/#all/' + m.getId() });
+    });
+  });
+  return out;
+}
+
+/* 画面用：廃却・欠番を月ごとに（メール＋書類） */
 function getScrapStats(force) {
   return nc_cached_(SCRAP_CONFIG.CACHE, force === true, SCRAP_CONFIG.TTL, function () {
-    var out = { error: null, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'), files: [], months: [], notes: [],
-                folderUrl: 'https://drive.google.com/drive/folders/' + SCRAP_CONFIG.FOLDER_ID };
+    var out = { error: null, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'), list: [], months: [], notes: [],
+                folderUrl: 'https://drive.google.com/drive/folders/' + SCRAP_CONFIG.FOLDER_ID, mails: 0, docs: 0 };
     try {
-      var it = DriveApp.getFolderById(SCRAP_CONFIG.FOLDER_ID).getFiles(), docs = [];
-      while (it.hasNext()) {
-        var f = it.next();
-        if (!scrap_fileMeta_(f.getName())) continue;
-        try { docs.push({ name: f.getName(), url: f.getUrl(), nums: scrap_readFile_(f) }); }
-        catch (e1) { out.notes.push(f.getName() + ' が読めませんでした'); }
-      }
+      var notices = [];
+      try {
+        var mails = scrap_readMails_();
+        out.mails = mails.length;
+        notices = notices.concat(scrap_mailNotices_(mails));
+      } catch (eM) { out.notes.push('メールが読めませんでした（' + String(eM && eM.message || eM) + '）'); }
+      var docs = [];
+      try {
+        var it = DriveApp.getFolderById(SCRAP_CONFIG.FOLDER_ID).getFiles();
+        while (it.hasNext()) {
+          var f = it.next();
+          if (!scrap_fileMeta_(f.getName())) continue;
+          try { docs.push({ name: f.getName(), url: f.getUrl(), nums: scrap_readFile_(f) }); }
+          catch (e1) { out.notes.push(f.getName() + ' が読めませんでした'); }
+        }
+      } catch (eD) { out.notes.push('「永久欠番・廃却」フォルダが読めませんでした'); }
+      out.docs = docs.length;
       var ranges = [];
-      try { ranges = shipact_index_().ranges || []; } catch (e2) { out.notes.push('指図書が読めませんでした（50kg の型を決められません）'); }
-      var s = scrap_summary_(docs, ranges);
-      out.files = s.files; out.months = s.months;
+      if (docs.length) { try { ranges = shipact_index_().ranges || []; } catch (e2) { out.notes.push('指図書が読めませんでした（書類の 50kg の型を決められません）'); } }
+      notices = notices.concat(scrap_docNotices_(docs, ranges));
+      var s = scrap_summary2_(notices);
+      out.months = s.months; out.list = s.list;
+      var bad = notices.filter(function (x) { return x.said != null && x.said !== (x.nums || []).length; });
+      if (bad.length) out.notes.push('本文の本数と読めた番号の数が合わないメール ' + bad.length + '通（' + bad.slice(0, 3).map(function (x) { return x.date.slice(5) + ' ' + x.said + '本→' + (x.nums || []).length + '本'; }).join('、') + '）');
     } catch (e) {
       out.error = String(e && e.message || e);
     }

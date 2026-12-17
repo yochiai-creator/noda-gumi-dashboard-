@@ -11,8 +11,9 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); } else {
   data.getScrapStats = { error: null, at: '2026-12-17 10:00', notes: [], folderUrl: 'x',
     months: [{ 月: '2026-07', '50kg 2型': 0, '50kg 1型': 36, '50kg 不明': 0, '20kg': 0, ほか: 0 }, { 月: '2026-09', '50kg 2型': 0, '50kg 1型': 0, '50kg 不明': 0, '20kg': 120, ほか: 0 },
              { 月: '2026-10', '50kg 2型': 0, '50kg 1型': 37, '50kg 不明': 0, '20kg': 80, ほか: 0 }],
-    files: [{ date: '2026-10-14', name: '261014_50k 塗装後外観検査不合格による欠番.pdf', url: 'https://drive/1', size: '50kg', kind: '欠番', count: 37, byType: { '1型': 37 } },
-            { date: '2026-10-14', name: '261014_20k 焼鈍停止に伴う容器廃却.pdf', url: 'https://drive/2', size: '20kg', kind: '廃却', count: 80, byType: { '': 80 } }] };
+    list: [{ date: '2026-12-15', src: 'メール', label: '50kg 2型', count: 3, said: 3, why: '工場内廃却', url: 'https://mail/1', nums: ['HER10671', 'HER10811', 'HER10820'] },
+           { date: '2026-10-14', src: '書類', label: '50kg 1型', count: 37, why: '塗装後外観検査不合格による欠番', url: 'https://drive/1', nums: ['HEP67565'] },
+           { date: '2026-10-14', src: '書類', label: '20kg', count: 80, why: '焼鈍停止に伴う容器廃却', url: 'https://drive/2', nums: [] }] };
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
@@ -34,8 +35,8 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); } else {
   const rows = await page.evaluate(() => [...document.querySelectorAll('[data-scrap-month]')].map((e) => e.innerText.replace(/\s+/g, ' ')));
   chk('★月ごと（新しい月が上）：50kg 2型・50kg 1型・20kg', rows.length === 3 && /^26年10月 0 37 80$/.test(rows[0]) && /^26年7月 0 36 0$/.test(rows[2]), rows);
   const fl = await page.evaluate(() => [...document.querySelectorAll('[data-scrap-file]')].map((e) => e.innerText.replace(/\s+/g, ' ')));
-  chk('★書類の一覧（日・名前・本数・型）', fl.length === 2 && /10\/14 50k 塗装後外観検査不合格による欠番 50kg 37本（1型 37）/.test(fl[0]) && /20kg 80本$/.test(fl[1]), fl);
-  chk('書類にリンク', await page.locator('[data-scrap-file] a[href="https://drive/1"]').count() === 1);
+  chk('★知らせの一覧（日・型・本数・理由・番号）', fl.length === 3 && /^12\/15 50kg 2型 3本 工場内廃却 メール HER10671、HER10811、HER10820$/.test(fl[0]) && /10\/14 50kg 1型 37本 塗装後外観検査不合格による欠番 書類 HEP67565 ほか/.test(fl[1]), fl);
+  chk('メール・書類にリンク', await page.locator('[data-scrap-file] a[href="https://mail/1"]').count() === 1 && await page.locator('[data-scrap-file] a[href="https://drive/1"]').count() === 1);
   chk('画面のエラーなし', errs.length === 0, errs);
   const over = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   chk('横にはみ出さない', !over);

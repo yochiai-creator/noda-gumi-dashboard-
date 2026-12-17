@@ -2298,7 +2298,8 @@ function ScrapBody() {
     run.getScrapStats(!!force);
   };
   useEffect(() => { const m = memoGet_("scrap"); if (!data || !m || Date.now() - m.t > 30 * 60 * 1000) load(false); }, []);
-  const months = (data && data.months) || [], files = (data && data.files) || [];
+  const months = (data && data.months) || [], list = (data && data.list) || [];
+  const [showAll, setShowAll] = useState(false);
   const unknown = months.reduce((a, m) => a + (m["50kg 不明"] || 0), 0);
   const md = (d) => Number(d.slice(5, 7)) + "/" + Number(d.slice(8, 10));
   return (
@@ -2328,19 +2329,31 @@ function ScrapBody() {
               </div>
             ))}
           </div>
-          <div className="mt-2" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            {files.map((f, i) => (
-              <div key={i} className="text-[11px] flex gap-2" style={{ color: VIZ.ink2 }} data-scrap-file="1">
-                <span className="shrink-0 tabular-nums" style={{ minWidth: 40 }}>{md(f.date)}</span>
-                <span className="min-w-0" style={{ flex: 1, overflowWrap: "anywhere" }}>
-                  {f.url ? <a href={f.url} target="_blank" rel="noopener noreferrer" style={{ color: NAVY }}>{f.name.replace(/^\d{6}_?/, "").replace(/\.(pdf|xlsx?)$/i, "")}</a> : f.name}
-                </span>
-                <span className="shrink-0 tabular-nums">{f.size} {f.count}本{f.size === "50kg" && f.byType ? "（" + Object.keys(f.byType).map((t) => t + " " + f.byType[t]).join("・") + "）" : ""}</span>
+          {/* ★ 12/17 落合さん「メール」：容器課の「永久欠番処理のお願い」1通ずつ（新しい順） */}
+          <div className="mt-2" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {(showAll ? list : list.slice(0, 8)).map((f, i) => (
+              <div key={i} className="text-[11px]" style={{ color: VIZ.ink2 }} data-scrap-file="1">
+                <div className="flex gap-2">
+                  <span className="shrink-0 tabular-nums" style={{ minWidth: 40 }}>{md(f.date)}</span>
+                  <span className="min-w-0" style={{ flex: 1, overflowWrap: "anywhere" }}>
+                    <span className="font-semibold" style={{ color: f.label === "50kg 2型" ? NAVY : VIZ.ink2 }}>{f.label} {f.count}本</span>
+                    {f.why ? "　" + f.why : ""}
+                  </span>
+                  {f.url && <a href={f.url} target="_blank" rel="noopener noreferrer" className="shrink-0" style={{ color: NAVY }}>{f.src === "メール" ? "メール" : "書類"}</a>}
+                </div>
+                {f.nums && f.nums.length > 0 && (
+                  <div className="tabular-nums" style={{ marginLeft: 48, color: VIZ.muted, overflowWrap: "anywhere" }}>{f.nums.join("、")}{f.count > f.nums.length ? " ほか" : ""}</div>
+                )}
               </div>
             ))}
+            {list.length > 8 && (
+              <button type="button" onClick={() => setShowAll(!showAll)} className="text-[11px] text-left" style={{ color: NAVY }} data-scrap-more="1">
+                {showAll ? "たたむ" : "ほかの " + (list.length - 8) + "件も見る"}
+              </button>
+            )}
           </div>
           <p className="text-[10px] mt-1.5" style={{ color: VIZ.muted }}>
-            書類に型は書いていないので、50kg は近くの番号の指図書の品名（「新軽量２型」）で1型・2型に分けています（2型は HEP86000番台から・HER）。
+            容器課のメール「永久欠番処理のお願い」（Ｏ．Ｎｏ．－１６８＝2型・－１２３＝1型）と、Drive「永久欠番・廃却」の書類から数えています。同じ番号は1本。【訂正】のメールは番号を直し、返信（RE:）は数えません。書類は型が書いていないので、近くの番号の指図書の品名で分けています。
             {unknown ? " 近くに指図書が無く型が分からないもの " + unknown + "本。" : ""}
             {(data.notes || []).length ? " " + data.notes.join(" ") : ""}
           </p>
@@ -5150,7 +5163,7 @@ function ActualsTab({ invTrend, monthly, armMonthly, onRefresh, prodActual }) {
       </Card>
 
       {/* ★ 12/17 落合さん「50キロ2型廃却数」：廃却・欠番（本社の書類） */}
-      <Card title="廃却・欠番" note="本社の書類（永久欠番・廃却）から月ごと">
+      <Card title="廃却・欠番" note="容器課のメールと本社の書類から月ごと">
         <ScrapBody />
       </Card>
 

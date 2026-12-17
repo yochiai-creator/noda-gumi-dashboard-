@@ -4751,7 +4751,8 @@ function ScrapBody() {
     if (!data || !m || Date.now() - m.t > 30 * 60 * 1000) load(false);
   }, []);
   const months = data && data.months || [],
-    files = data && data.files || [];
+    list = data && data.list || [];
+  const [showAll, setShowAll] = useState(false);
   const unknown = months.reduce((a, m) => a + (m["50kg 不明"] || 0), 0);
   const md = d => Number(d.slice(5, 7)) + "/" + Number(d.slice(8, 10));
   return /*#__PURE__*/React.createElement("div", null, err && /*#__PURE__*/React.createElement("p", {
@@ -4796,15 +4797,17 @@ function ScrapBody() {
     style: {
       display: "flex",
       flexDirection: "column",
-      gap: 4
+      gap: 6
     }
-  }, files.map((f, i) => /*#__PURE__*/React.createElement("div", {
+  }, (showAll ? list : list.slice(0, 8)).map((f, i) => /*#__PURE__*/React.createElement("div", {
     key: i,
-    className: "text-[11px] flex gap-2",
+    className: "text-[11px]",
     style: {
       color: VIZ.ink2
     },
     "data-scrap-file": "1"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-2"
   }, /*#__PURE__*/React.createElement("span", {
     className: "shrink-0 tabular-nums",
     style: {
@@ -4816,21 +4819,40 @@ function ScrapBody() {
       flex: 1,
       overflowWrap: "anywhere"
     }
-  }, f.url ? /*#__PURE__*/React.createElement("a", {
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "font-semibold",
+    style: {
+      color: f.label === "50kg 2型" ? NAVY : VIZ.ink2
+    }
+  }, f.label, " ", f.count, "\u672C"), f.why ? "　" + f.why : ""), f.url && /*#__PURE__*/React.createElement("a", {
     href: f.url,
     target: "_blank",
     rel: "noopener noreferrer",
+    className: "shrink-0",
     style: {
       color: NAVY
     }
-  }, f.name.replace(/^\d{6}_?/, "").replace(/\.(pdf|xlsx?)$/i, "")) : f.name), /*#__PURE__*/React.createElement("span", {
-    className: "shrink-0 tabular-nums"
-  }, f.size, " ", f.count, "\u672C", f.size === "50kg" && f.byType ? "（" + Object.keys(f.byType).map(t => t + " " + f.byType[t]).join("・") + "）" : "")))), /*#__PURE__*/React.createElement("p", {
+  }, f.src === "メール" ? "メール" : "書類")), f.nums && f.nums.length > 0 && /*#__PURE__*/React.createElement("div", {
+    className: "tabular-nums",
+    style: {
+      marginLeft: 48,
+      color: VIZ.muted,
+      overflowWrap: "anywhere"
+    }
+  }, f.nums.join("、"), f.count > f.nums.length ? " ほか" : ""))), list.length > 8 && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => setShowAll(!showAll),
+    className: "text-[11px] text-left",
+    style: {
+      color: NAVY
+    },
+    "data-scrap-more": "1"
+  }, showAll ? "たたむ" : "ほかの " + (list.length - 8) + "件も見る")), /*#__PURE__*/React.createElement("p", {
     className: "text-[10px] mt-1.5",
     style: {
       color: VIZ.muted
     }
-  }, "\u66F8\u985E\u306B\u578B\u306F\u66F8\u3044\u3066\u3044\u306A\u3044\u306E\u3067\u300150kg \u306F\u8FD1\u304F\u306E\u756A\u53F7\u306E\u6307\u56F3\u66F8\u306E\u54C1\u540D\uFF08\u300C\u65B0\u8EFD\u91CF\uFF12\u578B\u300D\uFF09\u30671\u578B\u30FB2\u578B\u306B\u5206\u3051\u3066\u3044\u307E\u3059\uFF082\u578B\u306F HEP86000\u756A\u53F0\u304B\u3089\u30FBHER\uFF09\u3002", unknown ? " 近くに指図書が無く型が分からないもの " + unknown + "本。" : "", (data.notes || []).length ? " " + data.notes.join(" ") : "")));
+  }, "\u5BB9\u5668\u8AB2\u306E\u30E1\u30FC\u30EB\u300C\u6C38\u4E45\u6B20\u756A\u51E6\u7406\u306E\u304A\u9858\u3044\u300D\uFF08\uFF2F\uFF0E\uFF2E\uFF4F\uFF0E\uFF0D\uFF11\uFF16\uFF18\uFF1D2\u578B\u30FB\uFF0D\uFF11\uFF12\uFF13\uFF1D1\u578B\uFF09\u3068\u3001Drive\u300C\u6C38\u4E45\u6B20\u756A\u30FB\u5EC3\u5374\u300D\u306E\u66F8\u985E\u304B\u3089\u6570\u3048\u3066\u3044\u307E\u3059\u3002\u540C\u3058\u756A\u53F7\u306F1\u672C\u3002\u3010\u8A02\u6B63\u3011\u306E\u30E1\u30FC\u30EB\u306F\u756A\u53F7\u3092\u76F4\u3057\u3001\u8FD4\u4FE1\uFF08RE:\uFF09\u306F\u6570\u3048\u307E\u305B\u3093\u3002\u66F8\u985E\u306F\u578B\u304C\u66F8\u3044\u3066\u3044\u306A\u3044\u306E\u3067\u3001\u8FD1\u304F\u306E\u756A\u53F7\u306E\u6307\u56F3\u66F8\u306E\u54C1\u540D\u3067\u5206\u3051\u3066\u3044\u307E\u3059\u3002", unknown ? " 近くに指図書が無く型が分からないもの " + unknown + "本。" : "", (data.notes || []).length ? " " + data.notes.join(" ") : "")));
 }
 function ContainerTab() {
   const [data, setData] = useState(() => memoData_("containerPlan"));
@@ -10241,7 +10263,7 @@ function ActualsTab({
     }
   }, "\u6B20\u756A\u30FB\u8A02\u6B63\u30FB\u30C0\u30D6\u308A\u30FB\u5E95\u9ED2\uFF08\u518D\u642C\u5165\uFF09\u306F\u6570\u3048\u307E\u305B\u3093\u3002\u540C\u3058\u5BB9\u5668\u3092\u91CF\u308A\u76F4\u3057\u305F\u3068\u304D\u306F\u6700\u521D\u306E\u65E5\u306B1\u672C\u3002", pa.days[0] ? " 記録は " + pa.days[0].日付 + " から。" : ""))), /*#__PURE__*/React.createElement(Card, {
     title: "\u5EC3\u5374\u30FB\u6B20\u756A",
-    note: "\u672C\u793E\u306E\u66F8\u985E\uFF08\u6C38\u4E45\u6B20\u756A\u30FB\u5EC3\u5374\uFF09\u304B\u3089\u6708\u3054\u3068"
+    note: "\u5BB9\u5668\u8AB2\u306E\u30E1\u30FC\u30EB\u3068\u672C\u793E\u306E\u66F8\u985E\u304B\u3089\u6708\u3054\u3068"
   }, /*#__PURE__*/React.createElement(ScrapBody, null)), /*#__PURE__*/React.createElement(Card, {
     title: "\u5728\u5EAB\u30FB\u51FA\u8377\u30FB\u53D7\u6CE8",
     note: mc && mc.startMonth ? vizDateParts(mc.startMonth).y + "年" + vizMonthLabel(mc.startMonth) + "〜（年度）" : "月ごと"
