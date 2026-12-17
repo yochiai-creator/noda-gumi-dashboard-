@@ -507,17 +507,37 @@ function dgrid_check_(trucks, days, sz, list, today) {
   (sz || []).forEach(function (o) { var n5 = String(o.no).replace(/^\d{2}-/, ''); (byNo[n5] = byNo[n5] || []).push(o); });
   var ds = (days || []).slice().sort(function (a, b) { return a.col - b.col; });
   var md = function (d) { return Number(String(d).slice(5, 7)) + '/' + Number(String(d).slice(8, 10)); };
-  (trucks || []).forEach(function (t) {
-    var cell = function (i) { return i >= 0 && i < ds.length ? t.cells[ds[i].col] : null; };
+  /* ★ 12/17 落合さん（12/14 10ｔ平④「20k 配車表 0・指図書 50」）：斜めの矢印は斜めのマスを指す。④ の 12/15「↖61044, 61045」は
+       1つ上の行（10ｔ平③）の 12/14「福岡県福岡市」（20k 50・50k 100）の注文だった。← は同じ行の前の日、→ は次の日、
+       ↖ 上の行の前の日、↗ 上の行の次の日、↙ 下の行の前の日、↘ 下の行の次の日。行ごとに矢印がちがうマスは行ごとに分ける */
+  var DIR = { '←': [0, -1], '→': [0, 1], '↖': [-1, -1], '↗': [-1, 1], '↙': [1, -1], '↘': [1, 1] };
+  var byRow = {};
+  (trucks || []).forEach(function (t, ti) { if (t.row != null) byRow[t.row] = ti; });
+  var incoming = {};   // 'ti|di' → refs
+  (trucks || []).forEach(function (t, ti) {
+    ds.forEach(function (d, di) {
+      var c = t.cells[d.col];
+      if (!c || !dgrid_isOrderNoOnly_(c.text) || !/[←→↖↗↙↘]/.test(c.text)) return;
+      var first = (/[←→↖↗↙↘]/.exec(c.text) || [''])[0];
+      String(c.text).split(/\n/).forEach(function (line) {
+        var a = (/[←→↖↗↙↘]/.exec(line) || [first])[0], off = DIR[a];
+        var rs = dgrid_refs_(line);
+        if (!off || !rs.length) return;
+        var tj = off[0] === 0 ? ti : (t.row != null && byRow[t.row + off[0]] != null ? byRow[t.row + off[0]] : -1);
+        var dj = di + off[1];
+        if (tj < 0 || dj < 0 || dj >= ds.length) return;
+        var k = tj + '|' + dj;
+        incoming[k] = (incoming[k] || []).concat(rs);
+      });
+    });
+  });
+  (trucks || []).forEach(function (t, ti) {
     ds.forEach(function (d, i) {
       var c = t.cells[d.col];
       if (!c || c.kind !== '出荷' || !String(c.text || '').trim()) return;
       var own = dgrid_isOrderNoOnly_(c.text);
-      if (own && /[←→↖↗↙↘]/.test(c.text)) return;           // 矢印だけのマスは、となりの行き先の注文（↖ は ← と同じ）
-      var refs = own ? dgrid_refs_(c.text) : [];
-      var nx = cell(i + 1), pv = cell(i - 1);
-      if (nx && dgrid_isOrderNoOnly_(nx.text) && /[←↖↙]/.test(nx.text)) refs = refs.concat(dgrid_refs_(nx.text));
-      if (pv && dgrid_isOrderNoOnly_(pv.text) && /[→↗↘]/.test(pv.text)) refs = refs.concat(dgrid_refs_(pv.text));
+      if (own && /[←→↖↗↙↘]/.test(c.text)) return;           // 矢印だけのマスは、矢印の先の行き先の注文
+      var refs = (own ? dgrid_refs_(c.text) : []).concat(incoming[ti + '|' + i] || []);
       if (!refs.length) return;
       var lo = dgrid_shiftDate_(d.date, -7), hi = dgrid_shiftDate_(d.date, 7);
       /* ★ 12/16 実データ：「(1)」は版ではなく分納の1回目のことが多い（③「20474,→ 20488(1)」の 200本は 20474 の150＋20488 の版2 の50、
