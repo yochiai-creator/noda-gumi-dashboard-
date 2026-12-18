@@ -13,7 +13,7 @@
 
 var CTNR_CONFIG = {
   FOLDER_ID: '1LIoFjRBw4E7U_GkBm_S_SGMCI_9p0VG1',   // '010_コンテナ予定表
-  CACHE: 'containerPlan2',   // 12/18 引当済みを足した
+  CACHE: 'containerPlan3',   // 12/18 引当済みを足した
   TTL: 3600,   // 12/16 先読み（30分おき）でも作る
   MONTHS: 2                                          // 新しい月から何か月ぶん出すか（月末は翌月の表が来るので2つ）
 };
@@ -117,11 +117,14 @@ function ctnr_alloc_(days, orders, plan) {
           if (o.size !== z || o.left <= 0 || got >= need) return;
           var t = Math.min(o.left, need - got);
           o.left -= t; got += t;
-          used[o.no + '|' + o.src] = o;
+          // ★ 12/18 同じ依頼Noの版（26-40532 の 20本と100本）は1つにまとめ、当てた本数を足す
+          var k = o.no + '|' + o.size + '|' + o.src, u = used[k] = used[k] || { no: o.no, size: o.size, qty: 0, dest: o.dest, src: o.src };
+          u.qty += t;
+          if (!u.dest && o.dest) u.dest = o.dest;
         });
         l.引当 = got;
       });
-      it.orders = Object.keys(used).map(function (k) { var o = used[k]; return { no: o.no, size: o.size, qty: o.qty, dest: o.dest, src: o.src }; });
+      it.orders = Object.keys(used).map(function (k) { return used[k]; });
     });
   });
   return days;
@@ -214,8 +217,11 @@ function getContainerPlan(force) {
         var ds = out.days.filter(function (d) { return d.date >= from; });
         if (ds.length) {
           var pref = function (a) { return typeof work_pref_ === 'function' ? work_pref_(a) : ''; };
-          var sz = work_orders_(shipact_getSheet_().getDataRange().getValues(), from, ds[ds.length - 1].date)
-            .map(function (o) { return { no: o.no, date: o.date, size: shpd_size_(o.size) || o.size, qty: o.qty, pref: pref(o.addr), dest: o.dest }; });
+          var wo = work_orders_(shipact_getSheet_().getDataRange().getValues(), from, ds[ds.length - 1].date);
+          // ★ 12/18 「下の字なに？」：崩れた出荷先名は写しの名前、それも無ければ「（名前が読めません）」
+          try { work_applyCopyNames_(wo, work_copyEntriesAll_()); } catch (eN) { /* 名前は元のまま */ }
+          work_hideGarbled_(wo);
+          var sz = wo.map(function (o) { return { no: o.no, date: o.date, size: shpd_size_(o.size) || o.size, qty: o.qty, pref: pref(o.addr), dest: o.dest }; });
           var ow = nc_peek_(ORDW_CACHE_KEY), pl = [];
           (ow && ow.all || []).forEach(function (v) {
             if (!v || v.指図書 || !(Number(v.引当数) > 0)) return;

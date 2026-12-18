@@ -2411,7 +2411,11 @@ function ContainerTab() {
             })}
             {it.orders && it.orders.length > 0 && (
               <span className="block text-[10px]" style={{ color: VIZ.muted, marginTop: 1 }} data-ctnr-orders="1">
-                {it.orders.map((o) => o.no + (o.dest ? " " + o.dest : "") + " " + o.size + " " + fmt(o.qty) + (o.src === "計画表" ? "（計画表の引当）" : "")).join("、")}
+                {/* ★ 12/18 「下の字なに？」：このコンテナに当てた注文（指図書）だと分かるように、1件ずつ行で */}
+                <span className="block font-semibold">このコンテナに当てた注文</span>
+                {it.orders.map((o, k) => (
+                  <span key={k} className="block">・{o.no}　{o.dest || ""}　{o.size} {fmt(o.qty)}本{o.src === "計画表" ? "（指図書まだ・計画表の引当）" : ""}</span>
+                ))}
               </span>
             )}
           </span>

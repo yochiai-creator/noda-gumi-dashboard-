@@ -33,7 +33,7 @@ const SP = '/tmp/claude-0/-home-user-GAS-/302da6aa-62eb-5fdd-b3ab-d0a545e5e7fd/s
   chk('★日ごとに コンテナ名・刻印・サイズ・本数（3Pも）', /北海道コンテナ2[\s\S]*20kg\s+(引当済\s+)?120本[\s\S]*20kg 3P\s+(引当済\s+)?60本[\s\S]*50kg\s+(引当 70\s+)?80本/.test(txt), txt);
   const ln = await page.evaluate(() => [...document.querySelectorAll('[data-ctnr-line]')].map((e) => e.getAttribute('data-ctnr-line') + ':' + e.innerText.replace(/\s+/g, ' ')));
   chk('★引当済みは色を変える（全部＝緑の地「引当済」、一部＝黄「引当 70」、無し＝そのまま）', ln.filter((x) => /^full:/.test(x)).length === 2 && ln.some((x) => /^part:.*引当 70.*80本/.test(x)) && ln.some((x) => /^none:/.test(x)), ln);
-  chk('当てた注文を出す', /26-40532 エア・ウォーター物流 20kg 120/.test(await page.evaluate(() => (document.querySelector('[data-ctnr-orders]') || {}).innerText || '')));
+  chk('当てた注文を出す（見出しと1件ずつ）', /このコンテナに当てた注文[\s\S]*・26-40532\s+エア・ウォーター物流\s+20kg 120本/.test(await page.evaluate(() => (document.querySelector('[data-ctnr-orders]') || {}).innerText || '')));
   await page.$eval('[data-ctnr-past]', (e) => e.click()); await page.waitForTimeout(100);
   chk('過ぎた日を開ける', (await page.$$('[data-ctnr-day]')).length === 4);
   chk('★読んだ予定を端末に覚える（次に開いたときすぐ出す・30分は取り直さない）', await page.evaluate(() => /東北コンテナ2/.test(localStorage.getItem('nodaMemo:containerPlan') || '')));

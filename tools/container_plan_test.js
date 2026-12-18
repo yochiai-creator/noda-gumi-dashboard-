@@ -66,6 +66,9 @@ console.log('■ 引当済み（12/18 落合さん「引き当て済みは色変
   chk('★12/18 北海道：20kg 120・3P 60・50kg 80 が全部引当済み（指図書）', L(0, 0) === 120 && L(0, 1) === 60 && L(0, 2) === 80, days[0].items[0].lines);
   chk('★ほかの行き先（兵庫県）の指図書は当てない', !days[0].items[0].orders.some((o) => o.no === '26-99999'), days[0].items[0].orders);
   chk('当てた注文の一覧', days[0].items[0].orders.length === 5 && days[0].items[0].orders.every((o) => o.src === '指図書'));
+  const d2 = [{ date: '2026-12-18', items: [{ name: '北海道コンテナ2', lines: [{ size: '20kg', qty: 120 }], q: {} }] }];
+  sb.ctnr_alloc_(d2, [O('26-40532', '2026-12-18', '20kg', 20, '北海道', 'エア・ウォーター物流'), O('26-40532', '2026-12-18', '20kg', 100, '北海道', 'エア・ウォーター物流')], []);
+  chk('★同じ依頼Noの版（20本と100本）は1つにまとめて 120本', d2[0].items[0].orders.length === 1 && d2[0].items[0].orders[0].qty === 120, d2[0].items[0].orders);
   chk('★指図書がまだなら計画表の引当数（12/22 東北 20kg 360 のうち 200）', L(1, 0) === 200 && days[1].items[0].orders[0].src === '計画表', days[1].items[0]);
   chk('何も無ければ 0', L(2, 0) === 0);
   chk('行き先の読み方', sb.ctnr_region_('北海道コンテナ2') === '北海道' && sb.ctnr_region_('東北コンテナ２') === '東北' && sb.ctnr_region_('トラック') === '');
