@@ -3945,10 +3945,14 @@ function vizTopRoundedPath(x, y, w, h, r) {
      （第2軸を足すのは禁じ手。読み手が誤解する）
      → サイズごとに小さなグラフを分け、それぞれの値の範囲に合わせて縦軸を取る。
        縦軸が0から始まらないので、その旨を明記する。 */
-function InventoryTrendMini({ label, color, dataKey, days, bounds, pick, setPick, showX, fromZero }) {
+function InventoryTrendMini({ label, color, dataKey, days: real, bounds, pick, setPick, showX, fromZero, fc }) {
   const W = 340, H = 96;
   const padL = 40, padR = 48, padT = 8, padB = showX ? 18 : 6;
   const plotW = W - padL - padR, plotH = H - padT - padB;
+  /* ★ 12/18 落合さん「在庫推移のグラフに月末にまでの予測線入れて」：fc（予測の日）を実績のうしろに並べ、点線で描く */
+  const fcs = fc || [];
+  const days = fcs.length ? real.concat(fcs) : real;
+  const nReal = real.length;
 
   const vals = days.map((d) => d[dataKey]);
   const lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
@@ -3963,7 +3967,7 @@ function InventoryTrendMini({ label, color, dataKey, days, bounds, pick, setPick
   // i は小数でもよい（月の区切り線を点と点の中間に置くため）
   const xAt = (i) => padL + (days.length <= 1 ? plotW / 2 : (plotW * i) / (days.length - 1));
   const yAt = (v) => padT + plotH - (plotH * (v - yMin)) / (yMax - yMin);
-  const lastI = days.length - 1;
+  const lastI = nReal - 1, endI = days.length - 1;
   const sel = pick != null && days[pick] ? days[pick] : null;
 
   return (
@@ -3988,12 +3992,21 @@ function InventoryTrendMini({ label, color, dataKey, days, bounds, pick, setPick
 
       {sel && <line x1={xAt(pick)} y1={padT} x2={xAt(pick)} y2={padT + plotH} stroke={VIZ.muted} strokeWidth="1" />}
 
-      <polyline points={days.map((dd, i) => xAt(i) + "," + yAt(dd[dataKey])).join(" ")}
+      <polyline points={real.map((dd, i) => xAt(i) + "," + yAt(dd[dataKey])).join(" ")}
         fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+      {fcs.length > 0 && (
+        <g data-trend-fc={dataKey}>
+          <polyline points={days.slice(lastI).map((dd, k) => xAt(lastI + k) + "," + yAt(dd[dataKey])).join(" ")}
+            fill="none" stroke={color} strokeWidth="2" strokeDasharray="4 3" strokeLinejoin="round" strokeLinecap="round" opacity="0.75" />
+          <circle cx={xAt(endI)} cy={yAt(days[endI][dataKey])} r="3" fill={VIZ.surface} stroke={color} strokeWidth="2" />
+          <VizNum x={xAt(endI) + 6} y={yAt(days[endI][dataKey]) + 3} anchor="start"
+            text={vizComma(days[endI][dataKey])} fill={VIZ.muted} size={9} />
+        </g>
+      )}
       <circle cx={xAt(lastI)} cy={yAt(days[lastI][dataKey])} r="4"
         fill={color} stroke={VIZ.surface} strokeWidth="2" />
-      <VizNum x={xAt(lastI) + 8} y={yAt(days[lastI][dataKey]) + 3} anchor="start"
-        text={vizComma(days[lastI][dataKey])} fill={VIZ.ink2} size={10} />
+      {fcs.length === 0 && <VizNum x={xAt(lastI) + 8} y={yAt(days[lastI][dataKey]) + 3} anchor="start"
+        text={vizComma(days[lastI][dataKey])} fill={VIZ.ink2} size={10} />}
       {sel && <circle cx={xAt(pick)} cy={yAt(sel[dataKey])} r="3.5"
         fill={color} stroke={VIZ.surface} strokeWidth="2" />}
 
@@ -4027,26 +4040,32 @@ function vizSigned_(n) {
   return v > 0 ? "+" + vizComma(v) : v < 0 ? "−" + vizComma(-v) : "±0";
 }
 
-function InventoryTrendChart({ days }) {
+function InventoryTrendChart({ days, forecast }) {
   const [pick, setPick] = useState(null);
-  const sel = pick != null && days[pick] ? days[pick] : null;
-  const prev = pick != null && pick > 0 ? days[pick - 1] : null;
+  // ★ 12/18 月末までの予測（在庫の見通しから）。実績のうしろに点線で
+  const fc = forecast && forecast.days && forecast.days.length ? forecast.days : [];
+  const all = fc.length ? days.concat(fc) : days;
+  const sel = pick != null && all[pick] ? all[pick] : null;
+  const isFc = pick != null && pick >= days.length;
+  const prev = pick != null && pick > 0 ? all[pick - 1] : null;
   const diff = (k) => (prev ? "（" + vizSigned_(sel[k] - prev[k]) + "）" : "");
   // 区切り位置は親で1回だけ求めて両方のグラフに渡す（上下でずれないように）
-  const bounds = vizMonthBounds(days, "日付");
+  const bounds = vizMonthBounds(all, "日付");
+  const end = fc.length ? fc[fc.length - 1] : null;
   return (
     <div>
-      <div style={{ fontSize: 10, color: VIZ.muted, marginBottom: 2, textAlign: "right" }}>
+      <div style={{ fontSize: 10, color: VIZ.muted, marginBottom: 2, textAlign: "right" }} data-trend-readout="1">
         {sel
-          ? vizShortDate(sel.日付) + "：50kg " + vizComma(sel["50kg"]) + diff("50kg") + " / 20kg " + vizComma(sel["20kg"]) + diff("20kg")
-          : "グラフをタップすると値が出ます"}
+          ? vizShortDate(sel.日付) + (isFc ? "（予測）" : "") + "：50kg " + vizComma(sel["50kg"]) + diff("50kg") + " / 20kg " + vizComma(sel["20kg"]) + diff("20kg")
+          : end ? "月末（" + vizShortDate(end.日付) + "）の予測：50kg " + vizComma(end["50kg"]) + " / 20kg " + vizComma(end["20kg"]) : "グラフをタップすると値が出ます"}
       </div>
-      <InventoryTrendMini label="50kg" color={VIZ.s1} dataKey="50kg" days={days} bounds={bounds}
+      <InventoryTrendMini label="50kg" color={VIZ.s1} dataKey="50kg" days={days} fc={fc} bounds={bounds}
         pick={pick} setPick={setPick} showX={false} />
-      <InventoryTrendMini label="20kg" color={VIZ.s2} dataKey="20kg" days={days} bounds={bounds}
+      <InventoryTrendMini label="20kg" color={VIZ.s2} dataKey="20kg" days={days} fc={fc} bounds={bounds}
         pick={pick} setPick={setPick} showX={true} />
       <div style={{ fontSize: 9, color: VIZ.muted, marginTop: 2 }}>
         ※ 縦の線は月の区切り。日々の変動が読めるように、縦軸は0から始めていません
+        {fc.length > 0 && "。点線は月末までの予測（在庫の見通しの「出荷可能」の増え減りを、最後の実績に足したもの。配車表の出荷・日程計画の生産・引当済から）"}
       </div>
     </div>
   );
@@ -5287,7 +5306,7 @@ function ActualsTab({ invTrend, monthly, armMonthly, onRefresh, prodActual }) {
               )}
             </div>
             {inv.days.length >= 2
-              ? <InventoryTrendChart days={inv.days} />
+              ? <InventoryTrendChart days={inv.days} forecast={inv.forecast} />
               : <div className="text-xs text-slate-500 py-2">推移グラフは2日分以上貯まると出ます。</div>}
           </div>
         )}

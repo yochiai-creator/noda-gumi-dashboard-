@@ -237,6 +237,8 @@ function getDashboardBundle() {
     var v = hit[NC_BUNDLE_KEYS[k]];
     if (v != null) data[k] = v; else missing.push(k);
   });
+  // ★ 12/18 在庫推移に月末までの予測線（noda_inventory_history.js）
+  if (data.invTrend && typeof invhist_attachForecast_ === 'function') data.invTrend = invhist_attachForecast_(data.invTrend);
   return { data: data, missing: missing };
 }
 

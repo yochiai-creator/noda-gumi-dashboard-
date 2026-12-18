@@ -380,8 +380,9 @@ function sfc_diag_(name, text) {
 }
 
 /* 画面から */
+var SFC_CACHE_KEY = 'stockForecast15';   // 在庫推移の予測線（noda_inventory_history.js）も作り置きを読む
 function getStockForecast(force) {
-  return nc_cached_('stockForecast15', force, 1800, function () {
+  return nc_cached_(SFC_CACHE_KEY, force, 1800, function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, until: '', at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 csv: '', csvDay: '', plans: [], sizes: [], notes: [] };

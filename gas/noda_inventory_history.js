@@ -95,7 +95,51 @@ function harvestInventoryHistory() {
 
 // ===== 公開関数：在庫推移を画面用に組み立てて返す（キャッシュ付き） =====
 function getInventoryTrendData(force) {
-  return nc_cached_('inventoryTrend', force, 3600, getInventoryTrendData_uncached_);
+  return invhist_attachForecast_(nc_cached_('inventoryTrend', force, 3600, getInventoryTrendData_uncached_));
+}
+
+/* ★ 12/18 落合さん「在庫推移のグラフに月末までの予測線入れて」：在庫の見通し（getStockForecast）の作り置きから、
+     今月末までの予測を付ける（ここでは作らない：在庫の見通しは日程計画のPDFを読むので重い。先読みが30分おきに作る）。
+     画面を開いたときのまとめ（getDashboardBundle）からも呼ぶ */
+function invhist_attachForecast_(data) {
+  try {
+    var fc = nc_peek_(SFC_CACHE_KEY);
+    if (data && !data.error && fc && !fc.error && fc.sizes) {
+      data = JSON.parse(JSON.stringify(data));
+      data.forecast = invhist_forecast_(data.days || [], fc.sizes, fc.today || Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd'));
+    }
+  } catch (e) { Logger.log('在庫推移の予測線: ' + e); }
+  return data;
+}
+
+/* 在庫推移の予測（純関数）。days：在庫推移（基幹の在庫照会の日ごと。古い順）、sizes：getStockForecast().sizes（rows に 日付・出荷可能）、today。
+   在庫推移は基幹の「引当可能数」なので、見通しのうち引当済を引いた「出荷可能」の日ごとの増え減りを、最後の実績の本数に足す
+   （見通しの本数そのものは置場の本数が元で、基幹とは水準がちがう）。今月末まで。
+   → { base: 最後の実績の日, until: 月末, days: [{ 日付, '50kg', '20kg' }] } または null */
+function invhist_forecast_(days, sizes, today) {
+  if (!days || !days.length || !sizes || !sizes.length || !today) return null;
+  var last = days[days.length - 1];
+  var y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7));
+  var until = today.slice(0, 8) + ('0' + new Date(y, m, 0).getDate()).slice(-2);
+  var by = {};
+  sizes.forEach(function (s) {
+    var rows = {};
+    (s.rows || []).forEach(function (r) { rows[r.日付] = r.出荷可能; });
+    by[s.size] = rows;
+  });
+  if (!by['50kg'] || !by['20kg']) return null;
+  // 起点：最後の実績の日が見通しにあればその日、無ければ見通しの最初の日（今日）
+  var ref = {};
+  ['50kg', '20kg'].forEach(function (z) {
+    var ds = Object.keys(by[z]).sort();
+    ref[z] = by[z][last.日付] != null ? by[z][last.日付] : by[z][ds[0]];
+  });
+  var out = [];
+  Object.keys(by['50kg']).sort().forEach(function (d) {
+    if (d <= last.日付 || d > until || by['20kg'][d] == null) return;
+    out.push({ 日付: d, '50kg': Math.round(last['50kg'] + by['50kg'][d] - ref['50kg']), '20kg': Math.round(last['20kg'] + by['20kg'][d] - ref['20kg']) });
+  });
+  return out.length ? { base: last.日付, until: until, days: out } : null;
 }
 
 function getInventoryTrendData_uncached_() {
