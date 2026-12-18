@@ -50,5 +50,26 @@ const j = sb.ctnr_parse_([R({ 0: '27年1月分' }), R({ 1: '12/28', 3: '12/29', 
 chk('1月の表の 12/28 の週は前の年・1/1 は 2027', j.days.map((d) => d.date).join() === '2027-01-01', j.days);
 chk('数の読み方', JSON.stringify(sb.ctnr_qty_('20k 　120')) === '{"size":"20kg","qty":120}' && sb.ctnr_qty_('12月刻印') === null && JSON.stringify(sb.ctnr_qty_('５０ｋ　１６０')) === '{"size":"50kg","qty":160}');
 
+console.log('■ 引当済み（12/18 落合さん「引き当て済みは色変えて」）');
+{
+  // 12/18 の実物：北海道コンテナ2（20kg 120・20kg 3P 60・50kg 80）と、北海道あての指図書
+  const days = [{ date: '2026-12-18', items: [{ name: '北海道コンテナ2', lines: [{ 刻印: '12月刻印', size: '20kg', qty: 120 }, { 刻印: '12月刻印', size: '20kg 3P', qty: 60 }, { 刻印: '12月刻印', size: '50kg', qty: 80 }], q: {} }] },
+    { date: '2026-12-22', items: [{ name: '東北コンテナ2', lines: [{ 刻印: '12月刻印', size: '20kg', qty: 360 }], q: {} }] },
+    { date: '2026-12-24', items: [{ name: '東北コンテナ2', lines: [{ 刻印: '12月刻印', size: '50kg', qty: 160 }], q: {} }] }];
+  const O = (no, date, size, qty, pref, dest) => ({ no, date, size, qty, pref, dest });
+  const orders = [O('26-40532', '2026-12-18', '20kg', 120, '北海道', 'エア・ウォーター物流'), O('26-40500', '2026-12-18', '20kg', 30, '北海道', '伊藤忠エネクス'),
+    O('26-40518', '2026-12-18', '20kg', 30, '北海道', '伊藤忠エネクス'), O('26-40489', '2026-12-18', '50kg', 70, '北海道', 'エア・ウォーター物流'),
+    O('26-40417', '2026-12-18', '50kg', 10, '北海道', '東邦北海道'), O('26-99999', '2026-12-18', '50kg', 100, '兵庫県', 'ちがう行き先')];
+  const plan = [O('26-50700', '2026-12-22', '20kg', 200, '宮城県', 'ひかり工機')];
+  sb.ctnr_alloc_(days, orders, plan);
+  const L = (di, li) => days[di].items[0].lines[li].引当;
+  chk('★12/18 北海道：20kg 120・3P 60・50kg 80 が全部引当済み（指図書）', L(0, 0) === 120 && L(0, 1) === 60 && L(0, 2) === 80, days[0].items[0].lines);
+  chk('★ほかの行き先（兵庫県）の指図書は当てない', !days[0].items[0].orders.some((o) => o.no === '26-99999'), days[0].items[0].orders);
+  chk('当てた注文の一覧', days[0].items[0].orders.length === 5 && days[0].items[0].orders.every((o) => o.src === '指図書'));
+  chk('★指図書がまだなら計画表の引当数（12/22 東北 20kg 360 のうち 200）', L(1, 0) === 200 && days[1].items[0].orders[0].src === '計画表', days[1].items[0]);
+  chk('何も無ければ 0', L(2, 0) === 0);
+  chk('行き先の読み方', sb.ctnr_region_('北海道コンテナ2') === '北海道' && sb.ctnr_region_('東北コンテナ２') === '東北' && sb.ctnr_region_('トラック') === '');
+}
+
 console.log('\n===== ' + pass + ' PASS / ' + fail + ' FAIL =====');
 process.exit(fail ? 1 : 0);

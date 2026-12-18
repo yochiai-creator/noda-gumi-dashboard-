@@ -14,7 +14,8 @@ const SP = '/tmp/claude-0/-home-user-GAS-/302da6aa-62eb-5fdd-b3ab-d0a545e5e7fd/s
   data.getContainerPlan = { error: null, today: ymd(t), months: [{ month: ymd(t).slice(0, 7), file: '26年度委託品出荷計画配布分(12月分).xlsx', url: 'https://drive/x', totals: [{ 行き先: '東北', 台: 14, '20kg': 1080, '50kg': 640 }, { 行き先: '北海道', 台: 4, '20kg': 180, '50kg': 240 }] }],
     days: [{ date: add(-3), items: [{ name: '東北コンテナ2', lines: [L('12月刻印', '50kg', 160)] }] },
       { date: add(0), items: [{ name: '東北コンテナ2', lines: [L('12月刻印', '50kg', 160)] }] },
-      { date: add(2), items: [{ name: '北海道コンテナ2', lines: [L('12月刻印', '20kg', 120), L('12月刻印', '20kg 3P', 60), L('12月刻印', '50kg', 80)] }] },
+      { date: add(2), items: [{ name: '北海道コンテナ2', lines: [Object.assign(L('12月刻印', '20kg', 120), { 引当: 120 }), Object.assign(L('12月刻印', '20kg 3P', 60), { 引当: 60 }), Object.assign(L('12月刻印', '50kg', 80), { 引当: 70 })],
+        orders: [{ no: '26-40532', size: '20kg', qty: 120, dest: 'エア・ウォーター物流', src: '指図書' }, { no: '26-40489', size: '50kg', qty: 70, dest: 'エア・ウォーター物流', src: '指図書' }] }] },
       { date: add(6), items: [{ name: '東北コンテナ2', lines: [L('12月刻印', '20kg', 360)] }] }] };
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await (await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 })).newPage();
@@ -29,7 +30,10 @@ const SP = '/tmp/claude-0/-home-user-GAS-/302da6aa-62eb-5fdd-b3ab-d0a545e5e7fd/s
   const txt = await page.evaluate(() => (document.querySelector('[data-ctnr]') || {}).innerText || 'NONE');
   chk('★出荷タブに「コンテナ」の切り替え・月ごとの行き先の合計（台数・20k・50k）とファイル', /12月[\s\S]*委託品出荷計画配布分[\s\S]*東北\s+14台\s+20k 1,080・50k 640本[\s\S]*北海道\s+4台/.test(txt), txt);
   chk('★今日から先の日だけ（過ぎた日はたたむ）・今日の印', /過ぎた日 1日/.test(txt) && /今日/.test(txt) && (await page.$$('[data-ctnr-day]')).length === 3, txt);
-  chk('★日ごとに コンテナ名・刻印・サイズ・本数（3Pも）', /北海道コンテナ2[\s\S]*20kg\s+120本[\s\S]*20kg 3P\s+60本[\s\S]*50kg\s+80本/.test(txt), txt);
+  chk('★日ごとに コンテナ名・刻印・サイズ・本数（3Pも）', /北海道コンテナ2[\s\S]*20kg\s+(引当済\s+)?120本[\s\S]*20kg 3P\s+(引当済\s+)?60本[\s\S]*50kg\s+(引当 70\s+)?80本/.test(txt), txt);
+  const ln = await page.evaluate(() => [...document.querySelectorAll('[data-ctnr-line]')].map((e) => e.getAttribute('data-ctnr-line') + ':' + e.innerText.replace(/\s+/g, ' ')));
+  chk('★引当済みは色を変える（全部＝緑の地「引当済」、一部＝黄「引当 70」、無し＝そのまま）', ln.filter((x) => /^full:/.test(x)).length === 2 && ln.some((x) => /^part:.*引当 70.*80本/.test(x)) && ln.some((x) => /^none:/.test(x)), ln);
+  chk('当てた注文を出す', /26-40532 エア・ウォーター物流 20kg 120/.test(await page.evaluate(() => (document.querySelector('[data-ctnr-orders]') || {}).innerText || '')));
   await page.$eval('[data-ctnr-past]', (e) => e.click()); await page.waitForTimeout(100);
   chk('過ぎた日を開ける', (await page.$$('[data-ctnr-day]')).length === 4);
   chk('★読んだ予定を端末に覚える（次に開いたときすぐ出す・30分は取り直さない）', await page.evaluate(() => /東北コンテナ2/.test(localStorage.getItem('nodaMemo:containerPlan') || '')));

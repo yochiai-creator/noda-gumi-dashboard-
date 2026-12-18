@@ -13,7 +13,7 @@
 
 var CTNR_CONFIG = {
   FOLDER_ID: '1LIoFjRBw4E7U_GkBm_S_SGMCI_9p0VG1',   // '010_コンテナ予定表
-  CACHE: 'containerPlan1',
+  CACHE: 'containerPlan2',   // 12/18 引当済みを足した
   TTL: 3600,   // 12/16 先読み（30分おき）でも作る
   MONTHS: 2                                          // 新しい月から何か月ぶん出すか（月末は翌月の表が来るので2つ）
 };
@@ -81,6 +81,50 @@ function ctnr_parse_(values) {
     .filter(function (d) { return d.items.some(function (it) { return it.lines.length; }); })
     .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
   return { year: year, month: month, days: list };
+}
+
+
+/* ★ 12/18 落合さん「引き当て済みは色変えて」：コンテナの行き先（北海道・東北…）・日・サイズごとに、引当済みの本数を当てる（純関数）。
+   orders：指図書 [{ no, date, size, qty, pref, dest }]（指図書が出ている＝容器番号まで引当済み）、
+   plan：受注出荷計画表のうち指図書がまだの注文 [{ no, date, size, qty（引当数）, pref, dest }]（基幹で引当済み）。
+   同じ日・同じ行き先の注文を、表の行の上から順に割り当てる（20kg 3P は 20kg として）。→ line.引当・item.orders */
+var CTNR_REGION = { '北海道': ['北海道'], '東北': ['青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県'],
+                    '九州': ['福岡県', '佐賀県', '長崎県', '熊本県', '大分県', '宮崎県', '鹿児島県'], '沖縄': ['沖縄県'] };
+function ctnr_region_(name) {
+  var n = String(name || '');
+  for (var k in CTNR_REGION) if (n.indexOf(k) === 0) return k;
+  return '';
+}
+function ctnr_alloc_(days, orders, plan) {
+  var base = function (z) { return String(z || '').replace(/\s*3P$/i, ''); };
+  (days || []).forEach(function (d) {
+    var pool = {};   // 行き先 → [{ no, size, qty, dest, src }]
+    var add = function (o, src) {
+      if (!o || o.date !== d.date || !(o.qty > 0)) return;
+      var reg = '';
+      Object.keys(CTNR_REGION).forEach(function (k) { if (CTNR_REGION[k].indexOf(o.pref) >= 0) reg = k; });
+      if (!reg) return;
+      (pool[reg] = pool[reg] || []).push({ no: o.no, size: base(o.size), qty: o.qty, left: o.qty, dest: o.dest || '', src: src });
+    };
+    (orders || []).forEach(function (o) { add(o, '指図書'); });
+    (plan || []).forEach(function (o) { add(o, '計画表'); });
+    d.items.forEach(function (it) {
+      var reg = ctnr_region_(it.name), ps = pool[reg] || [];
+      var used = {};
+      it.lines.forEach(function (l) {
+        var need = l.qty, got = 0, z = base(l.size);
+        ps.forEach(function (o) {
+          if (o.size !== z || o.left <= 0 || got >= need) return;
+          var t = Math.min(o.left, need - got);
+          o.left -= t; got += t;
+          used[o.no + '|' + o.src] = o;
+        });
+        l.引当 = got;
+      });
+      it.orders = Object.keys(used).map(function (k) { var o = used[k]; return { no: o.no, size: o.size, qty: o.qty, dest: o.dest, src: o.src }; });
+    });
+  });
+  return days;
 }
 
 /* 行き先ごと・サイズごとの合計（純関数） */
@@ -164,6 +208,23 @@ function getContainerPlan(force) {
       out.days.forEach(function (d) { if (!byDate[d.date] || d.src === d.date.slice(0, 7)) byDate[d.date] = d; });
       out.days = Object.keys(byDate).sort().map(function (k) { var d = byDate[k]; delete d.src; return d; });
       if (!out.months.length) out.error = 'コンテナ予定表（Excel）が見つかりません';
+      // ★ 12/18 引当済みの本数（指図書＝容器番号まで、計画表の引当数＝基幹で）。今日の2週間前から
+      try {
+        var from = Utilities.formatDate(new Date(Date.now() - 14 * 864e5), 'Asia/Tokyo', 'yyyy-MM-dd');
+        var ds = out.days.filter(function (d) { return d.date >= from; });
+        if (ds.length) {
+          var pref = function (a) { return typeof work_pref_ === 'function' ? work_pref_(a) : ''; };
+          var sz = work_orders_(shipact_getSheet_().getDataRange().getValues(), from, ds[ds.length - 1].date)
+            .map(function (o) { return { no: o.no, date: o.date, size: shpd_size_(o.size) || o.size, qty: o.qty, pref: pref(o.addr), dest: o.dest }; });
+          var ow = nc_peek_(ORDW_CACHE_KEY), pl = [];
+          (ow && ow.all || []).forEach(function (v) {
+            if (!v || v.指図書 || !(Number(v.引当数) > 0)) return;
+            pl.push({ no: v.依頼No, date: v.希望日, size: v.サイズ, qty: Number(v.引当数), pref: pref(v.住所), dest: v.出荷先 });
+          });
+          ctnr_alloc_(ds, sz, pl);
+          out.allocAt = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'HH:mm');
+        }
+      } catch (eA) { out.notes = (out.notes || []).concat('引当済みを調べられませんでした'); }
     } catch (e) {
       out.error = String(e && e.message || e);
     }

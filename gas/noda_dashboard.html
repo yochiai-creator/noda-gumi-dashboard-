@@ -4920,23 +4920,49 @@ function ContainerTab() {
     style: {
       color: VIZ.ink
     }
-  }, it.name), it.lines.map((l, j) => /*#__PURE__*/React.createElement("span", {
-    key: j,
-    className: "flex items-baseline gap-2 text-[12px] tabular-nums",
+  }, it.name), it.lines.map((l, j) => {
+    const full = l.引当 != null && l.引当 >= l.qty,
+      part = l.引当 > 0 && !full;
+    return /*#__PURE__*/React.createElement("span", {
+      key: j,
+      className: "flex items-baseline gap-2 text-[12px] tabular-nums",
+      "data-ctnr-line": full ? "full" : part ? "part" : "none",
+      style: {
+        color: VIZ.ink2,
+        background: full ? "#dcfce7" : part ? "#fef3c7" : undefined,
+        borderRadius: 4,
+        padding: "1px 4px",
+        margin: "1px -4px"
+      }
+    }, /*#__PURE__*/React.createElement("span", null, l.刻印 || ""), /*#__PURE__*/React.createElement("span", {
+      className: "font-semibold",
+      style: {
+        color: VIZ.ink
+      }
+    }, l.size), full && /*#__PURE__*/React.createElement("span", {
+      className: "text-[10px] font-semibold",
+      style: {
+        color: "#15803d"
+      }
+    }, "\u5F15\u5F53\u6E08"), part && /*#__PURE__*/React.createElement("span", {
+      className: "text-[10px] font-semibold",
+      style: {
+        color: "#b45309"
+      }
+    }, "\u5F15\u5F53 ", fmt(l.引当)), /*#__PURE__*/React.createElement("span", {
+      className: "font-bold ml-auto",
+      style: {
+        color: VIZ.ink
+      }
+    }, fmt(l.qty), "\u672C"));
+  }), it.orders && it.orders.length > 0 && /*#__PURE__*/React.createElement("span", {
+    className: "block text-[10px]",
     style: {
-      color: VIZ.ink2
-    }
-  }, /*#__PURE__*/React.createElement("span", null, l.刻印 || ""), /*#__PURE__*/React.createElement("span", {
-    className: "font-semibold",
-    style: {
-      color: VIZ.ink
-    }
-  }, l.size), /*#__PURE__*/React.createElement("span", {
-    className: "font-bold ml-auto",
-    style: {
-      color: VIZ.ink
-    }
-  }, fmt(l.qty), "\u672C")))))));
+      color: VIZ.muted,
+      marginTop: 1
+    },
+    "data-ctnr-orders": "1"
+  }, it.orders.map(o => o.no + (o.dest ? " " + o.dest : "") + " " + o.size + " " + fmt(o.qty) + (o.src === "計画表" ? "（計画表の引当）" : "")).join("、"))))));
   return /*#__PURE__*/React.createElement("div", {
     className: "space-y-4",
     "data-ctnr": "1"
@@ -5039,7 +5065,7 @@ function ContainerTab() {
     style: {
       marginTop: 6
     }
-  }, "\u914D\u8ECA\u8868\u306E\u300C\u30B3\u30F3\u30C6\u30CA\u300D\u306E\u672C\u6570\u306F\u3053\u306E\u8868\u3068\u540C\u3058\u3002\u4E2D\u8EAB\uFF08\u3069\u306E\u6307\u56F3\u66F8\u304B\uFF09\u306F\u914D\u8ECA\u8868\u306E\u300C\u65E5\u300D\u306E\u300C\u30B3\u30F3\u30C6\u30CA\u30FB\u5C0F\u53E3\u306E\u4E2D\u8EAB\u300D\u3067\u898B\u3089\u308C\u307E\u3059"))));
+  }, "\u914D\u8ECA\u8868\u306E\u300C\u30B3\u30F3\u30C6\u30CA\u300D\u306E\u672C\u6570\u306F\u3053\u306E\u8868\u3068\u540C\u3058\u3002\u4E2D\u8EAB\uFF08\u3069\u306E\u6307\u56F3\u66F8\u304B\uFF09\u306F\u914D\u8ECA\u8868\u306E\u300C\u65E5\u300D\u306E\u300C\u30B3\u30F3\u30C6\u30CA\u30FB\u5C0F\u53E3\u306E\u4E2D\u8EAB\u300D\u3067\u898B\u3089\u308C\u307E\u3059\u3002 \u7DD1\u306E\u5730\u306F\u5F15\u5F53\u6E08\u307F\uFF08\u305D\u306E\u65E5\u30FB\u305D\u306E\u884C\u304D\u5148\uFF08\u5317\u6D77\u9053\u30FB\u6771\u5317\u306E\u4F4F\u6240\uFF09\u306E\u6307\u56F3\u66F8\u3001\u6307\u56F3\u66F8\u304C\u307E\u3060\u306A\u3089\u53D7\u6CE8\u51FA\u8377\u8A08\u753B\u8868\u306E\u5F15\u5F53\u6570\u3067\u3001\u8868\u306E\u4E0A\u306E\u884C\u304B\u3089\u5F53\u3066\u3066\u3044\u307E\u3059\uFF09\u3001\u9EC4\u306F\u4E00\u90E8\u3060\u3051\u5F15\u5F53\u6E08\u307F\u3002"))));
 }
 
 /* 全部の注文が使うサーバの答え（getOrderWatch）。受注タブで読む（12/12 注文の動きはやめた） */

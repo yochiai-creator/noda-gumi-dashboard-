@@ -2395,13 +2395,25 @@ function ContainerTab() {
         {d.items.map((it, i) => (
           <span key={i} className="block" style={{ marginTop: i ? 6 : 0 }}>
             <span className="text-[13px] font-semibold" style={{ color: VIZ.ink }}>{it.name}</span>
-            {it.lines.map((l, j) => (
-              <span key={j} className="flex items-baseline gap-2 text-[12px] tabular-nums" style={{ color: VIZ.ink2 }}>
-                <span>{l.刻印 || ""}</span>
-                <span className="font-semibold" style={{ color: VIZ.ink }}>{l.size}</span>
-                <span className="font-bold ml-auto" style={{ color: VIZ.ink }}>{fmt(l.qty)}本</span>
+            {/* ★ 12/18 落合さん「引き当て済みは色変えて」：全部引当済みは緑の地、一部は「引当 n」を黄で */}
+            {it.lines.map((l, j) => {
+              const full = l.引当 != null && l.引当 >= l.qty, part = l.引当 > 0 && !full;
+              return (
+                <span key={j} className="flex items-baseline gap-2 text-[12px] tabular-nums" data-ctnr-line={full ? "full" : part ? "part" : "none"}
+                  style={{ color: VIZ.ink2, background: full ? "#dcfce7" : part ? "#fef3c7" : undefined, borderRadius: 4, padding: "1px 4px", margin: "1px -4px" }}>
+                  <span>{l.刻印 || ""}</span>
+                  <span className="font-semibold" style={{ color: VIZ.ink }}>{l.size}</span>
+                  {full && <span className="text-[10px] font-semibold" style={{ color: "#15803d" }}>引当済</span>}
+                  {part && <span className="text-[10px] font-semibold" style={{ color: "#b45309" }}>引当 {fmt(l.引当)}</span>}
+                  <span className="font-bold ml-auto" style={{ color: VIZ.ink }}>{fmt(l.qty)}本</span>
+                </span>
+              );
+            })}
+            {it.orders && it.orders.length > 0 && (
+              <span className="block text-[10px]" style={{ color: VIZ.muted, marginTop: 1 }} data-ctnr-orders="1">
+                {it.orders.map((o) => o.no + (o.dest ? " " + o.dest : "") + " " + o.size + " " + fmt(o.qty) + (o.src === "計画表" ? "（計画表の引当）" : "")).join("、")}
               </span>
-            ))}
+            )}
           </span>
         ))}
       </span>
@@ -2446,7 +2458,8 @@ function ContainerTab() {
             {next.length === 0 && <p className="px-3 py-3 text-[11px] text-slate-500">今日から先のコンテナの予定はありません</p>}
             {next.map(dayRow)}
           </div>
-          <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }}>配車表の「コンテナ」の本数はこの表と同じ。中身（どの指図書か）は配車表の「日」の「コンテナ・小口の中身」で見られます</p>
+          <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }}>配車表の「コンテナ」の本数はこの表と同じ。中身（どの指図書か）は配車表の「日」の「コンテナ・小口の中身」で見られます。
+            緑の地は引当済み（その日・その行き先（北海道・東北の住所）の指図書、指図書がまだなら受注出荷計画表の引当数で、表の上の行から当てています）、黄は一部だけ引当済み。</p>
         </div>
       )}
     </Card></div>
