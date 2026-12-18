@@ -8743,13 +8743,65 @@ function vizSigned_(n) {
   const v = Math.round(Number(n) || 0);
   return v > 0 ? "+" + vizComma(v) : v < 0 ? "−" + vizComma(-v) : "±0";
 }
+
+/* ★ 12/18 落合さん「在庫推移のグラフに月末にまでの予測線入れて」：在庫の見通し（getInventoryForecast）を1回だけ取る（30分覚える） */
+function useInvForecast_() {
+  const [fc, setFc] = useState(() => memoData_("invForecast"));
+  useEffect(() => {
+    const m = memoGet_("invForecast");
+    if (fc && m && Date.now() - m.t < 30 * 60 * 1000) return;
+    if (typeof google === "undefined" || !google.script || !google.script.run) return;
+    const run = google.script.run.withSuccessHandler(r => {
+      if (r && !r.error) {
+        setFc(r);
+        memoSet_("invForecast", r);
+      }
+    }).withFailureHandler(() => {});
+    if (run && typeof run.getInventoryForecast === "function") run.getInventoryForecast(false);
+  }, []);
+  return fc;
+}
+/* 予測の日（純関数）。days：実績（古い順）、fc：getInventoryForecast の答え、valKey：見通しのどの数を使うか（基幹は「出荷可能」、置場は「在庫」）、
+   keys：出す列（「合計」は 50kg＋20kg）。見通しの増え減りを最後の実績に足す。最後の実績の次の日から月末まで */
+function vizFcDays_(days, fc, valKey, keys) {
+  if (!days || !days.length || !fc || !fc.sizes || !fc.sizes.length) return [];
+  const last = days[days.length - 1];
+  const by = {};
+  fc.sizes.forEach(s => {
+    const m = {};
+    (s.rows || []).forEach(r => {
+      m[r.日付] = r[valKey];
+    });
+    by[s.size] = m;
+  });
+  if (!by["50kg"] || !by["20kg"]) return [];
+  const val = (d, k) => k === "合計" ? by["50kg"][d] != null && by["20kg"][d] != null ? by["50kg"][d] + by["20kg"][d] : null : by[k] ? by[k][d] : null;
+  const ds = Object.keys(by["50kg"]).sort();
+  const refDay = val(last.日付, "50kg") != null ? last.日付 : ds[0];
+  const out = [];
+  ds.forEach(d => {
+    if (d <= last.日付 || fc.until && d > fc.until) return;
+    const row = {
+      日付: d
+    };
+    let ok = true;
+    keys.forEach(k => {
+      const v = val(d, k),
+        r = val(refDay, k);
+      if (v == null || r == null || last[k] == null) ok = false;else row[k] = Math.round(last[k] + v - r);
+    });
+    if (ok) out.push(row);
+  });
+  return out;
+}
 function InventoryTrendChart({
   days,
   forecast
 }) {
   const [pick, setPick] = useState(null);
   // ★ 12/18 月末までの予測（在庫の見通しから）。実績のうしろに点線で
-  const fc = forecast && forecast.days && forecast.days.length ? forecast.days : [];
+  const fetched = useInvForecast_();
+  const fc = forecast && forecast.days && forecast.days.length ? forecast.days : vizFcDays_(days, fetched, "出荷可能", ["50kg", "20kg"]);
   const all = fc.length ? days.concat(fc) : days;
   const sel = pick != null && all[pick] ? all[pick] : null;
   const isFc = pick != null && pick >= days.length;
@@ -11861,7 +11913,11 @@ function YardDailyTrendCard({
 }) {
   const [pick, setPick] = useState(null);
   const days = daily && daily.days || [];
-  const bounds = days.length > 0 ? vizMonthBounds(days, "日付") : [];
+  // ★ 12/18 落合さん「在庫推移のグラフに月末にまでの予測線入れて」：置場の本数なので、見通しの「在庫」（引当を引く前）の増え減りを足す
+  const fetched = useInvForecast_();
+  const fc = days.length >= 2 ? vizFcDays_(days, fetched, "在庫", ["合計", "50kg", "20kg"]) : [];
+  const all = fc.length ? days.concat(fc) : days;
+  const bounds = all.length > 0 ? vizMonthBounds(all, "日付") : [];
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(Card, {
     className: "p-3"
   }, /*#__PURE__*/React.createElement(Collapsible, {
@@ -11875,9 +11931,10 @@ function YardDailyTrendCard({
   }, "\u307E\u3060\u63A8\u79FB\u304C\u8CAF\u307E\u3063\u3066\u3044\u307E\u305B\u3093\u3002\u6BCE\u66691\u65E5\u3076\u3093\u305A\u3064\u8CAF\u307E\u308A\u307E\u3059\u3002") : days.length === 1 ? /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-slate-500 py-2"
   }, days[0].日付, " \u306E1\u65E5\u3076\u3093\u3060\u3051\u3067\u3059\uFF08\u5408\u8A08 ", vizComma(days[0].合計), " \u672C\uFF09\u3002 2\u65E5\u76EE\u304B\u3089\u30B0\u30E9\u30D5\u306B\u306A\u308A\u307E\u3059\u3002") : /*#__PURE__*/React.createElement("div", null, (() => {
-    const i = pick != null && days[pick] ? pick : days.length - 1,
-      d = days[i],
-      p = i > 0 ? days[i - 1] : null;
+    const i = pick != null && all[pick] ? pick : days.length - 1,
+      d = all[i],
+      p = i > 0 ? all[i - 1] : null,
+      isFc = i >= days.length;
     const one = k => /*#__PURE__*/React.createElement("span", {
       key: k,
       className: "inline-flex items-baseline gap-1",
@@ -11908,7 +11965,7 @@ function YardDailyTrendCard({
       style: {
         color: VIZ.muted
       }
-    }, vizShortDate(d.日付), p ? "（" + vizShortDate(p.日付) + " から）" : "", pick == null ? "　グラフを押すとその日" : ""), /*#__PURE__*/React.createElement("div", {
+    }, vizShortDate(d.日付), isFc ? "（予測）" : "", p ? "（" + vizShortDate(p.日付) + " から）" : "", pick == null ? "　グラフを押すとその日" : "", pick == null && fc.length ? "。月末（" + vizShortDate(fc[fc.length - 1].日付) + "）の予測 合計 " + vizComma(fc[fc.length - 1].合計) : ""), /*#__PURE__*/React.createElement("div", {
       className: "flex flex-wrap"
     }, ["合計", "50kg", "20kg"].map(one)));
   })(), /*#__PURE__*/React.createElement(InventoryTrendMini, {
@@ -11916,6 +11973,7 @@ function YardDailyTrendCard({
     color: VIZ.s1,
     dataKey: "\u5408\u8A08",
     days: days,
+    fc: fc,
     bounds: bounds,
     pick: pick,
     setPick: setPick
@@ -11924,6 +11982,7 @@ function YardDailyTrendCard({
     color: VIZ.s1,
     dataKey: "50kg",
     days: days,
+    fc: fc,
     bounds: bounds,
     pick: pick,
     setPick: setPick
@@ -11932,6 +11991,7 @@ function YardDailyTrendCard({
     color: VIZ.s2,
     dataKey: "20kg",
     days: days,
+    fc: fc,
     bounds: bounds,
     pick: pick,
     setPick: setPick,
@@ -11941,7 +12001,7 @@ function YardDailyTrendCard({
     style: {
       color: VIZ.muted
     }
-  }, "\u2605 \u7E26\u8EF8\u306F0\u304B\u3089\u59CB\u3081\u3066\u3044\u307E\u305B\u3093\uFF080\u304B\u3089\u3060\u3068\u7DDA\u304C\u5E73\u3089\u306B\u306A\u3063\u3066\u5897\u6E1B\u304C\u8AAD\u3081\u306A\u3044\u305F\u3081\uFF09\u3002")))));
+  }, "\u2605 \u7E26\u8EF8\u306F0\u304B\u3089\u59CB\u3081\u3066\u3044\u307E\u305B\u3093\uFF080\u304B\u3089\u3060\u3068\u7DDA\u304C\u5E73\u3089\u306B\u306A\u3063\u3066\u5897\u6E1B\u304C\u8AAD\u3081\u306A\u3044\u305F\u3081\uFF09\u3002", fc.length > 0 && "点線は月末までの予測（在庫の見通しの「在庫」の増え減りを、最後の実績に足したもの。配車表の出荷・日程計画の生産から）。")))));
 }
 function YardCapacityTab({
   hideProd,

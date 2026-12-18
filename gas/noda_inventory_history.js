@@ -112,6 +112,26 @@ function invhist_attachForecast_(data) {
   return data;
 }
 
+/* ★ 12/18 画面用：在庫の見通しの日ごと（今月末まで）。作り置きが無ければここで作る（日程計画のPDFを読むので少しかかる）。
+   画面が「在庫推移」「在庫の推移（置場・日ごと）」の予測線を描く（出荷可能／在庫の増え減りを、最後の実績に足す） */
+function getInventoryForecast(force) {
+  var out = { error: null, today: '', until: '', sizes: [] };
+  try {
+    var fc = force ? null : nc_peek_(SFC_CACHE_KEY);
+    if (!fc || fc.error) fc = getStockForecast(force === true);
+    if (!fc || fc.error) { out.error = fc ? fc.error : '在庫の見通しを作れませんでした'; return out; }
+    var today = fc.today || Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
+    var y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7));
+    out.today = today;
+    out.until = today.slice(0, 8) + ('0' + new Date(y, m, 0).getDate()).slice(-2);
+    out.sizes = (fc.sizes || []).map(function (s) {
+      return { size: s.size, rows: (s.rows || []).filter(function (r) { return r.日付 <= out.until; })
+        .map(function (r) { return { 日付: r.日付, 在庫: r.在庫, 出荷可能: r.出荷可能 }; }) };
+    });
+  } catch (e) { out.error = String(e && e.message || e); }
+  return out;
+}
+
 /* 在庫推移の予測（純関数）。days：在庫推移（基幹の在庫照会の日ごと。古い順）、sizes：getStockForecast().sizes（rows に 日付・出荷可能）、today。
    在庫推移は基幹の「引当可能数」なので、見通しのうち引当済を引いた「出荷可能」の日ごとの増え減りを、最後の実績の本数に足す
    （見通しの本数そのものは置場の本数が元で、基幹とは水準がちがう）。今月末まで。

@@ -49,6 +49,40 @@ const SP = '/tmp/claude-0/-home-user-GAS-/302da6aa-62eb-5fdd-b3ab-d0a545e5e7fd/s
   const el = await page.$('[data-trend-fc="50kg"]'); if (el) await el.scrollIntoViewIfNeeded();
   await page.screenshot({ path: SP + '/trend_fc.png' });
   await b.close();
+
+  console.log('■ 作り置きが無いとき・置場の推移（12/18 2枚目のスクショ）');
+  const FC = { error: null, today: '2026-12-18', until: '2026-12-31', sizes: [
+    { size: '50kg', rows: rows(3000, 50).filter((r) => r.日付 <= '2026-12-31').map((r) => ({ 日付: r.日付, 出荷可能: r.出荷可能, 在庫: r.出荷可能 + 1000 + 20 * (Number(r.日付.slice(8)) - 18) })) },
+    { size: '20kg', rows: rows(800, -10).filter((r) => r.日付 <= '2026-12-31').map((r) => ({ 日付: r.日付, 出荷可能: r.出荷可能, 在庫: r.出荷可能 + 500 })) }] };
+  const data2 = {}; Object.keys(REPLY).forEach((k) => { data2[k] = REPLY[k](); });
+  data2.getInventoryTrendData = { updated: 'x', error: null, sheetUrl: 'x', latest: { 日付: '2026-12-17', 総本数: 2000 }, change: null, days, bySizeLatest: {} };
+  data2.getInventoryForecast = FC;
+  data2.getYardDailyTotals = { days: [{ 日付: '2026-12-16', 合計: 6772, '50kg': 6373, '20kg': 228 }, { 日付: '2026-12-17', 合計: 4854, '50kg': 4306, '20kg': 387 }] };
+  const b2 = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
+  const p2 = await (await b2.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })).newPage();
+  const errs2 = []; p2.on('pageerror', (e) => errs2.push(String(e)));
+  await p2.addInitScript((d) => { function mk() { let ok = null; const px = new Proxy({}, { get(t, fn) {
+    if (fn === 'withSuccessHandler') return (f) => { ok = f; return px; }; if (fn === 'withFailureHandler') return () => px;
+    if (!(fn in d)) return undefined; return () => { setTimeout(() => { if (ok) ok(d[fn]); }, 0); return px; }; } }); return px; }
+    window.google = { script: { get run() { return mk(); }, host: {} } }; }, data2);
+  await p2.goto('file://' + SP + '/trend_fc_page.html'); await p2.waitForTimeout(1500);
+  await p2.click('[data-tab="prod"]'); await p2.waitForTimeout(300);
+  await p2.$eval('[data-sub="actuals"]', (e) => e.click()); await p2.waitForTimeout(800);
+  chk('★作り置きが無くても、見通しを取りに行って点線を出す', await p2.locator('[data-trend-fc="50kg"] polyline[stroke-dasharray]').count() === 1);
+  const ro2 = await p2.evaluate(() => (document.querySelector('[data-trend-readout]') || {}).innerText || '');
+  chk('月末の予測は「出荷可能」の増え減り（50kg 1500＋650）', /50kg 2,150/.test(ro2), ro2);
+  await p2.$eval('[data-sub="trend"]', (e) => e.click()); await p2.waitForTimeout(500);
+  const op = p2.locator('button:visible', { hasText: '在庫の推移（置場・日ごと）' }).first();
+  if (await op.count() && !(await p2.locator('[data-yard-trend-diff]:visible').count())) { await op.click(); await p2.waitForTimeout(400); }
+  chk('開いた置場の推移が画面に出ている', await p2.locator('[data-yard-trend-diff]:visible').count() === 1);
+  chk('★置場の推移（合計・50kg・20kg）にも点線', await p2.locator('[data-trend-fc="合計"] polyline[stroke-dasharray]').count() === 1 && await p2.locator('[data-trend-fc="20kg"] polyline[stroke-dasharray]').count() >= 1);
+  const yd = await p2.locator('[data-yard-trend-diff]:visible').first().innerText().catch(() => '');
+  // 置場は「在庫」の増え減り：50kg は 1日 +70（出荷可能 +50 と 在庫の差 +20）、20kg は −10 → 合計 4854 ＋ 13×60 ＝ 5634
+  chk('★置場は見通しの「在庫」の増え減り（月末の合計 5,634）', /月末（12\/31）の予測 合計 5,634/.test(yd), yd);
+  chk('画面のエラーなし', errs2.length === 0, errs2);
+  await p2.evaluate(() => { const e = [...document.querySelectorAll('[data-yard-trend-diff]')].find((x) => x.offsetParent); if (e) e.scrollIntoView(); });
+  await p2.screenshot({ path: SP + '/trend_fc_yard.png' });
+  await b2.close();
   console.log('\n===== ' + pass + ' PASS / ' + fail + ' FAIL =====');
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.log('ERROR', e); process.exit(1); });
