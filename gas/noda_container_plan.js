@@ -13,7 +13,7 @@
 
 var CTNR_CONFIG = {
   FOLDER_ID: '1LIoFjRBw4E7U_GkBm_S_SGMCI_9p0VG1',   // '010_コンテナ予定表
-  CACHE: 'containerPlan3',   // 12/18 引当済みを足した
+  CACHE: 'containerPlan4',   // 12/21 指図書と計画表の二重数えを直した
   TTL: 3600,   // 12/16 先読み（30分おき）でも作る
   MONTHS: 2                                          // 新しい月から何か月ぶん出すか（月末は翌月の表が来るので2つ）
 };
@@ -97,6 +97,16 @@ function ctnr_region_(name) {
 }
 function ctnr_alloc_(days, orders, plan) {
   var base = function (z) { return String(z || '').replace(/\s*3P$/i, ''); };
+  /* ★ 12/21 落合さん「25日おかしくない？」：指図書が出た注文（26-30817 50本）を計画表の引当でも数えて 100 になっていた。
+     計画表の引当数からは、同じ依頼No・サイズで指図書に出た本数を引く（残りがあれば分納のぶんとして計画表で当てる） */
+  var done = {};
+  (orders || []).forEach(function (o) { if (o && o.qty > 0) { var k = o.no + '|' + base(o.size); done[k] = (done[k] || 0) + o.qty; } });
+  plan = (plan || []).map(function (o) {
+    if (!o) return o;
+    var k = o.no + '|' + base(o.size), q = (o.qty || 0) - (done[k] || 0);
+    if (done[k]) done[k] = Math.max(0, done[k] - (o.qty || 0));
+    return q > 0 ? Object.assign({}, o, { qty: q }) : null;
+  });
   (days || []).forEach(function (d) {
     var pool = {};   // 行き先 → [{ no, size, qty, dest, src }]
     var add = function (o, src) {
