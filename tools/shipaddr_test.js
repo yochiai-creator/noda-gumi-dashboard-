@@ -25,7 +25,9 @@ function build(rows, texts, props0) {
     getLastRow: () => (store.length === 0 ? 1 : store.length + 1),
     getLastColumn: () => 25, getMaxColumns: () => 26, setFrozenRows: () => {},
     getParent: () => ss,
+    getDataRange: () => { sb.__full++; return { getValues: () => [sb.SHIP_ACT_CONFIG.HEADERS].concat(store.map((x) => x.slice())) }; },
     getRange: (r, c, nr, nc) => ({
+      getValue: () => store[r - 2][c - 1],
       getValues: () => store.slice(r - 2, r - 2 + nr).map((x) => x.slice(c - 1, c - 1 + nc)),
       setValues: (v) => {
         v.forEach((row, i) => row.forEach((val, j) => { store[r - 2 + i][c - 1 + j] = val; }));
@@ -62,7 +64,7 @@ function build(rows, texts, props0) {
     CacheService: { getScriptCache: () => ({ get: () => null, put: () => {}, remove: () => {} }) },
     JSON, Object, Number, String, Math, Date, RegExp, Array, parseInt, isNaN, Boolean, Error,
   };
-  sb.__logs = []; sb.__store = store; sb.__props = props; sb.__reads = reads;
+  sb.__logs = []; sb.__store = store; sb.__props = props; sb.__reads = reads; sb.__full = 0;
   vm.createContext(sb);
   for (const f of ['noda_common_cache.js', 'noda_ship_actuals_engine.js']) {
     vm.runInContext(fs.readFileSync(GAS + f, 'utf8'), sb);
@@ -138,6 +140,35 @@ console.log('■ 索引を作る');
   check('リンクの形', s.shipact_fileUrl_('F2') === 'https://drive.google.com/file/d/F2/view');
   check('日付は M/D にする', s.shipact_shortDate_('2026-09-14') === '9/14', s.shipact_shortDate_('2026-09-14'));
   check('日付が無ければnull', s.shipact_shortDate_('') === null);
+}
+
+console.log('■ シートの丸読みは1回の実行で1度だけ（12/22「軽く」）');
+{
+  const s = build([mkAct({ fileId: 'F1', no: '26-1', date: '2026-12-10', qty: 2, code: '1', pre: 'HEP', a: 1, b: 2 })], {});
+  s.shipact_index_(); s.shipact_values_(); s.shipact_values_(); s.getShippingActualsSummary_uncached_();
+  check('★索引・月次・ほかで1回', s.__full === 1, String(s.__full));
+  s.shipact_appendRows_(s.shipact_getSheet_(), []);
+  check('書くものが無ければ捨てない', (s.shipact_values_(), s.__full === 1));
+  s.shipact_forgetMemo_(); s.shipact_values_();
+  check('書いたあとは読み直す', s.__full === 2, String(s.__full));
+}
+
+console.log('■ 検算が合わない指図書を少しずつ読み直す（12/22「精度あげて」）');
+{
+  const T = (q, a, b) => '数量:\n\n' + q + '\n\n(ゴムリング1本用)\n\n容器No:\n\nHER' + a + '\n\n\\~ HER' + b + '\n\n' + q + ' 本\n\n容器No\n\nHER' + a + ' \\~ HER' + b;
+  const bad = (id, no, date, qty, a, b, chk) => { const r = mkAct({ fileId: id, no, ver: 1, date, qty, code: '1', pre: 'HER', a, b }); r[11] = b - a + 1; r[12] = chk || '不一致'; return r; };
+  const s = build([bad('F1', '26-1', '2026-12-10', 1, 10001, 10003), bad('F2', '26-11108', '2026-12-24', 1, 10201, 10280), bad('F3', '26-3', '2026-12-20', 5, 30001, 30005, '一致'),
+    bad('F4', '26-60612', '2026-12-30', 1, 27253, 27263), bad('F5', '26-5', '2026-12-01', 9, 50001, 50003)],
+    { F1: T(3, 10001, 10003), F2: T(80, 10201, 10280), F3: T(9, 30001, 30009), F4: T(11, 27253, 27263), F5: '数量:\n\n9\n\nHER50001 ~ HER50003' });
+  const r = s.shipact_autoReread_(60000);
+  check('★範囲は合っていて数量だけ違う行も直す（26-11108 1→80・一致）', s.__store[1][10] === 80 && s.__store[1][12] === '一致', JSON.stringify(s.__store[1].slice(10, 18)));
+  check('★新しい出荷希望日から', s.__reads[0] === 'F2', JSON.stringify(s.__reads));
+  check('一致の行・人が確かめた行は読まない', !s.__reads.includes('F3') && !s.__reads.includes('F4'));
+  check('良くならない行は書かない（数量 9・範囲 3本）', s.__store[4][10] === 9 && s.__store[4][12] === '不一致');
+  check('直した行は2回読んで確かめている', s.__reads.filter((x) => x === 'F2').length === 2);
+  check('数えた結果', r.見た === 3 && r.直した === 2, JSON.stringify(r));
+  const n = s.__reads.length; s.shipact_autoReread_(60000); const n2 = s.__reads.length; s.shipact_autoReread_(60000);
+  check('★直らないPDFは2回でやめる', n2 === n + 1 && s.__reads.length === n2, [n, n2, s.__reads.length].join());
 }
 
 console.log('■ 容器番号の範囲に取込日時を持つ（12/16 出し直しを見分ける）');

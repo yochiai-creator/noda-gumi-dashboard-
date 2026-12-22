@@ -290,10 +290,10 @@ console.log('■ 索引は版でまとめずに全部の行の範囲を持つ');
     row({ fileId: 'F3', 依頼No: '26-60619', 枝番: 0, バージョン: 3, サイズ: '50kg', 数量: 57,
           検算: '一致', 容器接頭辞: 'HEP', 容器No開始: 54901, 容器No終了: 54957 }),
   ];
-  s.SHIPACT_INDEX_MEMO_ = null;
+  s.shipact_forgetMemo_();
   s.shipact_getSheet_ = () => ({
     getLastRow: () => rows.length + 1,
-    getRange: () => ({ getValues: () => rows }),
+    getDataRange: () => ({ getValues: () => [HEAD].concat(rows) }),
   });
   const idx = s.shipact_index_();
   if (idx.error) console.log('   索引のエラー:', idx.error);

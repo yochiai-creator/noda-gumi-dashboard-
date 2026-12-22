@@ -227,7 +227,7 @@ function getContainerPlan(force) {
         var ds = out.days.filter(function (d) { return d.date >= from; });
         if (ds.length) {
           var pref = function (a) { return typeof work_pref_ === 'function' ? work_pref_(a) : ''; };
-          var wo = work_orders_(shipact_getSheet_().getDataRange().getValues(), from, ds[ds.length - 1].date);
+          var wo = work_orders_(shipact_values_(), from, ds[ds.length - 1].date);
           // ★ 12/18 「下の字なに？」：崩れた出荷先名は写しの名前、それも無ければ「（名前が読めません）」
           try { work_applyCopyNames_(wo, work_copyEntriesAll_()); } catch (eN) { /* 名前は元のまま */ }
           work_hideGarbled_(wo);

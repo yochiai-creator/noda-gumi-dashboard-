@@ -558,8 +558,7 @@ function work_dayKey_(offset) {
 function getShipProgressBase(force) {
   return nc_cached_(WORK_CONFIG.BASE_CACHE, force === true, WORK_CONFIG.BASE_TTL, function () {
     var from = work_dayKey_(-WORK_CONFIG.PAST_DAYS), to = work_dayKey_(WORK_CONFIG.NEXT_DAYS);
-    var sheet = shipact_getSheet_();
-    var orders = work_orders_(sheet.getDataRange().getValues(), from, to);
+    var orders = work_orders_(shipact_values_(), from, to);
     var entries = [];
     try { entries = ychk_entries_('50k'); } catch (e) { Logger.log('チェックの状態が読めない: ' + e); }
     /* ★ 12/4 落合さん「20kgのチェックも進捗に」：20kg・30kg は ◆チェック完了 にフォルダがあるときだけ

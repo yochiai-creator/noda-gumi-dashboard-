@@ -190,10 +190,10 @@ function getShippingActualsSummary_uncached_() {
   try {
     var sheet = shipact_getSheet_();
     data.sheetUrl = sheet.getParent().getUrl();
-    var last = sheet.getLastRow();
-    if (last < 2) return data;
+    var all = shipact_values_();
+    if (all.length < 2) return data;
 
-    var values = sheet.getRange(2, 1, last - 1, SHIP_ACT_CONFIG.HEADERS.length).getValues();
+    var values = all.slice(1);
     data.rowCount = values.length;
 
     var H = {};
@@ -307,6 +307,12 @@ function harvestDailyData() {
   // ★ ここから先は「残り時間があれば」。GASの実行上限は6分なので、
   //   5分を越えないところで打ち切る（途中で切られるより自分で止める）。
   var left = function () { return 5 * 60 * 1000 - (Date.now() - dailyStarted); };
+
+  // ★ 12/22 検算が合わない指図書を、新しいものから45秒ぶんだけ読み直す（あとの処理の時間を残す）
+  if (left() > 150 * 1000) {
+    try { out.reread = shipact_autoReread_(45 * 1000); }
+    catch (err) { out.reread = { error: String(err) }; Logger.log('指図書の読み直しで例外: ' + String(err)); }
+  }
 
   // 容器の機種マスタ（在庫照会CSVは毎朝入る）。CSVを1本読むだけなので軽い。
   try {
@@ -496,6 +502,7 @@ function shipact_appendRows_(sheet, rows) {
   if (!rows || rows.length === 0) return;
   sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, SHIP_ACT_CONFIG.HEADERS.length)
        .setValues(rows);
+  shipact_forgetMemo_();
 }
 
 // ===== 内部：ルート→年→月 とフォルダを辿り、月フォルダを古い順に並べる =====
@@ -705,10 +712,96 @@ function shipact_parseText_(text) {
     out.rangeQty = list[list.length - 1] - list[0] + 1;
   }
 
+  // ★ 12/22 数量と範囲が合わないときだけ、指図書の中の3か所を照らし合わせて決め直す
+  if (out.qty == null || out.rangeQty == null || out.qty !== out.rangeQty) {
+    var rc = shipact_reconcile_(text);
+    if (rc) {
+      out.qty = rc.qty; out.prefix = rc.prefix;
+      out.cnoStart = rc.start; out.cnoEnd = rc.end; out.rangeQty = rc.qty;
+      out.照合 = true;
+    }
+  }
+
   var ad = shipact_parseAddress_(text);
   if (ad) { out.addr = ad.addr; out.pref = ad.pref; out.city = ad.city; }
 
   return out;
+}
+
+/**
+ * 数量と容器番号の範囲を、指図書の中の別々の場所を照らし合わせて決める（純関数）。
+ *
+ * ★ 12/22 落合さん「処理をもっと精度あげて」。12月の「不一致」30件のうち11枚をPDFと見比べたら、
+ *   文字の読み違いより「拾う場所の間違い」が多かった。
+ *     26-11108   「ゴムリング1本用」（支給品の注意書き）を数量 1本 と数えていた（本当は 80）
+ *     26-50648(8) 最後のページ「出荷依頼書 別紙」の備考にある、ほかの版の分も含む13本の番号まで拾い、
+ *                 83856 の1本だけなのに 83821〜83856 にしていた
+ *     26-11134(2) 数量「11」が「1 1」と読まれて 1本 になっていた
+ *     26-20508   HER09268 の 0 が O と読まれて番号を1つしか拾えていなかった
+ * ★ 指図書には同じことが3か所に書いてある
+ *     (ア) 数量の欄・「NN 本」  (イ) 容器No「A 〜 B」（表紙と対比表）  (ウ) 対比表の1本ずつの番号
+ *   (ア)の数と(イ)の幅が同じで、(ウ)の番号がその範囲をおおむね埋めている組だけを採る。
+ *   決め手が足りない・同じ強さの組が2つあるときは null（今までの読みのまま、不一致として残す）。
+ * @return {{qty, prefix, start, end}|null}
+ */
+function shipact_reconcile_(text) {
+  var body = String(text || '');
+  var cut = body.search(/出荷依[^\n]{1,4}\s*別/);
+  if (cut > 100) body = body.substring(0, cut);
+
+  // 容器番号（O は 0 とみなす。6桁以上続くものは縦棒の読み違いなので捨てる）
+  var toks = [], m, re = /([A-Z]{2,4}?) ?([0-9O]{5})(?![0-9O])/g;
+  while ((m = re.exec(body)) !== null) {
+    toks.push({ p: m[1].slice(-3), n: Number(m[2].replace(/O/g, '0')), at: m.index, end: re.lastIndex });
+  }
+  var pc = {}, prefix = null;
+  toks.forEach(function (t) { pc[t.p] = (pc[t.p] || 0) + 1; if (!prefix || pc[t.p] > pc[prefix]) prefix = t.p; });
+  toks = toks.filter(function (t) { return t.p === prefix; });
+  if (!toks.length) return null;
+  var seen = {};
+  toks.forEach(function (t) { seen[t.n] = (seen[t.n] || 0) + 1; });
+
+  // (ア) 数量の候補 → 出た回数
+  var qv = {};
+  var vote = function (v) { if (v > 0 && v <= SHIP_ACT_CONFIG.MAX_PLAUSIBLE_QTY) qv[v] = (qv[v] || 0) + 1; };
+  re = /[数數]\s*[量籃][ \t]*[:：]?\s*(?:\(\s*Tel[^)]*\)\s*)?(\d{1,4}(?: \d{1,2})?)(?![\d\-\/.,])/gi;
+  while ((m = re.exec(body)) !== null) vote(Number(m[1].replace(/ /g, '')));
+  re = /(^|[^\d\-(（])(\d{1,4})[ \t]*本(?![用の分])/g;
+  while ((m = re.exec(body)) !== null) vote(Number(m[2]));
+
+  // (イ) 範囲の候補 → 出た回数
+  var rv = {};
+  for (var i = 0; i + 1 < toks.length; i++) {
+    var a = toks[i], b = toks[i + 1], gap = body.substring(a.end, b.at);
+    if (b.n < a.n || gap.length > 80) continue;
+    if (!/[~〜～]/.test(gap) && !/容器\s*(?:N?\s*[oO0]|№|N[oO0]?)\s*[:：]?\s*$/.test(body.substring(Math.max(0, a.at - 12), a.at))) continue;
+    var rk = a.n + '-' + b.n;
+    rv[rk] = (rv[rk] || 0) + 1;
+  }
+
+  // 「〜」が読み落とされる紙がある（26-11269）ので、対比表に続けて並ぶ番号のかたまり（抜け3つまで）も候補にする
+  var ns = Object.keys(seen).map(Number).sort(function (x, y) { return x - y; });
+  for (var h = 0, j = 0; h < ns.length; h = j + 1) {
+    for (j = h; j + 1 < ns.length && ns[j + 1] - ns[j] <= 4; j++) { /* かたまりの終わりまで */ }
+    if (j - h >= 2) { var ck = ns[h] + '-' + ns[j]; rv[ck] = (rv[ck] || 0) + 1; }
+  }
+
+  var best = null, tie = false;
+  Object.keys(rv).forEach(function (k) {
+    var p = k.split('-'), s = Number(p[0]), e = Number(p[1]), w = e - s + 1, n = 0;
+    if (w > SHIP_ACT_CONFIG.MAX_PLAUSIBLE_QTY) return;
+    for (var x = s; x <= e; x++) if (seen[x]) n++;
+    var cover = n / w, votes = qv[w] || 0;
+    // 1〜2本は番号の埋まり方では確かめられない（端が2つあれば必ず埋まる）ので、範囲が2か所で同じこと
+    var ok = w <= 2 ? (votes >= 1 && rv[k] >= 2)
+      : (votes >= 1 && cover >= 0.7) || (votes >= 2 && rv[k] >= 2) || (rv[k] >= 2 && cover >= 0.95);
+    if (!ok) return;
+    var score = votes + rv[k] + 2 * cover;
+    if (!best || score > best.score) { best = { qty: w, prefix: prefix, start: s, end: e, score: score }; tie = false; }
+    else if (score === best.score) tie = true;
+  });
+  if (!best || tie) return null;
+  return { qty: best.qty, prefix: best.prefix, start: best.start, end: best.end };
 }
 
 /**
@@ -939,6 +1032,7 @@ function repairImplausibleQuantities() {
     sheet.getRange(2, 1, values.length, SHIP_ACT_CONFIG.HEADERS.length).setValues(values);
     nc_forget_('shipActuals');
     nc_forget_('monthlyCombined');
+    shipact_forgetMemo_();
   }
   if (fixed.length > 0) {
     Logger.log('本数の判定をやり直しました。変わった行: ' + fixed.length + '件');
@@ -1196,6 +1290,7 @@ function shipact_fillDestAddresses_(budgetMs) {
     }
     if (ad) {
       sheet.getRange(rowNo, H['住所'] + 1, 1, 3).setValues([[ad.addr, ad.pref, ad.city]]);
+      SHIPACT_VALUES_MEMO_ = null;
       out.filled++;
     } else {
       out.failed++;
@@ -1260,6 +1355,17 @@ function shipact_fixDate_(date, fileName) {
   return !date || String(date).slice(0, 4) !== f.slice(0, 4) ? f : date;
 }
 
+/* ★ 12/22 落合さん「処理をもっと軽く」：実績シート（約4,000行×26列）を、10分おきの先読み1回の中で
+     索引・月次・配車表・進捗・注文の動き・コンテナ予定がそれぞれ丸ごと読んでいた（6回）。
+     1回の実行の中では1度だけ読んで使い回す。シートに書いたら shipact_forgetMemo_ で捨てる。
+     ★ 返した配列は共有なので、書き換えないこと（直して書き戻す関数は自分で読む）。 */
+var SHIPACT_VALUES_MEMO_ = null;
+function shipact_values_() {
+  if (!SHIPACT_VALUES_MEMO_) SHIPACT_VALUES_MEMO_ = shipact_getSheet_().getDataRange().getValues();
+  return SHIPACT_VALUES_MEMO_;
+}
+function shipact_forgetMemo_() { SHIPACT_VALUES_MEMO_ = null; SHIPACT_INDEX_MEMO_ = null; }
+
 function shipact_index_() {
   if (SHIPACT_INDEX_MEMO_) return SHIPACT_INDEX_MEMO_;
   /* ★ ranges は「依頼No_枝番」ごとに1件。byOrder は依頼Noで1件にまとめるので、
@@ -1267,12 +1373,11 @@ function shipact_index_() {
        生産ロットとの突き合わせは全レンジが要るので、別に持つ。 */
   var idx = { byOrder: {}, byDate: {}, addrByCode: {}, ranges: [], rows: 0, error: null };
   try {
-    var sheet = shipact_getSheet_();
-    var last = sheet.getLastRow();
-    if (last >= 2) {
+    var all = shipact_values_();
+    if (all.length >= 2) {
       var H = {};
       SHIP_ACT_CONFIG.HEADERS.forEach(function (h, i) { H[h] = i; });
-      var values = sheet.getRange(2, 1, last - 1, SHIP_ACT_CONFIG.HEADERS.length).getValues();
+      var values = all.slice(1);
       var best = {};   // 依頼No_枝番 → 最新バージョンの1件
       /* ★ 容器番号の範囲は、版でまとめずに全部の行から持つ。
            同じ依頼No・同じ枝番でも、別の容器を載せた指図書が何枚もあることがある。
@@ -1410,6 +1515,8 @@ var SHIPACT_GOOD_CHECK = { '一致': true, 'レンジ採用': true };
    @return { write: bool, 理由: string } */
 function shipact_recheckDecision_(old, fresh, named) {
   if (String(old.開始) === String(fresh.開始) && String(old.終了) === String(fresh.終了)) {
+    // ★ 12/22 範囲は合っていて数量だけ読み違えていた行（26-11108：1→80本）。合うようになったなら書く
+    if (!named && SHIPACT_BAD_CHECK[old.検算] && SHIPACT_GOOD_CHECK[fresh.検算]) return { write: true, 理由: '良くなった' };
     return { write: false, 理由: '変わらず' };
   }
   if (named) return { write: true, 理由: '名指し' };
@@ -1448,6 +1555,66 @@ var SHIPACT_HUMAN_CONFIRMED = {
 /* 人が確かめた依頼Noか（純関数）。年度の有無は問わない。 */
 function shipact_isHumanConfirmed_(依頼No) {
   return !!SHIPACT_HUMAN_CONFIRMED[String(依頼No || '').replace(/^\d{2}-/, '')];
+}
+
+/* ===== 検算が合わない行を、取込のついでに少しずつ読み直す（12/22） =====
+   ★ 「容器Noの範囲を読み直す」は手で実行しないと動かず、不一致の行はずっと残っていた。
+     1時間おきの取込の最後に、新しい出荷希望日のものから、時間のある分だけ読み直す。
+   ★ 書くのは「良くなった」ときだけ、しかも2回の読みが同じ（範囲も本数も）ときだけ。
+   ★ 1つのPDFは SHIPACT_REREAD_MAX 回まで。読み方を直したら PROP の名前の番号を上げると、また全部を見る。
+   ★ 書くのはその行の6マスだけ（シート全体を書き戻すと、読んでいる間に入った変更を消してしまう）。 */
+var SHIPACT_REREAD_PROP = 'shipActuals.reread1';
+var SHIPACT_REREAD_MAX = 2;
+/* 読み直す行を選ぶ（純関数）。→ [{ i（values の添字）, id }]（出荷希望日の新しい順） */
+function shipact_rereadTargets_(values, H, tries) {
+  var out = [];
+  for (var i = 1; i < values.length; i++) {
+    var r = values[i], id = String(r[H['fileId']] || '');
+    if (!id || !SHIPACT_BAD_CHECK[String(r[H['検算']] || '')]) continue;
+    if (shipact_isHumanConfirmed_(r[H['依頼No']]) || (tries[id] || 0) >= SHIPACT_REREAD_MAX) continue;
+    out.push({ i: i, id: id, d: shipact_dateKey_(r[H['出荷希望日']]) || nc_dateText_(r[H['年月']], 'yyyy-MM') });
+  }
+  return out.sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : a.i - b.i; });
+}
+function shipact_autoReread_(budgetMs) {
+  var t0 = Date.now(), out = { 見た: 0, 直した: 0, 残り: 0, 明細: [] };
+  var props = PropertiesService.getScriptProperties(), tries = {}, H = {};
+  try { tries = JSON.parse(props.getProperty(SHIPACT_REREAD_PROP) || '{}') || {}; } catch (e) { tries = {}; }
+  SHIP_ACT_CONFIG.HEADERS.forEach(function (h, i) { H[h] = i; });
+  var sheet = shipact_getSheet_(), values = shipact_values_();
+  var list = shipact_rereadTargets_(values, H, tries);
+  var read = function (id) { return shipact_parseText_(shipact_pdfToText_(DriveApp.getFileById(id))); };
+  for (var n = 0; n < list.length; n++) {
+    if (Date.now() - t0 > budgetMs) break;
+    var id = list[n].id, r = values[list[n].i], row = list[n].i + 1, f = null, p = null, f2 = null, p2 = null;
+    out.見た++;
+    tries[id] = (tries[id] || 0) + 1;
+    try {
+      f = read(id);
+      if (f.cnoStart == null || f.cnoEnd == null) continue;
+      p = shipact_recheckQty_(r[H['数量']], f);
+      var d = shipact_recheckDecision_({ 開始: r[H['容器No開始']], 終了: r[H['容器No終了']], 検算: String(r[H['検算']]) },
+        { 開始: f.cnoStart, 終了: f.cnoEnd, 検算: p.check }, false);
+      if (!d.write) continue;
+      f2 = read(id);
+      p2 = shipact_recheckQty_(r[H['数量']], f2);
+      if (!shipact_readsAgree_(f, f2) || p.qty !== p2.qty) continue;
+      if (String(sheet.getRange(row, H['fileId'] + 1).getValue()) !== id) continue;   // 行がずれていたら書かない
+      sheet.getRange(row, H['数量'] + 1, 1, 3).setValues([[p.qty, f.rangeQty, p.check]]);
+      sheet.getRange(row, H['容器接頭辞'] + 1, 1, 3).setValues([[f.prefix, f.cnoStart, f.cnoEnd]]);
+      out.直した++;
+      out.明細.push(r[H['依頼No']] + '(' + r[H['バージョン']] + ') ' + r[H['数量']] + '本 ' + r[H['容器No開始']] + '〜' + r[H['容器No終了']] +
+        ' → ' + p.qty + '本 ' + f.cnoStart + '〜' + f.cnoEnd);
+    } catch (e1) { Logger.log('読み直しに失敗(' + r[H['依頼No']] + '): ' + String(e1)); }
+  }
+  out.残り = Math.max(0, list.length - out.見た);
+  // もう合っている（一覧に無い）PDFの回数は捨てる
+  var keep = {};
+  values.forEach(function (r) { var id = String(r[H['fileId']] || ''); if (tries[id] && SHIPACT_BAD_CHECK[String(r[H['検算']] || '')]) keep[id] = tries[id]; });
+  if (out.見た) props.setProperty(SHIPACT_REREAD_PROP, JSON.stringify(keep));
+  if (out.直した) { shipact_forgetMemo_(); nc_forget_('shipActuals'); nc_forget_('monthlyCombined'); }
+  Logger.log('検算が合わない指図書の読み直し：見た ' + out.見た + ' / 直した ' + out.直した + ' / 残り ' + out.残り + '\n' + out.明細.join('\n'));
+  return out;
 }
 
 function 容器Noの範囲を読み直す(依頼Noの一覧) {
@@ -1549,7 +1716,7 @@ function 容器Noの範囲を読み直す(依頼Noの一覧) {
     if (changed) {
       sheet.getRange(2, 1, values.length, SHIP_ACT_CONFIG.HEADERS.length).setValues(values);
       nc_forget_('shipActuals');
-      SHIPACT_INDEX_MEMO_ = null;
+      shipact_forgetMemo_();
     }
   } catch (err2) {
     out.error = String(err2);
@@ -1656,7 +1823,7 @@ function 本数の少ない直しを確かめる(揃える) {
   if (changed) {
     sheet.getRange(2, 1, values.length, SHIP_ACT_CONFIG.HEADERS.length).setValues(values);
     nc_forget_('shipActuals');
-    SHIPACT_INDEX_MEMO_ = null;
+    shipact_forgetMemo_();
   }
   return res;
 }
@@ -1728,7 +1895,7 @@ function 数量を元に戻す_今夜の変更() {
   });
   if (戻した) {
     nc_forget_('shipActuals');
-    SHIPACT_INDEX_MEMO_ = null;
+    shipact_forgetMemo_();
   }
   Logger.log('戻した行 ' + 戻した + ' / ' + SHIPACT_REVERT_TONIGHT.length);
 }

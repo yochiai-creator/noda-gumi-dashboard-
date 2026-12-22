@@ -462,7 +462,7 @@ function dgrid_context_() {
   var sz = null;
   try {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
-    sz = work_orders_(shipact_getSheet_().getDataRange().getValues(), dgrid_shiftDate_(today, -21), dgrid_shiftDate_(today, 42));
+    sz = work_orders_(shipact_values_(), dgrid_shiftDate_(today, -21), dgrid_shiftDate_(today, 42));
     work_applyCopyNames_(sz, work_copyEntriesAll_());   // ★ 12/16 崩れた・無い出荷先名は写しのファイル名から
     work_hideGarbled_(sz);   // ★ 12/17 それでも崩れた名前は出さない
   } catch (errS) { Logger.log('配車表：指図書を読めず: ' + String(errS)); }

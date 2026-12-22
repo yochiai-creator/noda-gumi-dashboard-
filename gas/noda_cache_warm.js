@@ -106,6 +106,10 @@ function warm_run_(all) {
   try { builtAt = JSON.parse(props.getProperty(WARM_CONFIG.PROP) || '{}'); } catch (e) { builtAt = {}; }
 
   var report = [];
+  // 実績シートは最初に1度だけ読み、下の処理で使い回す（shipact_values_）。何秒かかるかも残す
+  var tr = Date.now();
+  try { var sv = shipact_values_(); report.push({ name: '実績シートを1回読む', ms: Date.now() - tr, size: sv.length * 1000 }); }
+  catch (eV) { report.push({ name: '実績シートを1回読む', ms: Date.now() - tr, error: String(eV) }); }
   warm_jobs_().forEach(function (job) {
     if (Date.now() - started > WARM_CONFIG.BUDGET_MS) {
       report.push({ name: job.name, skipped: '時間切れ' });
@@ -130,7 +134,35 @@ function warm_run_(all) {
   });
 
   try { props.setProperty(WARM_CONFIG.PROP, JSON.stringify(builtAt)); } catch (e3) { /* 記録だけなので無視 */ }
+  try { warm_saveTiming_(report, Date.now() - started); } catch (e4) { Logger.log('処理時間の記録: ' + String(e4)); }
   return { ms: Date.now() - started, items: report };
+}
+
+/* ★ 12/22 落合さん「処理をもっと軽く」：どれが何秒かかっているかを、実績スプレッドシートの「処理時間」タブに残す。
+     1行＝1つの処理の、いちばん新しい1回（増えていかない）。いちばん下に、その回の合計。 */
+var WARM_TIMING_SHEET = '処理時間';
+/* 前の表に今回ぶんを重ねる（純関数）。skipped は前の行を残す */
+function warm_mergeTiming_(old, report, totalMs, at) {
+  var by = {}, order = [];
+  var put = function (r) { if (!by[r[0]]) order.push(r[0]); by[r[0]] = r; };
+  (old || []).forEach(function (r) { if (r[0] && r[0] !== '1回の合計') put(r); });
+  var n = 0;
+  (report || []).forEach(function (x) {
+    if (x.skipped) return;
+    n++;
+    put([x.name, Math.round((x.ms || 0) / 100) / 10, Math.round((x.size || 0) / 1000), at, x.error || '']);
+  });
+  put(['1回の合計', Math.round(totalMs / 100) / 10, n, at, '3列目はこの回に動いた処理の数']);
+  return order.map(function (k) { return by[k]; });
+}
+function warm_saveTiming_(report, totalMs) {
+  var ss = shipact_getSheet_().getParent();
+  var sh = ss.getSheetByName(WARM_TIMING_SHEET) || ss.insertSheet(WARM_TIMING_SHEET, ss.getSheets().length);
+  var last = sh.getLastRow();
+  var old = last > 1 ? sh.getRange(2, 1, last - 1, 5).getValues() : [];
+  var rows = [['処理', '秒', '大きさ（千文字）', '測った時刻', 'メモ']]
+    .concat(warm_mergeTiming_(old, report, totalMs, Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm:ss')));
+  sh.getRange(1, 1, rows.length, 5).setValues(rows);
 }
 
 /* トリガーが無ければ張る。harvestDailyData の頭で毎時呼ばれる。 */

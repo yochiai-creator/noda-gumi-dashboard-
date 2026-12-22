@@ -327,7 +327,7 @@ function getOrderWatch(force) {
       // ★ 12/12 計画表から消えた注文も（指図書がある・出荷希望日が2週間前から先）
       try {
         // 割り当ては一覧表を読む範囲（今月と前の2か月）の指図書で行い、出すのは2週間前から先
-        var sz = szAll = work_orders_(shipact_getSheet_().getDataRange().getValues(), shpd_oldest_(new Date()), '9999-12-31');
+        var sz = szAll = work_orders_(shipact_values_(), shpd_oldest_(new Date()), '9999-12-31');
         try { work_applyCopyNames_(sz, work_copyEntriesAll_()); } catch (eN) { /* 名前は元のまま */ }   // ★ 12/16
         work_hideGarbled_(sz);   // ★ 12/17 「文字化けしてる」
         var ins = ordw_instructed_(sz, cur, disp, shipDone && shipDone.index, dgrid_shiftDate_(today, -ORDW_CONFIG.SASHIZU_PAST_DAYS), prevOrders);

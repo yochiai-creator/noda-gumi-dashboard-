@@ -66,6 +66,7 @@ function sb(opt) {
   for (const f of ['noda_common_cache.js', 'noda_work.js']) vm.runInContext(fs.readFileSync(GAS + f, 'utf8'), s);
   s.yardGetSpreadsheet_ = () => yardSS;
   s.shipact_getSheet_ = () => actSheet;
+  s.shipact_values_ = () => actSheet.getDataRange().getValues();
   s.YCHK_CONFIG = { STATE_BEFORE: 'チェック前', STATE_DONE: 'チェック済' };
   s.ychk_entries_ = () => o.entries || [];
   s.ychk_entriesUsed_ = (k) => (o.used && o.used[k]) || [];
