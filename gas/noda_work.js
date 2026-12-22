@@ -298,6 +298,8 @@ function work_orders_(values, from, to) {
     // ★ 12/14 容器番号の範囲（引当の案の当たり具合で使う）。読めない・本数と合わないものは付けない
     var w = o.__e - o.__s + 1;
     o.範囲 = o.__pre && o.__s > 0 && w >= 1 && w <= Math.max(o.qty, 1) * 2 ? { p: o.__pre.toUpperCase(), a: o.__s, b: o.__e } : null;
+    // ★ 12/22 容器番号の本数そのもの（数量の読み違い 26-11108「1」・容器番号 10201〜10280＝80本 を配車表の突き合わせで見分ける）
+    o.番号本数 = o.__pre && o.__s > 0 && w >= 1 && w <= 2000 ? w : null;
     delete o.__at; delete o.__pre; delete o.__s; delete o.__e;
     var nm = work_destName_(names, o.destCode, o.addr);
     if (nm) { o.dest = nm; o.destClean = true; }
