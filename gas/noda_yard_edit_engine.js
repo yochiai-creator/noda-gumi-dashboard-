@@ -1096,7 +1096,21 @@ function getYardMapUpdatesBothWithOrderText_uncached_(queries50k, queries20k) {
 
   ['50k', '20k'].forEach(function (sizeKey) {
     var fileId = sizeKey === '50k' ? YARD_EDIT_CONFIG.FILE_ID_50K : YARD_EDIT_CONFIG.FILE_ID_20K;
-    var mapSheet = null;
+    /* ★ 12/23 区画1つごとに「更新用一覧」を全部読み直し、マスタも1マスずつ読んでいた（合わせて200回以上）。
+         どちらも最初に1度だけ読む（マスタは読むだけ） */
+    var refBy = {}, grid = null, texts = {};
+    try {
+      yard_readRefRows_(sizeKey).forEach(function (r) { if (!refBy[String(r.pos)]) refBy[String(r.pos)] = r; });
+      (base[sizeKey] || []).forEach(function (r) {
+        var ref = r && r.found ? refBy[String(r.pos)] : null;
+        if (!ref || !ref.orderNoCellA1) return;
+        if (!grid) grid = SpreadsheetApp.openById(fileId).getSheets()[0].getDataRange().getValues();
+        texts[String(r.pos)] = String(yard_readFromGrid_(grid, String(ref.orderNoCellA1).trim()) || '');
+      });
+      var allNos = [];
+      Object.keys(texts).forEach(function (p) { allNos = allNos.concat(yard_extractOrderNumbers_(texts[p]) || []); });
+      yard_prefetchOrderPdfs_(allNos);
+    } catch (errG) { Logger.log('依頼Noの一括読みでエラー(' + sizeKey + '): ' + String(errG)); }
 
     (base[sizeKey] || []).forEach(function (result) {
       if (!result || !result.found) return;
@@ -1114,11 +1128,8 @@ function getYardMapUpdatesBothWithOrderText_uncached_(queries50k, queries20k) {
 
       result.orders = [];
       try {
-        var row = yard_findRefRow_(sizeKey, result.pos);
-        if (row && row.orderNoCellA1) {
-          if (!mapSheet) mapSheet = SpreadsheetApp.openById(fileId).getSheets()[0];
-          var text = mapSheet.getRange(String(row.orderNoCellA1).trim()).getValue();
-          result.orderNoText = String(text || '');
+        if (texts[String(result.pos)] != null) {
+          result.orderNoText = texts[String(result.pos)];
 
           var nos = yard_extractOrderNumbers_(result.orderNoText);
           var seen = {};
@@ -1255,6 +1266,43 @@ function yard_getCurrentMonthPdfFolderId_() {
 // （念のため取りこぼしを防ぐため）。
 // ★ 複数候補が残った場合はOCR確認ではなく「最終更新日時が一番新しいファイル」を選ぶ
 //   （メタデータだけを見るので高速。再発行された指図書は通常、最新のものが正しい版）。
+/* ★ 12/23 落合さん「処理をもっと軽く」：依頼No 1つにつき最大3回Driveを検索していた（指図書がまだの注文が多いと、配車表だけで100秒を超えた）。
+     先に、まだ覚えていない番号を25個ずつまとめて1回で探し、答え（無かったことも）を覚えておく。
+     そのあと yard_findOrderPdf_ を呼べば、検索せずに返る。まとめ検索が失敗したら覚えないので、今までどおり1つずつ探す。 */
+function yard_prefetchOrderPdfs_(nos) {
+  var uniq = {}, keyOf = function (no) { return 'yardPdf2_' + no; };
+  (nos || []).forEach(function (n) { if (/^[\d\-]{4,}$/.test(String(n))) uniq[n] = true; });
+  var list = Object.keys(uniq);
+  if (!list.length) return 0;
+  var cache = CacheService.getScriptCache();
+  var have = cache.getAll(list.map(keyOf)) || {};
+  var need = list.filter(function (n) { return have[keyOf(n)] == null; });
+  if (!need.length) return 0;
+  var monthId = yard_getCurrentMonthPdfFolderId_();
+  for (var i = 0; i < need.length; i += 25) {
+    var part = need.slice(i, i + 25), put = {};
+    try {
+      var files = ychk_list_('(' + part.map(function (n) { return "name contains '" + n + "'"; }).join(' or ') +
+        ") and mimeType = 'application/pdf' and trashed = false", 'id, name, webViewLink, modifiedTime, parents', 'allDrives');
+      part.forEach(function (n) {
+        var f = yard_pickOrderPdf_(files, n, monthId);
+        put[keyOf(n)] = f ? JSON.stringify({ url: f.webViewLink, date: yard_pdfDateFromName_(f.name) }) : '__NONE__';
+      });
+      cache.putAll(put, 21600);
+    } catch (e) { Logger.log('指図書のまとめ検索でエラー（1つずつ探します）: ' + String(e)); return need.length; }
+  }
+  return need.length;
+}
+/* 見つかったPDFから1つ選ぶ（純関数）。選び方は yard_findOrderPdf_uncached_ と同じ：
+   今月フォルダの指図書 → 指図書 → 何でも、の順で、その中のいちばん新しい更新のもの */
+function yard_pickOrderPdf_(files, no, monthId) {
+  var hit = (files || []).filter(function (f) { return String(f.name || '').indexOf(String(no)) >= 0; });
+  var shiji = hit.filter(function (f) { return f.name.indexOf('指図書') >= 0; });
+  var month = shiji.filter(function (f) { return monthId && (f.parents || []).indexOf(monthId) >= 0; });
+  var pool = month.length ? month : shiji.length ? shiji : hit;
+  return pool.reduce(function (b, f) { return !b || String(f.modifiedTime) > String(b.modifiedTime) ? f : b; }, null);
+}
+
 function yard_findOrderPdf_uncached_(orderNo) {
   try {
     var monthFolderId = yard_getCurrentMonthPdfFolderId_();

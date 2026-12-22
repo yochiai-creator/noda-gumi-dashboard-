@@ -18,6 +18,7 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); }
 function sb() {
   const s = { Logger: { log: () => {} }, JSON, Object, Number, String, Math, Date, Array, isNaN };
   vm.createContext(s);
+  vm.runInContext(fs.readFileSync(GAS + 'noda_common_cache.js', 'utf8'), s);
   vm.runInContext(fs.readFileSync(GAS + 'noda_yard_check.js', 'utf8'), s);
   return s;
 }

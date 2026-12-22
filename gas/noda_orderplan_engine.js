@@ -57,17 +57,14 @@ function getOrderPlanDashboardData_uncached_() {
     error: null
   };
 
-  var tempFileId = null;
   try {
-    var file = ord_getLatestFile_(ORDER_CONFIG.FOLDER_ID);
+    var sortedFiles = ord_getSortedFiles_(ORDER_CONFIG.FOLDER_ID);
+    if (sortedFiles.length === 0) throw new Error('受注出荷計画表PDFが見つかりません');
+    var file = sortedFiles[0].file;
     data.file = file.getName();
 
-    var conv = ord_convertToDoc_(file);
-    tempFileId = conv.id;
-    var body = DocumentApp.openById(conv.id).getBody();
-    var paragraphs = body.getParagraphs(); // PDFの表構造はテーブル化されず、1行=1段落になる
-
-    var orders = ord_parseOrdersFromParagraphs_(paragraphs);
+    var plan = ord_readPlan_(file);
+    var orders = plan.orders;
     var lpOrders = orders.filter(function (o) { return o.name.indexOf('ＬＰガス容器') !== -1; });
     data.totalOrders = orders.length;
     data.recent = lpOrders.slice(0, ORDER_CONFIG.RECENT_COUNT).map(function (o) {
@@ -78,14 +75,13 @@ function getOrderPlanDashboardData_uncached_() {
       return { date: o.date, orderNo: o.orderNo, name: o.name, qty: o.qty, assigned: o.assigned, dest: o.dest };
     });
 
-    data.bySize = ord_parseSummaryFromParagraphs_(paragraphs);
+    data.bySize = plan.bySize;
 
     // 前日比：「前日の計画表には無かったのに、当日の計画表で新しく増えている
     // 依頼No」だけを探して、その本数を合計する（単純な合計本数の引き算だと、
     // 出荷が進んで表から消えた分が混ざり、新規分が見えなくなってしまうため）。
     // 土日はファイル自体が作られないため、「厳密に前日」ではなく「一番新しい
     // ファイルの1つ前のファイル」と比較する（配車エンジンの土日スキップと同じ考え方）。
-    var sortedFiles = ord_getSortedFiles_(ORDER_CONFIG.FOLDER_ID);
     if (sortedFiles.length >= 2) {
       var prevLpOrders = ord_getLpOrdersForFile_(sortedFiles[1].file);
       var prevOrderNos = {};
@@ -101,10 +97,6 @@ function getOrderPlanDashboardData_uncached_() {
     }
   } catch (err) {
     data.error = String(err);
-  } finally {
-    if (tempFileId) {
-      try { Drive.Files.remove(tempFileId); } catch (e) { /* 削除失敗は無視 */ }
-    }
   }
 
   return data;
@@ -137,14 +129,25 @@ function ord_getSortedFiles_(folderId) {
 // ===== 指定したPDFファイルの、LP容器の個別注文一覧（依頼No・本数）を取得する =====
 // （前日比の計算用。依頼No単位で新規注文を検出するために使う）
 function ord_getLpOrdersForFile_(file) {
+  return ord_readPlan_(file).orders.filter(function (o) { return o.name.indexOf('ＬＰガス容器') !== -1; });
+}
+
+/* 計画表のPDF 1つ → { orders: 全部の注文, bySize: 総括表 }。
+   ★ 12/23 落合さん「処理をもっと軽く」：同じ計画表（1日1つ）を、受注出荷計画と注文の動きが30分ごとに2枚ずつ、
+     変わっていなくても毎回文書に変換していた（合わせて100秒ほど）。ファイルと更新日時ごとに6時間覚える。
+     注文が1件も読めなかった答えは覚えない（変換の失敗を6時間引きずらないため）。 */
+function ord_readPlan_(file) {
+  var key = 'ordPlan1_' + file.getId() + '_' + file.getLastUpdated().getTime();
+  var hit = nc_peek_(key);
+  if (hit && hit.orders) return hit;
   var tempFileId = null;
   try {
     var conv = ord_convertToDoc_(file);
     tempFileId = conv.id;
-    var body = DocumentApp.openById(conv.id).getBody();
-    var paragraphs = body.getParagraphs();
-    var orders = ord_parseOrdersFromParagraphs_(paragraphs);
-    return orders.filter(function (o) { return o.name.indexOf('ＬＰガス容器') !== -1; });
+    var paragraphs = DocumentApp.openById(conv.id).getBody().getParagraphs(); // PDFの表構造はテーブル化されず、1行=1段落になる
+    var out = { orders: ord_parseOrdersFromParagraphs_(paragraphs), bySize: ord_parseSummaryFromParagraphs_(paragraphs) };
+    if (out.orders.length) nc_put_(key, out, 21600);
+    return out;
   } finally {
     if (tempFileId) {
       try { Drive.Files.remove(tempFileId); } catch (e) { /* 削除失敗は無視 */ }

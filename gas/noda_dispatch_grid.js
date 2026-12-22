@@ -709,6 +709,18 @@ function dgrid_buildWeek_(ctx, weekOffset) {
   var trucks = dgrid_readTrucks_(values, block);
   var pdfCache = {};   // 同じ依頼Noを週のあいだで何度も検索しない
   var shipIndex = ctx.shipIndex;
+  // ★ 12/23 出荷実績の索引に無い依頼No（指図書がまだ・届いたばかり）は、まとめて1回で探しておく
+  try {
+    var missing = [];
+    trucks.forEach(function (t) {
+      block.days.forEach(function (d) {
+        var tx = dgrid_cellKind_((values[t.row] || [])[d.col]).text;
+        if (!tx || !dgrid_isOrderNoOnly_(tx)) return;
+        (yard_extractOrderNumbers_(tx) || []).forEach(function (no) { if (!(shipIndex && shipIndex.byOrder && shipIndex.byOrder[no])) missing.push(no); });
+      });
+    });
+    yard_prefetchOrderPdfs_(missing);
+  } catch (errF) { Logger.log('配車表：指図書のまとめ検索: ' + String(errF)); }
   data.trucks = trucks.map(function (t) {
     var cells = {};
     block.days.forEach(function (d) {

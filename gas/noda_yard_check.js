@@ -229,12 +229,13 @@ function ychk_norm_(s) {
   try { return String(s || '').normalize('NFKC').replace(/\s/g, ''); } catch (e) { return String(s || ''); }
 }
 
-function ychk_list_(q, fields) {
+/* corpora：フォルダを決めずに探すときは 'allDrives'（省くと、共有ドライブのまだ開いたことの無いファイルが出ないことがある） */
+function ychk_list_(q, fields, corpora) {
   var out = [];
   var token = null;
   do {
     var res = Drive.Files.list({
-      q: q, fields: 'nextPageToken, files(' + fields + ')', pageSize: 1000,
+      corpora: corpora || undefined, q: q, fields: 'nextPageToken, files(' + fields + ')', pageSize: 1000,
       supportsAllDrives: true, includeItemsFromAllDrives: true, pageToken: token || undefined
     });
     (res.files || []).forEach(function (f) { out.push(f); });
@@ -243,8 +244,16 @@ function ychk_list_(q, fields) {
   return out;
 }
 
-/* 親フォルダの直下から、名前（全角半角をそろえて）が一致するフォルダ */
+/* 親フォルダの直下から、名前（全角半角をそろえて）が一致するフォルダ。
+   ★ 12/23 見つかったフォルダの番号は6時間覚える（年・月・サイズのフォルダは動かない。無かったときは覚えない） */
 function ychk_subFolder_(parentId, name) {
+  var key = 'ychkDir1_' + parentId + '_' + ychk_norm_(name), hit = nc_peek_(key);
+  if (hit && hit.id) return hit.id;
+  var id = ychk_subFolder_uncached_(parentId, name);
+  if (id) nc_put_(key, { id: id }, 21600);
+  return id;
+}
+function ychk_subFolder_uncached_(parentId, name) {
   var want = ychk_norm_(name);
   var hits = ychk_list_("'" + parentId + "' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
                         'id, name');
@@ -268,7 +277,15 @@ function ychk_entriesUsed_(sizeKey) {
   return c.used ? c.entries : [];
 }
 
+/* ★ 12/23 落合さん「処理をもっと軽く」：配車表・進捗・注文の動き・コンテナ・ヤードが、先読み1回の中で
+     同じ一覧を14回ほど取りに行っていた。1回の実行の中ではサイズごとに1度だけ取って使い回す。
+     中の entries は共有なので書き換えないこと（配列は毎回新しく渡す）。 */
+var YCHK_MEMO_ = {};
 function ychk_collect_(sizeKey) {
+  var c = YCHK_MEMO_[sizeKey] || (YCHK_MEMO_[sizeKey] = ychk_collect_uncached_(sizeKey));
+  return { entries: c.entries.slice(), used: c.used };
+}
+function ychk_collect_uncached_(sizeKey) {
   var sizeName = YCHK_CONFIG.SIZE_FOLDER[sizeKey];
   if (!sizeName) return { entries: [], used: false };
   var entries = [], used = false;

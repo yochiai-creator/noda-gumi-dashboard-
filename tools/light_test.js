@@ -1,0 +1,97 @@
+// 「処理をもっと軽く」（12/23）のテスト：何度も取りに行っていたものを1回にしても、答えが同じこと。
+const fs = require('fs'), vm = require('vm');
+let pass = 0, fail = 0;
+const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); } else { fail++; console.log('  FAIL ' + n + (e !== undefined ? '  -> ' + JSON.stringify(e) : '')); } };
+function sb(files, extra) {
+  const store = {};
+  const s = Object.assign({ console, Logger: { log() {} },
+    CacheService: { getScriptCache: () => ({ get: (k) => (k in store ? store[k] : null), put: (k, v) => { store[k] = v; }, remove: (k) => { delete store[k]; },
+      getAll: (ks) => { const r = {}; ks.forEach((k) => { if (k in store) r[k] = store[k]; }); return r; }, putAll: (m) => Object.assign(store, m), removeAll() {} }) },
+    Utilities: { formatDate: (d, t, f) => (f === 'yyyy' ? '2026' : f === 'M' ? '12' : '2026-12-23') } }, extra || {});
+  s.__store = store;
+  vm.createContext(s);
+  files.forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), s));
+  return s;
+}
+
+console.log('■ 写しの一覧は、1回の実行でサイズごとに1度だけ');
+{
+  let calls = 0;
+  const s = sb(['noda_common_cache.js', 'noda_yard_check.js']);
+  s.ychk_list_ = (q) => { calls++;
+    if (/folder' and/.test(q)) return ['50Ｋ', '20K', '30K', '2026年', '2027年', '11月', '12月', '1月'].map((n) => ({ id: q.split("'")[1] + '/' + n, name: n }));
+    return [{ id: 'P', name: '26.12.24_26-11108-0(1)_粉河ガス.pdf', description: '', webViewLink: 'u' }]; };
+  const a = s.ychk_collect_('50k'), n1 = calls;
+  const b = s.ychk_collect_('50k'); s.ychk_entries_('50k'); s.ychk_entriesUsed_('50k');
+  chk('★2度目からは取りに行かない', calls === n1 && n1 > 5, [n1, calls]);
+  chk('答えは同じ', JSON.stringify(a) === JSON.stringify(b) && a.entries.length === 1 && a.used === true, a);
+  a.entries.push('x'); chk('受け取った側が配列をいじっても、次に響かない', s.ychk_collect_('50k').entries.length === 1);
+  s.YCHK_MEMO_ = {}; calls = 0; s.ychk_collect_('50k');
+  chk('★別の実行ではフォルダを探し直さない（中のPDFの一覧4回だけ）', calls === 4, calls);
+}
+
+console.log('■ 計画表PDFは、変わらないかぎり1度だけ変換する');
+{
+  let conv = 0, lines = ['出荷希望日： 26/12/24', '26- 11108- 0  ＬＰガス容器50K  80  80  粉河ガス 和歌山県', '26- 99999- 0  バルク  1  0  ほか 東京都'];
+  const s = sb(['noda_common_cache.js', 'noda_orderplan_engine.js'], {
+    DocumentApp: { openById: () => ({ getBody: () => ({ getParagraphs: () => lines.map((t) => ({ getText: () => t })) }) }) },
+    Drive: { Files: { create: () => { conv++; return { id: 'T' }; }, remove() {} } } });
+  const file = (id, t) => ({ getId: () => id, getName: () => id, getBlob: () => ({}), getLastUpdated: () => new Date(t) });
+  const o1 = s.ord_getLpOrdersForFile_(file('A', 1)), o2 = s.ord_getLpOrdersForFile_(file('A', 1));
+  chk('★同じファイルは1回', conv === 1 && JSON.stringify(o1) === JSON.stringify(o2) && o1.length === 1 && o1[0].orderNo === '26-11108', [conv, o1, o2]);
+  s.ord_getLpOrdersForFile_(file('A', 2)); chk('更新されたら読み直す', conv === 2);
+  lines = []; s.ord_getLpOrdersForFile_(file('B', 1)); s.ord_getLpOrdersForFile_(file('B', 1));
+  chk('★1件も読めなかった答えは覚えない', conv === 4, conv);
+}
+
+console.log('■ 指図書はまとめて探す');
+{
+  const qs = [];
+  const s = sb(['noda_common_cache.js', 'noda_yard_edit_engine.js']);
+  s.yard_getCurrentMonthPdfFolderId_ = () => 'DEC';
+  const F = (name, t, p) => ({ name, modifiedTime: t, parents: [p], webViewLink: 'u:' + name });
+  const all = [F('出荷作業指図書_26.12.24_26-11111-0(1).pdf', '2026-12-01', 'DEC'), F('出荷作業指図書_26.12.25_26-11111-0(2).pdf', '2026-12-02', 'DEC'),
+    F('出荷作業指図書_26.11.25_26-11111-0(3).pdf', '2026-12-09', 'NOV'), F('26.12.24_26-22222-0(1)_写し.pdf', '2026-12-03', 'X'), F('出荷作業指図書_26.11.25_26-22222-0(1).pdf', '2026-11-01', 'NOV')];
+  s.ychk_list_ = (q) => { qs.push(q); return all; };
+  s.DriveApp = { searchFiles: () => { throw new Error('1つずつ探しに行った'); } };
+  s.yard_prefetchOrderPdfs_(['11111', '22222', '33333', '11111']);
+  chk('★1回の検索で3つ', qs.length === 1 && /11111.* or .*22222.* or .*33333/.test(qs[0]), qs);
+  chk('★今月フォルダの指図書のうち、いちばん新しいもの', JSON.stringify(s.yard_findOrderPdf_('11111')) === JSON.stringify({ url: 'u:出荷作業指図書_26.12.25_26-11111-0(2).pdf', date: '12/25' }), s.yard_findOrderPdf_('11111'));
+  chk('今月に無ければ、写しより指図書', /出荷作業指図書_26.11.25_26-22222/.test(s.yard_findOrderPdf_('22222').url));
+  chk('★無かったことも覚える（探しに行かない）', s.yard_findOrderPdf_('33333').url === null);
+  s.yard_prefetchOrderPdfs_(['11111', '33333']); chk('覚えていれば検索しない', qs.length === 1);
+  s.yard_prefetchOrderPdfs_(Array.from({ length: 60 }, (_, i) => String(40000 + i))); chk('25個ずつ', qs.length === 4, qs.length);
+  s.ychk_list_ = () => { throw new Error('x'); }; s.yard_prefetchOrderPdfs_(['55555']);
+  chk('まとめ検索が失敗したら覚えない', !('55555' in s.__store) && !Object.keys(s.__store).some((k) => /55555/.test(k)));
+}
+
+console.log('■ ヤードマップは一覧もマスタも1度だけ読む');
+{
+  let refReads = 0, gridReads = 0;
+  const s = sb(['noda_common_cache.js', 'noda_yard_edit_engine.js']);
+  const grid = [['a', 'b', 'c'], ['d', '11111, 22222', 'f'], ['g', 'h', '33333']];
+  s.getYardMapUpdatesBoth = () => JSON.stringify({ '50k': [{ pos: '1', found: true, groupNo: 5 }, { pos: '2', found: true, groupNo: '' }, { pos: '3', found: true, groupNo: 7 }, { found: false }], '20k': [] });
+  s.yard_readRefRows_ = (k) => { refReads++; return k === '50k' ? [{ pos: 1, orderNoCellA1: 'B2' }, { pos: 2, orderNoCellA1: ' C3 ' }, { pos: 3, orderNoCellA1: null }] : []; };
+  s.SpreadsheetApp = { openById: () => ({ getSheets: () => [{ getDataRange: () => { gridReads++; return { getValues: () => grid }; }, getRange: () => { throw new Error('1マスずつ読んだ'); } }] }) };
+  s.yard_prefetchOrderPdfs_ = () => 0;
+  s.yard_findOrderPdf_ = (n) => ({ url: 'u' + n, date: '12/24' });
+  s.ycno_attachToBlocks_ = (b) => b; s.shipact_index_ = () => ({}); s.ychk_attachToBlocks_ = (b) => b; s.ychk_entries_ = () => []; s.ychk_entriesUsed_ = () => [];
+  const r = JSON.parse(s.getYardMapUpdatesBothWithOrderText_uncached_([], []))['50k'];
+  chk('★B2・C3 のマスを正しく読む（隣のマスではない）', r[0].orderNoText === '11111, 22222' && r[1].orderNoText === '33333', r);
+  chk('依頼Noごとの指図書', r[0].orders.map((o) => o.no + o.url).join() === '11111u11111,22222u22222', r[0].orders);
+  chk('依頼Noのセルが無い区画は空', r[2].orderNoText === '' && r[2].orders.length === 0);
+  chk('★一覧はサイズごとに1回・マスタは1回', refReads === 2 && gridReads === 1, [refReads, gridReads]);
+}
+
+console.log('■ 指図書の月フォルダは年からたどる');
+{
+  const D = (name, subs) => ({ getName: () => name, getId: () => name, subs: subs || [], getFoldersByName(n) { const l = this.subs.filter((x) => x.getName() === n); return { hasNext: () => l.length > 0, next: () => l.shift() }; } });
+  const run = (ym, root) => { class FD extends Date { constructor(...a) { if (a.length) super(...a); else super(ym[0], ym[1] - 1, 5); } }
+    const s = sb(['noda_common_cache.js', 'noda_shipping_engine.js'], { DriveApp: { getFolderById: () => root }, Date: FD }); try { return s.ship_getCurrentMonthFolder_().getId(); } catch (e) { return 'なし'; } };
+  const mk = (y, ms) => D(y + '年', ms.map((m) => { const d = D(m + '月'); d.getId = () => y + '-' + m; return d; }));
+  const root = D('root', [mk(2026, [1, 11, 12]), mk(2027, [1])]);
+  chk('12月は 2026年12月', run([2026, 12], root) === '2026-12');
+  chk('★2027年1月は、2026年の「1月」ではなく 2027年1月', run([2027, 1], root) === '2027-1', run([2027, 1], root));
+  chk('★2027年のフォルダがまだ無ければ 2026年12月', run([2027, 1], D('root', [mk(2026, [1, 12])])) === '2026-12');
+}
+console.log('\n===== ' + pass + ' PASS / ' + fail + ' FAIL ====='); process.exit(fail ? 1 : 0);

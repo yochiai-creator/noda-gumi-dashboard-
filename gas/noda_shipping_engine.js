@@ -25,8 +25,8 @@
  */
 
 var SHIP_CONFIG = {
-  // 出荷作業指図書の親フォルダ（この中に「7月」「8月」…という月別サブフォルダがある）
-  FOLDER_PARENT: '11D1iee40EA7UVXqzTeK6KSxSmlb6EfDh',
+  // 出荷作業指図書のいちばん上のフォルダ（この中に「2026年」→「7月」「8月」…）
+  FOLDER_ROOT: '13qWXWwBXgbEO9avO5qlnZ0WHDaMSaYA_',
 
   // ファイル名の正規表現: 出荷作業指図書_YY.MM.DD_依頼No-バージョン(.pdf)
   NAME_PATTERN: /出荷作業指図書_(\d{2})\.(\d{2})\.(\d{2})_(\d+-\d+)-(\d+)(?:\((\d+)\))?\.pdf/i,
@@ -80,17 +80,23 @@ function getShippingDashboardData_uncached_() {
 // ===== 親フォルダの中から「今月」のサブフォルダを自動で見つける =====
 // フォルダ名は「7月」「8月」…という命名。無ければ前月のフォルダにフォールバック
 // （月初でまだ今月フォルダが作られていない場合の保険）。
+// ★ 12/23 「2026年」フォルダを直に見ていたので、2027年1月になると 2026年の「1月」を数えるところだった。
+//   いちばん上のフォルダから 年 → 月 とたどる。
 function ship_getCurrentMonthFolder_() {
-  var parent = DriveApp.getFolderById(SHIP_CONFIG.FOLDER_PARENT);
+  var root = DriveApp.getFolderById(SHIP_CONFIG.FOLDER_ROOT);
+  var at = function (d) {
+    var year = ship_findSubfolderByName_(root, d.getFullYear() + '年');
+    return year ? ship_findSubfolderByName_(year, (d.getMonth() + 1) + '月') : null;
+  };
   var now = new Date();
   var thisMonthName = (now.getMonth() + 1) + '月';
-  var found = ship_findSubfolderByName_(parent, thisMonthName);
+  var found = at(now);
   if (found) return found;
 
-  // フォールバック：前月
+  // フォールバック：前月（1月なら前の年の12月）
   var prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
   var prevMonthName = (prev.getMonth() + 1) + '月';
-  var foundPrev = ship_findSubfolderByName_(parent, prevMonthName);
+  var foundPrev = at(prev);
   if (foundPrev) return foundPrev;
 
   throw new Error('月別フォルダが見つかりません（' + thisMonthName + ' / ' + prevMonthName + ' とも無し）');
@@ -103,25 +109,24 @@ function ship_findSubfolderByName_(parent, name) {
 
 // ===== フォルダ内のPDFをファイル名から解析してリスト化 =====
 function ship_listOrders_(folder) {
-  var files = folder.getFiles();
+  // ★ 12/23 1ファイルずつ名前とURLを聞くと、月末（900枚ほど）は20秒かかる。一覧でまとめてもらう
   var out = [];
-  while (files.hasNext()) {
-    var f = files.next();
-    var name = f.getName();
+  ychk_list_("'" + folder.getId() + "' in parents and trashed = false", 'id, name, webViewLink').forEach(function (f) {
+    var name = f.name;
     var m = SHIP_CONFIG.NAME_PATTERN.exec(name);
-    if (!m) continue;
+    if (!m) return;
     var yy = m[1], mm = m[2], dd = m[3], orderNo = m[4];
     var verMain = parseInt(m[5], 10) || 0;
     var verSub = m[6] ? parseInt(m[6], 10) : 0;
     out.push({
       fileName: name,
-      fileId: f.getId(),
-      url: f.getUrl(),
+      fileId: f.id,
+      url: f.webViewLink,
       date: '20' + yy + '-' + mm + '-' + dd,
       orderNo: orderNo,
       version: verMain * 100 + verSub   // 比較用の合成バージョン値
     });
-  }
+  });
   return out;
 }
 
