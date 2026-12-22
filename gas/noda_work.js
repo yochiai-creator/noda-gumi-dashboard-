@@ -283,7 +283,7 @@ function work_orders_(values, from, to) {
     if (cur && cur.__at > at) return;
     by[key] = {
       key: key, no: r.依頼No, eda: Number(r.枝番) || 0, ver: ver,
-      date: date, size: r.サイズ || '', qty: Number(r.数量) || 0,
+      date: date, size: r.サイズ || '', qty: Number(r.数量) || 0, __raw: Number(r.数量) || 0,
       dest: r.出荷先名 || '', destCode: r.出荷先コード || '', addr: r.住所 || '',
       url: r.fileId ? 'https://drive.google.com/file/d/' + r.fileId + '/view' : null,
       pdfId: r.fileId || null,   // 元の指図書PDF（マークの写真照合の見本に使う）
@@ -294,9 +294,15 @@ function work_orders_(values, from, to) {
   var list = work_dropReissued_(Object.keys(by).map(function (k) { return by[k]; }));
   // ★ 12/13 出荷先名は、同じ出荷先コードのいちばんきれいな名前にそろえる（指図書の読み取りで崩れた名前を出さない）
   var names = work_destNames_(rows);
+  var learned = work_learned_();
   list.forEach(function (o) {
     // ★ 12/14 容器番号の範囲（引当の案の当たり具合で使う）。読めない・本数と合わないものは付けない
     var w = o.__e - o.__s + 1;
+    // ★ 12/22 落合さん「学習して」：検算が合わない指図書で、配車表と合って本数が分かったもの（26-11108 の 1→80）は、覚えた本数にする
+    o.学習キー = work_learnKey_(o.key, o.__raw, o.__pre && o.__s > 0 && w >= 1 && w <= 2000 ? w : null);
+    var L = o.検算 === '不一致' ? learned[o.学習キー] : null;
+    if (L && L.qty > 0) { o.読み = o.qty; o.qty = L.qty; o.検算 = '学習済'; o.学習 = { qty: L.qty, at: L.at || '', from: L.from || '配車表' }; }
+    delete o.__raw;
     o.範囲 = o.__pre && o.__s > 0 && w >= 1 && w <= Math.max(o.qty, 1) * 2 ? { p: o.__pre.toUpperCase(), a: o.__s, b: o.__e } : null;
     // ★ 12/22 容器番号の本数そのもの（数量の読み違い 26-11108「1」・容器番号 10201〜10280＝80本 を配車表の突き合わせで見分ける）
     o.番号本数 = o.__pre && o.__s > 0 && w >= 1 && w <= 2000 ? w : null;
@@ -307,6 +313,45 @@ function work_orders_(values, from, to) {
   return list;
 }
 
+/* ★ 12/22 落合さん「学習して」：指図書の本数の覚え（スクリプトの設定に残す）。
+   キーは 依頼No-枝番(版)・読んだ数量・容器番号の本数。指図書を読み直して数量が変われば、別のキーになって覚えは使われない。 */
+var WORK_LEARN_PROP = 'qtyLearn1';
+var WORK_LEARN_MAX = 500;
+function work_learnKey_(key, rawQty, width) { return String(key) + '|' + (Number(rawQty) || 0) + '|' + (width == null ? '' : Number(width)); }
+var work_learnMemo_ = null;
+function work_learned_() {
+  if (work_learnMemo_) return work_learnMemo_;
+  var m = {};
+  try { m = JSON.parse(PropertiesService.getScriptProperties().getProperty(WORK_LEARN_PROP) || '{}') || {}; } catch (e) { m = {}; }
+  work_learnMemo_ = m;
+  return m;
+}
+/* 覚えを足す（items: [{ k, qty, no, from }]）。同じキーで同じ本数なら何もしない。多すぎたら古いものから捨てる。→ 足した数 */
+function work_saveLearned_(items) {
+  var add = (items || []).filter(function (x) { return x && x.k && x.qty > 0; });
+  if (!add.length) return 0;
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return 0;
+  try {
+    var props = PropertiesService.getScriptProperties(), m = {};
+    try { m = JSON.parse(props.getProperty(WORK_LEARN_PROP) || '{}') || {}; } catch (e) { m = {}; }
+    var now = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'), n = 0;
+    add.forEach(function (x) {
+      if (m[x.k] && m[x.k].qty === x.qty) return;
+      m[x.k] = { qty: x.qty, no: x.no || '', from: x.from || '配車表', at: now };
+      n++;
+    });
+    if (!n) return 0;
+    var ks = Object.keys(m);
+    if (ks.length > WORK_LEARN_MAX) {
+      ks.sort(function (a, b) { return String(m[a].at) < String(m[b].at) ? -1 : 1; });
+      ks.slice(0, ks.length - WORK_LEARN_MAX).forEach(function (k) { delete m[k]; });
+    }
+    props.setProperty(WORK_LEARN_PROP, JSON.stringify(m));
+    work_learnMemo_ = m;
+    return n;
+  } finally { lock.releaseLock(); }
+}
 /* ★ 12/16 落合さん「名前がおかしいのがある」：出荷先コードからきれいな名前が取れなかった指図書（コードも名前も読めず住所だけ、
    コードはあるが崩れた名前しか無い）は、振り分けが付けた写しのファイル名の出荷先（「大崎産業 貴志川」「アストモス都城」）を使う（純関数）。
    entries: ychk_entry_ の配列（dest つき）。orders: work_orders_ の結果（dest・destClean）。→ 直した数 */

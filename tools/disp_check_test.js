@@ -6,7 +6,7 @@ let pass = 0, fail = 0;
 const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); } else { fail++; console.log('  FAIL ' + n + (e !== undefined ? '  -> ' + JSON.stringify(e).slice(0, 600) : '')); } };
 const sb = { Logger: { log() {} }, JSON, Object, Number, String, Math, Date, RegExp, Array, isNaN, isFinite, Boolean, Error, parseInt };
 vm.createContext(sb);
-['noda_ship_ready.js', 'noda_dispatch_engine.js', 'noda_dispatch_grid.js', 'noda_ship_done.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
+['noda_ship_ready.js', 'noda_dispatch_engine.js', 'noda_dispatch_grid.js', 'noda_ship_done.js', 'noda_work.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
 
 const days = [{ col: 2, date: '2026-12-14' }, { col: 3, date: '2026-12-15' }, { col: 4, date: '2026-12-16' }, { col: 5, date: '2026-12-17' },
   { col: 6, date: '2026-12-18' }, { col: 7, date: '2026-12-18' }];
@@ -80,6 +80,18 @@ console.log('■ 先の日・読み違い・30kg（12/16「指示書と合わな
   const k4 = [T('4ｔ平ﾜｲﾄﾞ②', { 6: C('和歌山県紀の川市', 0, 90), 7: C('←11108') })];
   sb.dgrid_check_(k4, days, [{ no: '26-11108', eda: 0, ver: 1, date: '2026-12-18', size: '50kg', qty: 1, 検算: '不一致', 範囲: null, 番号本数: 80 }], null, '2026-12-16');
   chk('どちらとも合わなければ出す（容器番号の本数も添える）', k4[0].cells[6].check.issues.length === 1 && /80本/.test(k4[0].cells[6].check.issues[0]), k4[0].cells[6].check.issues);
+  // ★ 12/22 落合さん「学習して」：配車表と合ったほう（80本）を指図書ごとに覚える
+  const k5 = [T('4ｔ平ﾜｲﾄﾞ②', { 6: C('和歌山県紀の川市', 0, 80), 7: C('←11108') })];
+  sb.dgrid_check_(k5, days, [{ key: '26-11108-0(1)', no: '26-11108', eda: 0, ver: 1, date: '2026-12-18', size: '50kg', qty: 1, 検算: '不一致', 範囲: null, 番号本数: 80 }], null, '2026-12-16');
+  const lr = k5[0].cells[6].check.learn;
+  chk('★合ったほう 80本を覚える（キーは 版・読んだ数量・容器番号の本数）', lr.length === 1 && lr[0].k === '26-11108-0(1)|1|80' && lr[0].qty === 80, lr);
+  const k6 = [T('4ｔ平ﾜｲﾄﾞ②', { 6: C('和歌山県紀の川市', 0, 90), 7: C('←11108') })];
+  sb.dgrid_check_(k6, days, [{ key: '26-11108-0(1)', no: '26-11108', eda: 0, ver: 1, date: '2026-12-18', size: '50kg', qty: 1, 検算: '不一致', 範囲: null, 番号本数: 80 }], null, '2026-12-16');
+  chk('合わなければ覚えない', k6[0].cells[6].check.learn.length === 0);
+  const k7 = [T('4ｔ平ﾜｲﾄﾞ②', { 6: C('和歌山県紀の川市', 0, 90), 7: C('←11108,11109') })];
+  sb.dgrid_check_(k7, days, [{ key: '26-11108-0(1)', no: '26-11108', eda: 0, ver: 1, date: '2026-12-18', size: '50kg', qty: 1, 検算: '不一致', 範囲: null, 番号本数: 80 },
+    { key: '26-11109-0(1)', no: '26-11109', eda: 0, ver: 1, date: '2026-12-18', size: '50kg', qty: 10, 検算: '不一致', 範囲: null, 番号本数: 1 }], null, '2026-12-16');
+  chk('読み違いの指図書が2枚あれば、どれが違うか決められないので覚えない', k7[0].cells[6].check.learn.length === 0, k7[0].cells[6].check);
   const t3 = [T('10ｔ平 ①', { 6: C('愛知県稲沢市', 0, 182), 7: C('←70502,70503') })];
   sb.dgrid_check_(t3, days, [O('70502', 1, '2026-12-18', '50kg', 153), O('70503', 1, '2026-12-18', '30kg', 29)], null, '2026-12-16');
   chk('★30kg は配車表の 50k の欄に入る（153＋29＝182）', t3[0].cells[6].check.s50 === 182 && t3[0].cells[6].check.issues.length === 0, t3[0].cells[6].check);
