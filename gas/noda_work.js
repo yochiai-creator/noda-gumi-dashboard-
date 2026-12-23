@@ -288,6 +288,7 @@ function work_orders_(values, from, to) {
       url: r.fileId ? 'https://drive.google.com/file/d/' + r.fileId + '/view' : null,
       pdfId: r.fileId || null,   // 元の指図書PDF（マークの写真照合の見本に使う）
       検算: String(r.検算 || ''),   // ★ 12/16 数量と容器番号の本数が合うか（不一致なら数量の読み違いのことがある：配車表の確認）
+      __proc: work_procDay_(r.処理日, r.取込日時),
       __at: at, __pre: String(r.容器接頭辞 || '').trim(), __s: Number(r.容器No開始), __e: Number(r.容器No終了)
     };
   });
@@ -306,7 +307,7 @@ function work_orders_(values, from, to) {
     o.範囲 = o.__pre && o.__s > 0 && w >= 1 && w <= Math.max(o.qty, 1) * 2 ? { p: o.__pre.toUpperCase(), a: o.__s, b: o.__e } : null;
     // ★ 12/22 容器番号の本数そのもの（数量の読み違い 26-11108「1」・容器番号 10201〜10280＝80本 を配車表の突き合わせで見分ける）
     o.番号本数 = o.__pre && o.__s > 0 && w >= 1 && w <= 2000 ? w : null;
-    delete o.__at; delete o.__pre; delete o.__s; delete o.__e;
+    delete o.__at; delete o.__proc; delete o.__pre; delete o.__s; delete o.__e;
     var nm = work_destName_(names, o.destCode, o.addr);
     if (nm) { o.dest = nm; o.destClean = true; }
   });
@@ -452,6 +453,12 @@ function work_destNames_(rows) {
   return out;
 }
 
+/* 発行日（処理日）。読めなかった行にはファイル名の日（取り込みより先の日）が入っているので '' にする（純関数。shipact_procDay_ と同じ） */
+function work_procDay_(proc, importedAt) {
+  var p = String(proc || '').slice(0, 10), at = String(importedAt || '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(p) && !(at && p > at) ? p : '';
+}
+
 /* 取込日時 → 分（比べる用）。'2026-12-09 9:48:43' も '2026-12-09 16:52' も読む。読めなければ 0 */
 function work_minutes_(s) {
   var m = /(\d{4})-(\d{1,2})-(\d{1,2})[ T]+(\d{1,2}):(\d{2})/.exec(String(s || ''));
@@ -486,7 +493,10 @@ function work_dropReissued_(orders) {
     g[k].forEach(function (o) {
       if (drop[o.key]) return;
       var end = work_minutes_(o.date + ' 23:59');
-      var later = g[k].filter(function (p) { return p !== o && p.__at - o.__at >= GAP && (!end || p.__at <= end) && String(p.size) === String(o.size); });
+      /* ★ 12/23 落合さん（配車表 12/25 佐伯「指図書 50k 193」。本当は 200）：同じ日に出た分納 26-61180(1)〜(14) が2時間に分かれて取り込まれ、
+           先に入った (11)〜(14) を、あとの 1本・4本 の版と「本数が同じ」で出し直し前と見なして外していた。
+           出し直しなら発行日（処理日）が後になるので、どちらも読めていて後でなければ出し直しとは見ない */
+      var later = g[k].filter(function (p) { return p !== o && p.__at - o.__at >= GAP && (!end || p.__at <= end) && String(p.size) === String(o.size) && !(o.__proc && p.__proc && p.__proc <= o.__proc); });
       if (!later.length) return;
       if (later.some(function (p) { return p.qty === o.qty && p.date >= o.date; })) { drop[o.key] = true; return; }
       if (ok(o) && orders.some(function (q) {

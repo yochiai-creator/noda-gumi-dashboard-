@@ -596,15 +596,24 @@ function dgrid_check_(trucks, days, sz, list, today, plan) {
       var other = Object.keys(dates).filter(function (x) { return x !== d.date; }).sort();
       if (other.length) issues.push('指図書の出荷日は ' + other.map(md).join('・') + '（配車表は ' + md(d.date) + '）');
       // ★ 12/16 配車表に本数が書いていない便（福安 12/16「↑61120,61134,…」）は本数を比べない（小口などで本数は別の欄）
-      var hasQty = !!(c.q20 || c.q50);
+      /* ★ 12/23 佐伯・寺脇 12/25：行き先は「12/26着」の列、本数 200 は隣の「12/28着」の列（依頼No「←61179…」のマス）に入っている。
+           同じ日に出る隣の列が、この行き先を指す依頼Noだけのマスなら、そこの本数をこの便の本数とする */
+      var cq20 = c.q20 || 0, cq50 = c.q50 || 0;
+      if (!cq20 && !cq50) [[i + 1, '←'], [i - 1, '→']].forEach(function (nb) {
+        var nd = ds[nb[0]], nc = nd && nd.date === d.date ? t.cells[nd.col] : null;
+        if (cq20 || cq50 || !nc || !(nc.q20 || nc.q50) || !dgrid_isOrderNoOnly_(nc.text)) return;
+        var ar = String(nc.text).match(/[←→↖↗↙↘]/g) || [];
+        if (ar.length && ar.every(function (x) { return x === nb[1]; })) { cq20 = nc.q20 || 0; cq50 = nc.q50 || 0; }
+      });
+      var hasQty = !!(cq20 || cq50);
       if (!missing.length && hasQty) {
         // 読み違いかもしれない指図書（検算 不一致）は、多いほう（hi）で合えばそちらを採る
         var lo20 = s20, lo50 = s50;
-        if (h20 !== s20 && (c.q20 || 0) === h20) s20 = h20;
-        if (h50 !== s50 && (c.q50 || 0) === h50) s50 = h50;
+        if (h20 !== s20 && cq20 === h20) s20 = h20;
+        if (h50 !== s50 && cq50 === h50) s50 = h50;
         /* ★ 12/22 落合さん「学習して」：配車表の本数と合ったら、そのとき採ったほう（少ないほう／多いほう）を指図書ごとに覚える。
              分納（(n)付き）は1便の本数が注文の全部ではないので覚えない。読み違いの指図書が1枚のときだけ（2枚以上だとどれが違うか決められない） */
-        if (!partial) [['20kg', c.q20 || 0, lo20, h20], ['50kg', c.q50 || 0, lo50, h50]].forEach(function (x) {
+        if (!partial) [['20kg', cq20, lo20, h20], ['50kg', cq50, lo50, h50]].forEach(function (x) {
           var list = odd[x[0]];
           if (list.length !== 1 || (x[1] !== x[2] && x[1] !== x[3]) || typeof work_learnKey_ !== 'function') return;
           var it = list[0], pick = x[1] === x[3] && x[1] !== x[2] ? it.qp.hi : it.qp.lo;
@@ -612,8 +621,8 @@ function dgrid_check_(trucks, days, sz, list, today, plan) {
         });
         var bad = function (q, sx, hx) { return partial ? q > hx : q !== sx; };
         var maybe = function (sx, hx) { return hx !== sx ? '（検算が合わない指図書あり。容器番号などで数えると ' + hx + '本）' : ''; };
-        if (bad(c.q20 || 0, s20, h20)) issues.push('20kg の本数：配車表 ' + (c.q20 || 0) + '本／指図書 ' + s20 + '本' + (partial ? '（分納）' : '') + maybe(s20, h20));
-        if (bad(c.q50 || 0, s50, h50)) issues.push('50kg の本数：配車表 ' + (c.q50 || 0) + '本／指図書 ' + s50 + '本' + (partial ? '（分納）' : '') + maybe(s50, h50));
+        if (bad(cq20, s20, h20)) issues.push('20kg の本数：配車表 ' + cq20 + '本／指図書 ' + s20 + '本' + (partial ? '（分納）' : '') + maybe(s20, h20));
+        if (bad(cq50, s50, h50)) issues.push('50kg の本数：配車表 ' + cq50 + '本／指図書 ' + s50 + '本' + (partial ? '（分納）' : '') + maybe(s50, h50));
       }
       var lst = null;
       if (list && list.idx && list.dates && list.dates[d.date] && (!list.today || d.date <= list.today) && !missing.length && (!partial || hasQty)) {
@@ -623,7 +632,7 @@ function dgrid_check_(trucks, days, sz, list, today, plan) {
           if (u.size === '20kg') lst.s20 += q; else if (u.size === '50kg' || u.size === '30kg') lst.s50 += q;
         });
         // 分納はその便の本数（配車表）、ほかは指図書の本数が一覧表に載っているはず
-        var w20 = partial ? Math.min(c.q20 || 0, s20) : s20, w50 = partial ? Math.min(c.q50 || 0, s50) : s50;
+        var w20 = partial ? Math.min(cq20, s20) : s20, w50 = partial ? Math.min(cq50, s50) : s50;
         var lbl = partial ? '配車表' : '指図書';
         if (lst.s20 < w20) issues.push('20kg のチェック：作業指示一覧表 ' + lst.s20 + '本／' + lbl + ' ' + w20 + '本');
         if (lst.s50 < w50) issues.push('50kg のチェック：作業指示一覧表 ' + lst.s50 + '本／' + lbl + ' ' + w50 + '本');

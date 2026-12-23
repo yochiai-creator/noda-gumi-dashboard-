@@ -170,6 +170,12 @@ console.log('■ 検算が合わない指図書を少しずつ読み直す（12/
   check('数えた結果', r.見た === 3 && r.直した === 2, JSON.stringify(r));
   const n = s.__reads.length; s.shipact_autoReread_(60000); const n2 = s.__reads.length; s.shipact_autoReread_(60000);
   check('★直らないPDFは2回でやめる', n2 === n + 1 && s.__reads.length === n2, [n, n2, s.__reads.length].join());
+  // 出荷希望日が読めなかった行は、日だけ直す
+  const nd = mkAct({ fileId: 'G1', no: '26-11232', ver: 1, date: '', qty: 50, code: '1', pre: 'HXR', a: 19643, b: 19692 });
+  nd[1] = '出荷作業指図書_26.12.22_26-11232-0(1).pdf'; nd[7] = '2026-12'; nd[12] = '一致'; nd[21] = '2099-12-22 21:49:00';
+  const s2 = build([nd], { G1: '処理日 26/12/22 14:38\n出荷希望日: 板\n2026/12/25\n出荷希望日\n\n2026/12/25' });
+  s2.shipact_autoReread_(60000);
+  check('★出荷希望日 空 → 2026-12-25（本数・番号はさわらない）', s2.__store[0][6] === '2026-12-25' && s2.__store[0][7] === '2026-12' && s2.__store[0][10] === 50 && s2.__store[0][16] === 19643, JSON.stringify(s2.__store[0].slice(0, 18)));
 }
 
 console.log('■ 取り込んだあとで名前が変わった指図書（12/23「指図書が無い：70497(2)」）');

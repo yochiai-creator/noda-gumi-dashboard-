@@ -316,9 +316,9 @@ function harvestDailyData() {
   //   5分を越えないところで打ち切る（途中で切られるより自分で止める）。
   var left = function () { return 5 * 60 * 1000 - (Date.now() - dailyStarted); };
 
-  // ★ 12/22 検算が合わない指図書を、新しいものから45秒ぶんだけ読み直す（あとの処理の時間を残す）
+  // ★ 12/22 検算が合わない指図書を、新しいものから75秒ぶんだけ読み直す（あとの処理の時間を残す）
   if (left() > 150 * 1000) {
-    try { out.reread = shipact_autoReread_(45 * 1000); }
+    try { out.reread = shipact_autoReread_(75 * 1000); }
     catch (err) { out.reread = { error: String(err) }; Logger.log('指図書の読み直しで例外: ' + String(err)); }
   }
 
@@ -499,6 +499,12 @@ function shipact_applyRename_(sheet, row, fileId, oldName, newName) {
   Object.keys(p).forEach(function (h) { sheet.getRange(row, SHIP_ACT_CONFIG.HEADERS.indexOf(h) + 1).setValue(p[h]); });
   shipact_forgetMemo_();
 }
+/* 指図書の発行日（処理日）（純関数）。読めなかった行にはファイル名の日が入っている（取り込みより先の日になる）ので '' にする */
+function shipact_procDay_(proc, importedAt) {
+  var p = shipact_dateKey_(proc) || '', at = nc_dateText_(importedAt, 'yyyy-MM-dd').slice(0, 10);
+  return p && at && p > at ? '' : p;
+}
+
 /* 取り消された指図書か（純関数） */
 function shipact_isCancelled_(fileName) { return /【\s*取消\s*】/.test(String(fileName || '')); }
 
@@ -692,8 +698,7 @@ function shipact_parseText_(text) {
     out.gnoEnd = m[2] ? Number(m[2]) : Number(m[1]);
   }
 
-  m = /出荷希望日\s*[:：]?\s*(\d{4})\/(\d{2})\/(\d{2})/.exec(text);
-  if (m) out.shipDate = m[1] + '-' + m[2] + '-' + m[3];
+  out.shipDate = shipact_shipDateOf_(text, out.procDate);
 
   m = /刻印月[\s\S]{0,20}?(\d{4})\/(\d{2})/.exec(text);
   if (m) out.stampMonth = m[1] + '-' + m[2];
@@ -754,6 +759,35 @@ function shipact_parseText_(text) {
   if (ad) { out.addr = ad.addr; out.pref = ad.pref; out.city = ad.city; }
 
   return out;
+}
+
+/* 出荷希望日（純関数）。★ 12/23 落合さん（配車表 12/25 金田「指図書の出荷日は 12/22」）：26-11232 の出し直しは表紙の
+   「出荷希望日: 2026/12/25」の並びが崩れて読めず、ファイル名の日（＝発行日 12/22）を出荷日にしていた。
+   同じ日は対比表・別紙にもあるので、見出しのすぐ後ろで読めなければ、紙の中の日付（年4桁/月/日。発行日・別紙は年2桁で書いてある）を数えて決める。
+   処理日の1か月前〜200日後に入らない日（年の読み違い・マークの作成日）は使わない。同じ数の日が2つあれば決めない（null） */
+function shipact_shipDateOf_(text, procDate) {
+  var t = String(text || ''), m;
+  var day = function (s) { return Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 86400000; };
+  var ok = function (s) {
+    if (+s.slice(5, 7) < 1 || +s.slice(5, 7) > 12 || +s.slice(8, 10) < 1 || +s.slice(8, 10) > 31) return false;
+    if (!procDate) return true;
+    var d = day(s) - day(procDate);
+    return d >= -31 && d <= 200;
+  };
+  m = /出荷希望日\s*[:：]?\s*(\d{4})\/(\d{2})\/(\d{2})/.exec(t);
+  var head = m ? m[1] + '-' + m[2] + '-' + m[3] : null;
+  if (head && ok(head)) return head;
+  var votes = {}, add = function (s) { if (ok(s)) votes[s] = (votes[s] || 0) + 1; };
+  var re = /(^|[^\d\/])(20\d{2})\/(\d{2})\/(\d{2})(?![\d\/])/g;
+  while ((m = re.exec(t)) !== null) add(m[2] + '-' + m[3] + '-' + m[4]);
+  re = /出荷希望日[^\d]{0,40}(\d{2})\/(\d{2})\/(\d{2})(?![\d\/])/g;
+  while ((m = re.exec(t)) !== null) add('20' + m[1] + '-' + m[2] + '-' + m[3]);
+  var best = null, tie = false;
+  Object.keys(votes).forEach(function (k) {
+    if (!best || votes[k] > votes[best]) { best = k; tie = false; } else if (votes[k] === votes[best]) tie = true;
+  });
+  if (best && !tie && (procDate || votes[best] >= 2)) return best;
+  return head;   // 決められなければ今までどおり（年だけ違うときは、使うところでファイル名の年に直す）
 }
 
 /**
@@ -1441,11 +1475,11 @@ function shipact_index_() {
           var prevR = rangeSeen[rk];
           if (prevR) {
             if (rAt && String(rAt) >= String(prevR.at || '')) {
-              prevR.at = rAt; prevR.fileId = fileId;
+              prevR.at = rAt; prevR.fileId = fileId; prevR.proc = shipact_procDay_(r[H['処理日']], rAt);
               if (rDate) prevR.date = rDate;
             }
           } else {
-            rangeSeen[rk] = { no: no, prefix: rp, a: ra, b: rb, at: rAt,
+            rangeSeen[rk] = { no: no, prefix: rp, a: ra, b: rb, at: rAt, proc: shipact_procDay_(r[H['処理日']], rAt),
                               date: rDate,
                               size: String(r[H['サイズ']] || ''),
                               qty: Number(r[H['数量']]) || 0,
@@ -1603,14 +1637,18 @@ function shipact_isHumanConfirmed_(依頼No) {
    ★ 書くのはその行の6マスだけ（シート全体を書き戻すと、読んでいる間に入った変更を消してしまう）。 */
 var SHIPACT_REREAD_PROP = 'shipActuals.reread1';
 var SHIPACT_REREAD_MAX = 2;
-/* 読み直す行を選ぶ（純関数）。→ [{ i（values の添字）, id }]（出荷希望日の新しい順） */
-function shipact_rereadTargets_(values, H, tries) {
+/* 読み直す行を選ぶ（純関数）。→ [{ i（values の添字）, id, only日 }]（出荷希望日の新しい順）。
+   検算が合わない行と、出荷希望日が読めなかった行（since 'yyyy-MM-dd' からあとに取り込んだもの。only日＝日だけ直す） */
+function shipact_rereadTargets_(values, H, tries, since) {
   var out = [];
   for (var i = 1; i < values.length; i++) {
     var r = values[i], id = String(r[H['fileId']] || '');
-    if (!id || !SHIPACT_BAD_CHECK[String(r[H['検算']] || '')] || shipact_isCancelled_(r[H['ファイル名']])) continue;
-    if (shipact_isHumanConfirmed_(r[H['依頼No']]) || (tries[id] || 0) >= SHIPACT_REREAD_MAX) continue;
-    out.push({ i: i, id: id, d: shipact_dateKey_(r[H['出荷希望日']]) || nc_dateText_(r[H['年月']], 'yyyy-MM') });
+    if (!id || shipact_isCancelled_(r[H['ファイル名']])) continue;
+    var bad = !!SHIPACT_BAD_CHECK[String(r[H['検算']] || '')], day = shipact_dateKey_(r[H['出荷希望日']]);
+    var noDay = !day && !!since && nc_dateText_(r[H['取込日時']], 'yyyy-MM-dd').slice(0, 10) >= since;
+    if (!bad && !noDay) continue;
+    if ((bad && !noDay && shipact_isHumanConfirmed_(r[H['依頼No']])) || (tries[id] || 0) >= SHIPACT_REREAD_MAX) continue;
+    out.push({ i: i, id: id, only日: noDay, d: day || shipact_fixDate_('', r[H['ファイル名']]) || nc_dateText_(r[H['年月']], 'yyyy-MM') });
   }
   return out.sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : a.i - b.i; });
 }
@@ -1620,7 +1658,8 @@ function shipact_autoReread_(budgetMs) {
   try { tries = JSON.parse(props.getProperty(SHIPACT_REREAD_PROP) || '{}') || {}; } catch (e) { tries = {}; }
   SHIP_ACT_CONFIG.HEADERS.forEach(function (h, i) { H[h] = i; });
   var sheet = shipact_getSheet_(), values = shipact_allValues_();   // 行番号に使うので、取消も抜かない
-  var list = shipact_rereadTargets_(values, H, tries);
+  var since = Utilities.formatDate(new Date(Date.now() - 40 * 864e5), 'Asia/Tokyo', 'yyyy-MM-dd');
+  var list = shipact_rereadTargets_(values, H, tries, since);
   var read = function (id) { return shipact_parseText_(shipact_pdfToText_(DriveApp.getFileById(id))); };
   for (var n = 0; n < list.length; n++) {
     if (Date.now() - t0 > budgetMs) break;
@@ -1629,6 +1668,15 @@ function shipact_autoReread_(budgetMs) {
     tries[id] = (tries[id] || 0) + 1;
     try {
       f = read(id);
+      if (list[n].only日) {
+        if (!f.shipDate || shipact_fixDate_(f.shipDate, r[H['ファイル名']]) !== f.shipDate) continue;
+        f2 = read(id);
+        if (f2.shipDate !== f.shipDate || String(sheet.getRange(row, H['fileId'] + 1).getValue()) !== id) continue;
+        sheet.getRange(row, H['出荷希望日'] + 1, 1, 2).setValues([[f.shipDate, f.shipDate.slice(0, 7)]]);
+        out.直した++;
+        out.明細.push(r[H['依頼No']] + '(' + r[H['バージョン']] + ') 出荷希望日 空 → ' + f.shipDate);
+        continue;
+      }
       if (f.cnoStart == null || f.cnoEnd == null) continue;
       p = shipact_recheckQty_(r[H['数量']], f);
       var d = shipact_recheckDecision_({ 開始: r[H['容器No開始']], 終了: r[H['容器No終了']], 検算: String(r[H['検算']]) },
@@ -1648,7 +1696,7 @@ function shipact_autoReread_(budgetMs) {
   out.残り = Math.max(0, list.length - out.見た);
   // もう合っている（一覧に無い）PDFの回数は捨てる
   var keep = {};
-  values.forEach(function (r) { var id = String(r[H['fileId']] || ''); if (tries[id] && SHIPACT_BAD_CHECK[String(r[H['検算']] || '')]) keep[id] = tries[id]; });
+  shipact_rereadTargets_(values, H, {}, since).forEach(function (x) { if (tries[x.id]) keep[x.id] = tries[x.id]; });
   if (out.見た) props.setProperty(SHIPACT_REREAD_PROP, JSON.stringify(keep));
   if (out.直した) { shipact_forgetMemo_(); nc_forget_('shipActuals'); nc_forget_('monthlyCombined'); }
   Logger.log('検算が合わない指図書の読み直し：見た ' + out.見た + ' / 直した ' + out.直した + ' / 残り ' + out.残り + '\n' + out.明細.join('\n'));

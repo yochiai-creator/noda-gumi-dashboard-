@@ -328,7 +328,9 @@ function ycno_conflicts_(ranges, fromDate) {
    入込場 20k <38> に 26-11245 と2つ付いて見えた。
    同じ依頼No-枝番・同じサイズで、あとから（20分より後に）・前の出荷日までに取り込まれた範囲があるとき、前の範囲は
      ・重なっている　・本数が同じ（出荷希望日は同じか先）　・別の注文があとからその番号を使っている
-   なら外す。あとから足された分（本数がちがい、番号も重ならない）では外さない。取込日時が無い範囲はそのまま残す。 */
+   なら外す。あとから足された分（本数がちがい、番号も重ならない）では外さない。取込日時が無い範囲はそのまま残す。
+   ★ 12/23 本数が同じ・番号を使っている、のほうは、あとの指図書の発行日（proc）が前より後のときだけ。同じ日に出た分納が
+     2時間に分かれて取り込まれ、同じ1本どうしを出し直しと見なして 26-61180 の7本を外していた */
 var YCNO_REISSUE_GAP = 20;
 function ycno_atMin_(s) {
   var m = /(\d{4})-(\d{1,2})-(\d{1,2})[ T]+(\d{1,2}):(\d{2})/.exec(String(s || ''));
@@ -349,7 +351,8 @@ function ycno_latest_(ranges) {
       return j !== i && at[j] && at[j] - at[i] >= GAP && (!end || at[j] <= end) && String(rs[j].size || '') === String(s.size || '');
     });
     if (!later.length) return true;
-    if (later.some(function (j) { return ov(rs[j], s) || (Number(rs[j].qty) === Number(s.qty) && String(rs[j].date || '') >= String(s.date || '')); })) return false;
+    if (later.some(function (j) { return ov(rs[j], s) || (Number(rs[j].qty) === Number(s.qty) && String(rs[j].date || '') >= String(s.date || '') && !(s.proc && rs[j].proc && rs[j].proc <= s.proc)); })) return false;
+    if (later.every(function (j) { return s.proc && rs[j].proc && rs[j].proc <= s.proc; })) return true;   // 同じ日に出たものどうし
     return !rs.some(function (q, j) { return key(q) !== key(s) && at[j] && at[j] - at[i] >= GAP && String(q.date || '') >= String(s.date || '') && ov(q, s); });
   });
 }

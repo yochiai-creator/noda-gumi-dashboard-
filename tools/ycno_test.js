@@ -337,6 +337,10 @@ console.log('■ 出し直しで番号が変わった古い版は使わない（
     ok({ no: '26-70409', eda: '0', prefix: 'HEP', a: 73387, b: 73400, date: '2026-12-21', size: '50kg', at: '2026-12-19 14:48:27' }),
   ];
   chk('★あとから足された分（本数ちがい・番号も別）では前の範囲を外さない', s.ycno_latest_(S).length === 2, s.ycno_latest_(S));
+  // ★ 12/23 同じ日に出た分納（26-61180）は、取り込みが2時間ずれても・本数が同じでも外さない
+  const P = (ver, a, q, at, proc) => ({ no: '26-61180', eda: '0', ver, prefix: 'HEP', a, b: a + q - 1, qty: q, size: '50kg', date: '2026-12-25', at, proc });
+  chk('★同じ発行日どうしは残す', s.ycno_latest_([P(14, 84822, 1, '2026-12-18 13:51:56', '2026-12-18'), P(1, 84757, 1, '2026-12-18 15:51:33', '2026-12-18')]).length === 2);
+  chk('発行日が後なら前の版を外す', s.ycno_latest_([P(1, 84822, 1, '2026-12-18 13:51:56', '2026-12-18'), P(2, 84757, 1, '2026-12-19 15:51:33', '2026-12-19')]).length === 1);
   chk('★重なりは無くなる', s.ycno_conflicts_(X, '2026-12-16').length === 0, s.ycno_conflicts_(X, '2026-12-16'));
   const out = s.ycno_attachToBlocks_({ '50k': [], '20k': [{ found: true, pos: 38, rangeStart: 20401, rangeEnd: 20450, orders: [] }] },
     { ranges: X, byOrder: {} }, '2026-12-16');
