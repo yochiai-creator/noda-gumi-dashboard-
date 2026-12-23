@@ -28,6 +28,7 @@ function build(rows, texts, props0) {
     getDataRange: () => { sb.__full++; return { getValues: () => [sb.SHIP_ACT_CONFIG.HEADERS].concat(store.map((x) => x.slice())) }; },
     getRange: (r, c, nr, nc) => ({
       getValue: () => store[r - 2][c - 1],
+      setValue: (v) => { store[r - 2][c - 1] = v; },
       getValues: () => store.slice(r - 2, r - 2 + nr).map((x) => x.slice(c - 1, c - 1 + nc)),
       setValues: (v) => {
         v.forEach((row, i) => row.forEach((val, j) => { store[r - 2 + i][c - 1 + j] = val; }));
@@ -169,6 +170,27 @@ console.log('■ 検算が合わない指図書を少しずつ読み直す（12/
   check('数えた結果', r.見た === 3 && r.直した === 2, JSON.stringify(r));
   const n = s.__reads.length; s.shipact_autoReread_(60000); const n2 = s.__reads.length; s.shipact_autoReread_(60000);
   check('★直らないPDFは2回でやめる', n2 === n + 1 && s.__reads.length === n2, [n, n2, s.__reads.length].join());
+}
+
+console.log('■ 取り込んだあとで名前が変わった指図書（12/23「指図書が無い：70497(2)」）');
+{
+  const N = (d, no, v, c) => '出荷作業指図書_26.' + d + '_' + no + '-0(' + v + ')' + (c ? '【取消】' : '') + '.pdf';
+  const mk = (id, name, no, ver, date, qty) => { const r = mkAct({ fileId: id, no, ver, date, qty, code: '1', pre: 'HEP', a: 92651 + ver * 100, b: 92650 + ver * 100 + qty }); r[1] = name; r[7] = date.slice(0, 7); return r; };
+  const s = build([mk('F1', N('12.15', '26-70497', 2), '26-70497', 2, '2026-12-15', 42), mk('F2', N('12.16', '26-70497', 4), '26-70497', 4, '2026-12-15', 50),
+    mk('F3', N('12.23', '26-61189', 1), '26-61189', 1, '2026-12-23', 200), mk('F4', N('12.23', '26-61189', 2), '26-61189', 2, '2026-12-23', 200)], {});
+  const now = { F1: N('12.15', '26-70497', 2), F2: N('12.23', '26-70497', 4), F3: N('12.23', '26-61189', 1, true), F4: N('12.23', '26-61189', 2) };
+  s.shipact_listMonthFolders_ = () => [{ key: '2099-12', folder: { getFiles: () => { const l = Object.keys(now).map((id) => ({ getId: () => id, getName: () => now[id] })); return { hasNext: () => l.length > 0, next: () => l.shift() }; } } }];
+  check('変わる前は 61189 が2枚', s.shipact_index_().ranges.filter((r) => r.no === '26-61189').length === 2);
+  const r = s.harvestShippingActuals();
+  check('★名前の日付が変わったら、出荷希望日も直す（12/15 → 12/23）', s.__store[1][6] === '2026-12-23' && s.__store[1][7] === '2026-12' && s.__store[1][1] === now.F2, JSON.stringify(s.__store[1].slice(0, 9)));
+  check('変わっていない指図書はそのまま（12/15）', s.__store[0][6] === '2026-12-15');
+  check('★【取消】は名前だけ写し、日は変えない', s.__store[2][1] === now.F3 && s.__store[2][6] === '2026-12-23');
+  check('2件だけ・エラーなし', r.renamed.length === 2 && !r.error, JSON.stringify(r));
+  const rs = s.shipact_index_().ranges;
+  check('★【取消】は数えない（61189 は版2 だけ）', rs.filter((x) => x.no === '26-61189').map((x) => x.fileId).join() === 'F4', JSON.stringify(rs));
+  check('行番号に使うほうには残っている（行がずれない）', s.shipact_allValues_().length === 5 && s.shipact_values_().length === 4);
+  check('★70497(4) は 12/23 の指図書として引ける', (s.shipact_index_().byDate['2026-12-23'] || []).some((e) => e.no === '26-70497'), JSON.stringify(s.shipact_index_().byDate));
+  const r2 = s.harvestShippingActuals(); check('2度目は何もしない', r2.renamed.length === 0);
 }
 
 console.log('■ 容器番号の範囲に取込日時を持つ（12/16 出し直しを見分ける）');

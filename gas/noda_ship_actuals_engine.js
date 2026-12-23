@@ -90,7 +90,7 @@ function harvestShippingActuals() {
 
   var result = {
     started: Utilities.formatDate(new Date(started), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm:ss'),
-    scannedMonths: [], added: 0, skipped: 0, failed: 0,
+    scannedMonths: [], added: 0, skipped: 0, failed: 0, renamed: [],
     timeUp: false, allDone: false, errors: [], error: null
   };
 
@@ -121,6 +121,12 @@ function harvestShippingActuals() {
         }
         var file = files.next();
         var name = file.getName();
+        // ★ 12/23 取り込んだあとで名前が変わったもの（出荷日の変更・【取消】）をシートに写す
+        var was = known[file.getId()];
+        if (was && was.name && was.name !== name && /出荷作業指図書/.test(name)) {
+          try { shipact_applyRename_(sheet, was.row, file.getId(), was.name, name); result.renamed.push(was.name + ' → ' + name); was.name = name; }
+          catch (eR) { Logger.log('名前の変更を写せない(' + name + '): ' + String(eR)); }
+        }
         var nm = SHIP_ACT_CONFIG.NAME_PATTERN.exec(name);
         if (!nm) { continue; }                       // 指図書以外のファイルは対象外
         if (known[file.getId()]) { result.skipped++; continue; }
@@ -153,6 +159,10 @@ function harvestShippingActuals() {
     }
 
     if (buffer.length > 0) shipact_appendRows_(sheet, buffer);
+    if (result.renamed.length) {
+      nc_forget_('shipActuals'); nc_forget_('monthlyCombined');
+      Logger.log('名前の変わった指図書 ' + result.renamed.length + '件\n' + result.renamed.join('\n'));
+    }
     result.allDone = !result.timeUp;
     result.elapsedSec = Math.round((Date.now() - started) / 1000);
     result.doneMonths = doneMonths.slice().sort();
@@ -472,15 +482,35 @@ function shipact_getSheet_() {
   return sheet;
 }
 
-// ===== 内部：既に取り込んだ fileId の集合を作る =====
+/* ★ 12/23 落合さん（配車表 12/23「指図書が無い：70497(2)」。実物は 26-70497(4) 50本で、あった）
+   紙に印刷された出荷希望日（12/15）は変わらず、Drive のファイル名だけが 26.12.16 → 26.12.23 と直されていた。
+   出し直しで要らなくなった版は、名前の終わりに【取消】が付く（26-70499-0(1)〜(3)【取消】.pdf）。
+   取り込みは1度きりで名前を見直していなかったので、どちらにも気づけなかった。 */
+/* 名前の変わり方から、シートに書く値を決める（純関数）。→ { ファイル名, 出荷希望日?, 年月? }。日付の部分が変わったときだけ日を直す */
+function shipact_renamePatch_(oldName, newName) {
+  var day = function (n) { var m = /_(\d{2})\.(\d{2})\.(\d{2})_/.exec(String(n || '')); return m ? '20' + m[1] + '-' + m[2] + '-' + m[3] : ''; };
+  var out = { ファイル名: newName }, d = day(newName);
+  if (d && d !== day(oldName)) { out.出荷希望日 = d; out.年月 = d.slice(0, 7); }
+  return out;
+}
+function shipact_applyRename_(sheet, row, fileId, oldName, newName) {
+  if (String(sheet.getRange(row, 1).getValue()) !== String(fileId)) throw new Error('行がずれている');
+  var p = shipact_renamePatch_(oldName, newName);
+  Object.keys(p).forEach(function (h) { sheet.getRange(row, SHIP_ACT_CONFIG.HEADERS.indexOf(h) + 1).setValue(p[h]); });
+  shipact_forgetMemo_();
+}
+/* 取り消された指図書か（純関数） */
+function shipact_isCancelled_(fileName) { return /【\s*取消\s*】/.test(String(fileName || '')); }
+
+// ===== 内部：既に取り込んだ fileId → { row, name } =====
 function shipact_readFileIdSet_(sheet) {
   var set = {};
   var last = sheet.getLastRow();
   if (last < 2) return set;
-  var ids = sheet.getRange(2, 1, last - 1, 1).getValues();
+  var ids = sheet.getRange(2, 1, last - 1, 2).getValues();
   for (var i = 0; i < ids.length; i++) {
     var v = ids[i][0];
-    if (v) set[String(v)] = true;
+    if (v) set[String(v)] = { row: i + 2, name: String(ids[i][1] || '') };
   }
   return set;
 }
@@ -1288,7 +1318,7 @@ function shipact_fillDestAddresses_(budgetMs) {
     }
     if (ad) {
       sheet.getRange(rowNo, H['住所'] + 1, 1, 3).setValues([[ad.addr, ad.pref, ad.city]]);
-      SHIPACT_VALUES_MEMO_ = null;
+      SHIPACT_VALUES_MEMO_ = null; SHIPACT_LIVE_MEMO_ = null;
       out.filled++;
     } else {
       out.failed++;
@@ -1358,11 +1388,21 @@ function shipact_fixDate_(date, fileName) {
      1回の実行の中では1度だけ読んで使い回す。シートに書いたら shipact_forgetMemo_ で捨てる。
      ★ 返した配列は共有なので、書き換えないこと（直して書き戻す関数は自分で読む）。 */
 var SHIPACT_VALUES_MEMO_ = null;
+var SHIPACT_LIVE_MEMO_ = null;
+/* 取り消された指図書（【取消】）を除いたもの。数えるときはこちら（行の位置はシートとずれる） */
 function shipact_values_() {
+  if (!SHIPACT_LIVE_MEMO_) {
+    var c = SHIP_ACT_CONFIG.HEADERS.indexOf('ファイル名');
+    SHIPACT_LIVE_MEMO_ = shipact_allValues_().filter(function (r, i) { return i === 0 || !shipact_isCancelled_(r[c]); });
+  }
+  return SHIPACT_LIVE_MEMO_;
+}
+/* シートそのまま（添字＋1 が行番号）。行に書き戻すときはこちら */
+function shipact_allValues_() {
   if (!SHIPACT_VALUES_MEMO_) SHIPACT_VALUES_MEMO_ = shipact_getSheet_().getDataRange().getValues();
   return SHIPACT_VALUES_MEMO_;
 }
-function shipact_forgetMemo_() { SHIPACT_VALUES_MEMO_ = null; SHIPACT_INDEX_MEMO_ = null; }
+function shipact_forgetMemo_() { SHIPACT_VALUES_MEMO_ = null; SHIPACT_LIVE_MEMO_ = null; SHIPACT_INDEX_MEMO_ = null; }
 
 function shipact_index_() {
   if (SHIPACT_INDEX_MEMO_) return SHIPACT_INDEX_MEMO_;
@@ -1568,7 +1608,7 @@ function shipact_rereadTargets_(values, H, tries) {
   var out = [];
   for (var i = 1; i < values.length; i++) {
     var r = values[i], id = String(r[H['fileId']] || '');
-    if (!id || !SHIPACT_BAD_CHECK[String(r[H['検算']] || '')]) continue;
+    if (!id || !SHIPACT_BAD_CHECK[String(r[H['検算']] || '')] || shipact_isCancelled_(r[H['ファイル名']])) continue;
     if (shipact_isHumanConfirmed_(r[H['依頼No']]) || (tries[id] || 0) >= SHIPACT_REREAD_MAX) continue;
     out.push({ i: i, id: id, d: shipact_dateKey_(r[H['出荷希望日']]) || nc_dateText_(r[H['年月']], 'yyyy-MM') });
   }
@@ -1579,7 +1619,7 @@ function shipact_autoReread_(budgetMs) {
   var props = PropertiesService.getScriptProperties(), tries = {}, H = {};
   try { tries = JSON.parse(props.getProperty(SHIPACT_REREAD_PROP) || '{}') || {}; } catch (e) { tries = {}; }
   SHIP_ACT_CONFIG.HEADERS.forEach(function (h, i) { H[h] = i; });
-  var sheet = shipact_getSheet_(), values = shipact_values_();
+  var sheet = shipact_getSheet_(), values = shipact_allValues_();   // 行番号に使うので、取消も抜かない
   var list = shipact_rereadTargets_(values, H, tries);
   var read = function (id) { return shipact_parseText_(shipact_pdfToText_(DriveApp.getFileById(id))); };
   for (var n = 0; n < list.length; n++) {

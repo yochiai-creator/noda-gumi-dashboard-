@@ -1244,3 +1244,4 @@ clasp deploy -i AKfycbwxqaHutswueMr_P_FEKqcIl9i0ffPGv_AMxTFRIMFFuLJKgYeawNDa-GNs
   - ヤードマップは「更新用一覧」もマスタも1度だけ読む（区画ごとに読み直していた）。`yard_parseA1_` は 0 始まりなので、値を取るときは `yard_readFromGrid_` を使う。
   - 「指図書」の月フォルダは いちばん上 → 年 → 月 とたどる（「2026年」に固定で、2027年1月に 2026年1月を数えるところだった）。
 - ★ 12/23 在庫の上のカード「undefined か所」：野外置場の合計の問い合わせが1回失敗すると、前の数字を消して undefined を出していた。`fetchYardCap` は前の数字を残し、3秒後・10秒後に取り直す。全部の問い合わせが失敗しても undefined・NaN を出さないことを `tools/fail_view_test.js` で全タブ見る。
+- ★ 12/23 配車表「指図書が無い：70497(2)」：予定が変わると、紙の出荷希望日はそのままで Drive のファイル名の日付だけが直される。要らなくなった版には名前に【取消】が付く。1時間おきの取込で、取込済みでも名前を見比べ、変わっていればファイル名（日付が変わったときは出荷希望日・年月も）をシートに写す（`shipact_applyRename_`）。【取消】は `shipact_values_` が除く。行番号が要るときは `shipact_allValues_`。

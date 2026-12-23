@@ -1297,6 +1297,9 @@ function yard_prefetchOrderPdfs_(nos) {
    今月フォルダの指図書 → 指図書 → 何でも、の順で、その中のいちばん新しい更新のもの */
 function yard_pickOrderPdf_(files, no, monthId) {
   var hit = (files || []).filter(function (f) { return String(f.name || '').indexOf(String(no)) >= 0; });
+  // ★ 12/23 【取消】の付いた古い版は、ほかにあれば選ばない
+  var liveOnes = hit.filter(function (f) { return f.name.indexOf('【取消】') < 0; });
+  if (liveOnes.length) hit = liveOnes;
   var shiji = hit.filter(function (f) { return f.name.indexOf('指図書') >= 0; });
   var month = shiji.filter(function (f) { return monthId && (f.parents || []).indexOf(monthId) >= 0; });
   var pool = month.length ? month : shiji.length ? shiji : hit;

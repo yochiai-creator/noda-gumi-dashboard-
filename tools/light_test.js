@@ -59,6 +59,7 @@ console.log('■ 指図書はまとめて探す');
   chk('★今月フォルダの指図書のうち、いちばん新しいもの', JSON.stringify(s.yard_findOrderPdf_('11111')) === JSON.stringify({ url: 'u:出荷作業指図書_26.12.25_26-11111-0(2).pdf', date: '12/25' }), s.yard_findOrderPdf_('11111'));
   chk('今月に無ければ、写しより指図書', /出荷作業指図書_26.11.25_26-22222/.test(s.yard_findOrderPdf_('22222').url));
   chk('★無かったことも覚える（探しに行かない）', s.yard_findOrderPdf_('33333').url === null);
+  chk('★【取消】の付いた版は、ほかにあれば開かない', s.yard_pickOrderPdf_([F('出荷作業指図書_26.12.23_26-61189-0(1)【取消】.pdf', '2026-12-17', 'DEC'), F('出荷作業指図書_26.12.23_26-61189-0(2).pdf', '2026-12-16', 'DEC')], '61189', 'DEC').name.indexOf('(2)') > 0);
   s.yard_prefetchOrderPdfs_(['11111', '33333']); chk('覚えていれば検索しない', qs.length === 1);
   s.yard_prefetchOrderPdfs_(Array.from({ length: 60 }, (_, i) => String(40000 + i))); chk('25個ずつ', qs.length === 4, qs.length);
   s.ychk_list_ = () => { throw new Error('x'); }; s.yard_prefetchOrderPdfs_(['55555']);
