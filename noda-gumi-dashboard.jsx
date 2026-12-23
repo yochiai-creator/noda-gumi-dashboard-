@@ -7102,6 +7102,23 @@ export default function App() {
     sp.call(google.script.run.withSuccessHandler(sp.ok).withFailureHandler(sp.ng), force === true);
   };
 
+  /* ★ 12/23 落合さん（在庫の上のカードが「—」「undefined か所」）：問い合わせが1回失敗しただけで、前の数字を消していた。
+       失敗したら前の数字を残したまま、3秒後・10秒後に取り直す。3回とも駄目なときだけ、数字が無ければエラーにする */
+  const fetchYardCap = (tries) => {
+    const miss = (msg) => {
+      markLoaded("yardCap");
+      if (tries < 2) { setTimeout(() => fetchYardCap(tries + 1), tries ? 10000 : 3000); return; }
+      setLive((prev) => prev.yardCap && !prev.yardCap.error ? prev : { ...prev, yardCap: { error: msg } });
+    };
+    google.script.run
+      .withSuccessHandler((yc) => {
+        if (!yc || yc.error) { miss(errMsg_(yc && yc.error)); return; }
+        setLive((prev) => ({ ...prev, yardCap: yc })); markLoaded("yardCap");
+      })
+      .withFailureHandler((err) => miss(errMsg_(err)))
+      .getYardCapacitySummary();
+  };
+
   const fetchLiveData = (force) => {
     setNow(new Date());
     // GAS環境(google.script.run が使える)でだけ実データを取りに行く。
@@ -7121,10 +7138,7 @@ export default function App() {
          「在庫・出荷・受注」の数字は今までどおり出る。 */
 
     // 野外置場の合計（KPI用）。シートを読むだけで軽いので、いつも1本で取る
-    google.script.run
-      .withSuccessHandler((yc) => { setLive((prev) => ({ ...prev, yardCap: yc })); markLoaded("yardCap"); })
-      .withFailureHandler((err) => { setLive((prev) => ({ ...prev, yardCap: { error: errMsg_(err) } })); markLoaded("yardCap"); })
-      .getYardCapacitySummary();
+    fetchYardCap(0);
     google.script.run
       .withSuccessHandler((u) => { setLive((prev) => ({ ...prev, yardCapUrl: u })); })
       .withFailureHandler((err) => { setLive((prev) => ({ ...prev, yardCapUrl: { error: errMsg_(err) } })); })
@@ -7350,10 +7364,7 @@ export default function App() {
         if (r && r.ok === false) { window.alert(r.error || "できませんでした"); return; }
         if (done) done();
         fetchYardTab();
-        google.script.run
-          .withSuccessHandler((yc) => setLive((prev) => ({ ...prev, yardCap: yc })))
-          .withFailureHandler(() => {})
-          .getYardCapacitySummary();
+        fetchYardCap(0);
       })
       .withFailureHandler((err) => { setYardSaving(false); window.alert(errMsg_(err)); }));
   };
@@ -7392,10 +7403,7 @@ export default function App() {
         if (done) done();
         fetchYardTab();
         // 上のKPI（合計・満杯の置場）も取り直す
-        google.script.run
-          .withSuccessHandler((yc) => setLive((prev) => ({ ...prev, yardCap: yc })))
-          .withFailureHandler(() => {})
-          .getYardCapacitySummary();
+        fetchYardCap(0);
       })
       .withFailureHandler((err) => {
         setYardSaving(false);
@@ -7740,7 +7748,7 @@ export default function App() {
       ];
     })(),
     stock: (() => {
-      const y = live.yardCap;
+      const y = live.yardCap && !live.yardCap.error ? live.yardCap : null;   // 読めなかったときは「—」（undefined や 0 を出さない）
       const n = (v) => (v == null ? "—" : Number(v).toLocaleString());
       // 満杯(100%以上)が1つでもあれば赤、80%以上だけなら黄。
       const fullTone = y && y.over > 0 ? "alert" : (y && y.nearFull > 0 ? "warn" : "ok");
