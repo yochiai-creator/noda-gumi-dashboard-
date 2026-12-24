@@ -439,7 +439,7 @@ function getContainerPlan(force) {
         sy.rows.forEach(function (r) { var m = r.日付.slice(0, 7); if (m >= prevM && !sd[m]) sd[m] = []; });   // 全部取消の月も予定表が正
         Object.keys(sd).forEach(function (m) {
           seen[m] = true;
-          out.months.push({ month: m, file: 'コンテナ・トラック予定表', url: sy.url, sheet: true, totals: ctnr_totals_(sd[m]) });
+          out.months.push({ month: m, file: '委託品出荷計画', url: sy.url, sheet: true, totals: ctnr_totals_(sd[m]) });
           sd[m].forEach(function (d) { out.days.push(Object.assign({ src: m }, d)); });
         });
       } catch (eS) { out.notes = (out.notes || []).concat('予定表（スプレッドシート）が読めないので、神鋼機器の Excel から出しています'); Logger.log('コンテナ予定：予定表: ' + String(eS)); }

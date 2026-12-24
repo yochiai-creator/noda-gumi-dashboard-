@@ -3,6 +3,7 @@
  * ・「積み方」を選ぶと、台数と本数を「リスト」タブの表から入れる
  * ・日付か行き先を選ぶと、空いている刻印月（日付の月）と状態（予定）を入れる
  * ・「予定」タブを手で直すたびに「変更履歴」へ1行ずつ残し、「更新」に日時を入れる（カレンダーの★）
+ * ・カレンダーの月を選ぶと、タブの名前を「2026年12月分カレンダー」に変える（印刷の PDF の名前が「ファイル名 - タブ名.pdf」なので、月が入る）
  * 列は見出しの名前で探す（列を足したり並べ替えたりしても動く）
  */
 var CTL_MAIN = '予定';
@@ -15,10 +16,26 @@ var CTL_SIZES = ['20kg', '20kg 3P', '50kg', '30kg'];
 
 function onEdit(e) {
   try {
+    ctl_calName_(e);
+  } catch (err) {
+    console.error(err && err.stack || err);
+  }
+  try {
     ctl_record_(e);
   } catch (err) {
     console.error(err && err.stack || err);
   }
+}
+
+/** カレンダーの月（B1）を選んだら、タブの名前に月を入れる */
+function ctl_calName_(e) {
+  if (!e || !e.range) return;
+  var sh = e.range.getSheet();
+  if (!/カレンダー$/.test(sh.getName()) || e.range.getRow() !== 1 || e.range.getColumn() > 2) return;
+  var m = String(sh.getRange(1, 2).getDisplayValue()).trim();
+  if (!/^\d{4}年\d{1,2}月$/.test(m)) return;
+  var name = m + '分カレンダー';
+  if (sh.getName() !== name) sh.setName(name);
 }
 
 function ctl_record_(e) {
