@@ -1,0 +1,26 @@
+「予定」の O1（変更前（自動）の見出し）に入っている式。改行はそのまま貼ってよい。
+
+=LET(x_w,NOW()-3,l_t,'変更履歴'!$A$1:$A,l_k,ARRAYFORMULA(REGEXREPLACE(TO_TEXT('変更履歴'!$C$1:$C)," [月火水木金土日]\(","(")),l_i,'変更履歴'!$D$1:$D,l_v,'変更履歴'!$E$1:$E,l_r,ARRAYFORMULA(ROW('変更履歴'!$A$1:$A)),
+x_keys,ARRAYFORMULA(IF(A2:A="","",TEXT(A2:A,"m/d")&"("&B2:B&") "&C2:C)),
+f_get,LAMBDA(kk,it,IF(kk="","",IFERROR(LET(ff,FILTER(l_v,l_t>=x_w,l_k=kk,l_i=it),"="&INDEX(ff,ROWS(ff))),""))),
+f_qty,LAMBDA(qa,qb,qc,qd,TRIM(IF(N(qa)>0,"20k "&qa&" ","")&IF(N(qb)>0,"3P "&qb&" ","")&IF(N(qc)>0,"50k "&qc&" ","")&IF(N(qd)>0,"30k "&qd,""))),
+VSTACK("変更前（自動）",MAP(A2:A,C2:C,E2:E,F2:F,G2:G,H2:H,I2:I,J2:J,L2:L,N2:N,x_keys,LAMBDA(v_date,v_dest,v_cars,v_mon,v_qa,v_qb,v_qc,v_qd,v_st,v_upd,v_key,
+IF((v_key="")+(N(v_upd)<x_w),"",IF(SUMPRODUCT(--(x_keys=v_key))>1,"（変更履歴を見る）",LET(
+o_d,f_get(v_key,"日付"),o_t,f_get(v_key,"行き先"),
+p_key,IF(o_d&o_t="","",IFERROR(LET(dd,IF(o_d="",v_date,VALUE(MID(o_d,2,20))),TEXT(dd,"m/d")&"("&TEXT(dd,"ddd")&") "&IF(o_t="",v_dest,MID(o_t,2,20))),"")),
+k_old,IF(SUMPRODUCT(--(x_keys=p_key))>0,"",p_key),
+f_old,LAMBDA(it,LET(gg,f_get(k_old,it),IF(gg<>"",gg,f_get(v_key,it)))),
+f_pos,LAMBDA(it,IFERROR(MAX(FILTER(l_r,l_t>=x_w,(l_k=v_key)+(l_k=k_old)*(k_old<>"")>0,l_i=it)),0)),
+h_d,f_old("日付"),h_t,f_old("行き先"),h_c,f_old("台数"),h_m,f_old("刻印月"),h_p,f_old("積み方"),h_a,f_old("20kg"),h_b,f_old("20kg 3P"),h_e,f_old("50kg"),h_f,f_old("30kg"),h_s,f_old("状態"),
+n_p,f_pos("積み方"),
+f_num,LAMBDA(hh,it,vv,zz,IF((hh<>"")*(f_pos(it)>n_p),IFERROR(VALUE(SUBSTITUTE(MID(hh,2,20),",","")),0),IF(h_p="",vv,IFERROR(VALUE(REGEXEXTRACT(h_p,zz&" (\d+)")),0)))),
+q_now,f_qty(v_qa,v_qb,v_qc,v_qd),
+q_old,f_qty(f_num(h_a,"20kg",v_qa,"20k"),f_num(h_b,"20kg 3P",v_qb,"3P"),f_num(h_e,"50kg",v_qc,"50k"),f_num(h_f,"30kg",v_qd,"30k")),
+IF(ISNUMBER(SEARCH("まとめて",h_d&h_t&h_c&h_m&h_p&h_a&h_b&h_e&h_f)),"（変更履歴を見る）",IF((h_d="=")+(h_t="="),"（新しい便）",LET(tt,TEXTJOIN(" ",TRUE,
+IF(h_d="","",LET(ds,IFERROR(TEXT(VALUE(MID(h_d,2,20)),"m/d"),MID(h_d,2,20)),IF(ds=TEXT(v_date,"m/d"),"",ds))),
+IF((h_t="")+(h_t="="&v_dest),"",MID(h_t,2,20)),
+IF((h_c="")+(h_c="="&v_cars),"",IF(h_c="=","台数なし",MID(h_c,2,20)&"台")),
+IF((h_m="")+(h_m="=")+(h_m="="&v_mon),"",MID(h_m,2,20)),
+IF((h_p&h_a&h_b&h_e&h_f="")+(q_old=q_now),"",IF(q_old="","本数なし",q_old)),
+IF((h_s="=取消")*(v_st<>"取消"),"取消","")),
+IF(tt="","","（前："&tt&"）")))))))))))
