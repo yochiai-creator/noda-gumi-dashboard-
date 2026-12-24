@@ -4,6 +4,8 @@
  * ・日付か行き先を選ぶと、空いている刻印月（日付の月）と状態（予定）を入れる
  * ・「予定」タブを手で直すたびに「変更履歴」へ1行ずつ残し、「更新」に日時を入れる（カレンダーの★）
  * ・カレンダーの月を選ぶと、タブの名前を「2026年12月分カレンダー」に変える（印刷の PDF の名前が「ファイル名 - タブ名.pdf」なので、月が入る）
+ * ・カレンダーの日の下（黄色い欄）で「東北 50k 160」「東北 取消」を選ぶと、「予定」に入れて欄を空に戻す。
+ *   その日のその行き先の便があれば直し、無ければ足す。一覧に無い本数は「東北 20k 200＋50k 40」と打つ
  * 列は見出しの名前で探す（列を足したり並べ替えたりしても動く）
  */
 var CTL_MAIN = '予定';
@@ -21,6 +23,7 @@ function onEdit(e) {
     console.error(err && err.stack || err);
   }
   try {
+    if (ctl_cal_(e)) return;
     ctl_record_(e);
   } catch (err) {
     console.error(err && err.stack || err);
@@ -36,6 +39,92 @@ function ctl_calName_(e) {
   if (!/^\d{4}年\d{1,2}月$/.test(m)) return;
   var name = m + '分カレンダー';
   if (sh.getName() !== name) sh.setName(name);
+}
+
+/** カレンダー：5行目から、1週＝4行（日付・内容・変更前・入れる欄） */
+var CTL_CAL_TOP = 5, CTL_CAL_STEP = 4, CTL_CAL_IN = 3;
+
+/** カレンダーの黄色い欄に入れたものを「予定」へ。カレンダーの編集なら true */
+function ctl_cal_(e) {
+  if (!e || !e.range) return false;
+  var sh = e.range.getSheet();
+  if (!/カレンダー$/.test(sh.getName())) return false;
+  var r0 = e.range.getRow(), c0 = e.range.getColumn();
+  for (var i = 0; i < e.range.getNumRows(); i++) {
+    var r = r0 + i;
+    if (r < CTL_CAL_TOP || (r - CTL_CAL_TOP) % CTL_CAL_STEP !== CTL_CAL_IN) continue;
+    for (var j = 0; j < e.range.getNumColumns(); j++) {
+      if (c0 + j > 7) continue;
+      var cell = sh.getRange(r, c0 + j), text = String(cell.getDisplayValue()).trim();
+      if (!text) continue;
+      var d = sh.getRange(r - CTL_CAL_IN, c0 + j).getValue();
+      var msg = d && typeof d.getTime === 'function' ? ctl_calPut_(sh.getParent(), d, text, ctl_who_(e)) : '日付が読めません';
+      if (msg) sh.getParent().toast(msg, '入れられませんでした', 10);   // 打った字は残す（直せるように）
+      else cell.clearContent();
+    }
+  }
+  return true;
+}
+
+/** 1つの便を「予定」に入れる。入れられなければ理由の文を返す */
+function ctl_calPut_(ss, d, text, who) {
+  var lock = null;
+  try { lock = LockService.getDocumentLock(); if (lock && !lock.tryLock(8000)) return 'ほかの人が入れています。もう一度選んでください'; } catch (x) { lock = null; }
+  try {
+    var list = ss.getSheetByName(CTL_LIST), dest = '';
+    var s = text.normalize('NFKC').replace(/\s+/g, ' ').trim();
+    list.getRange(2, 1, 19, 1).getDisplayValues().forEach(function (x) { var n = String(x[0]).trim(); if (n && s.indexOf(n) === 0 && n.length > dest.length) dest = n; });
+    if (!dest) return '「東北 50k 160」のように、行き先から入れてください';
+    var rest = s.slice(dest.length).trim(), stop = /^(取消|中止|キャンセル)$/.test(rest);
+    var pack = stop ? '' : ctl_packNorm_(rest);
+    if (!stop && !ctl_packParse_(rest)) return '本数が読めません。「' + dest + ' 20k 200＋50k 40」のように入れてください';
+
+    var sh = ss.getSheetByName(CTL_MAIN), tz = ss.getSpreadsheetTimeZone(), day = Utilities.formatDate(d, tz, 'yyyy/MM/dd');
+    var names = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0].map(function (h) { return String(h).trim(); });
+    var col = {};
+    names.forEach(function (h, i) { if (h && !col[h]) col[h] = i + 1; });
+    var all = sh.getRange(2, 1, sh.getLastRow(), names.length).getDisplayValues(), last = 1, live = [], dead = [];
+    all.forEach(function (v, i) {
+      var a = String(v[col['日付'] - 1]).trim().replace(/\s.*$/, '');
+      if (a) last = i + 2;
+      if (a !== day || String(v[col['行き先'] - 1]).trim() !== dest) return;
+      (String(v[col['状態'] - 1]).trim() === '取消' ? dead : live).push(i + 2);
+    });
+    if (live.length > 1) return 'この日は' + dest + 'が' + live.length + '便あります。「予定」タブで直してください';
+    if (stop && !live.length) return dead.length ? 'もう取消になっています' : 'この日に' + dest + 'の便はありません';
+
+    var now = new Date(), out = [], r = live[0] || dead[0] || 0, isNew = !r;
+    if (isNew) {
+      r = last + 1;
+      sh.getRange(r, col['日付']).setValue(day);
+      sh.getRange(r, col['行き先']).setValue(dest);
+    }
+    var row = ctl_row_(sh, r, names);
+    row['日付'] = day; row['行き先'] = dest;
+    row['曜日'] = '日月火水木金土'.charAt(new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10))).getUTCDay());
+    var trip = ctl_trip_(row, '', ''), log = function (name, ov, nv, kind) { out.push([now, who, trip, name, ov, nv, kind || ctl_kind_(name, ov, nv)]); };
+    if (isNew) log('日付', '', day);
+    if (stop) {
+      log('状態', row['状態'], '取消');
+      sh.getRange(r, col['状態']).setValue('取消');
+    } else {
+      if (!isNew && !live.length) { log('状態', '取消', '予定'); sh.getRange(r, col['状態']).setValue('予定'); row['状態'] = '予定'; }
+      var before = ctl_packText_(row);
+      if (before === pack && !out.length) return '';            // もう同じ内容
+      if (before !== pack) {
+        log(CTL_PACK, before, pack);
+        if (col[CTL_PACK]) sh.getRange(r, col[CTL_PACK]).setValue(pack);
+        row[CTL_PACK] = pack;
+        var ed = {}; ed[CTL_PACK] = true;
+        ctl_fill_(sh, r, row, col, ed);
+      }
+    }
+    if (col[CTL_UPD]) sh.getRange(r, col[CTL_UPD]).setValue(now);
+    ctl_writeLog_(ss, out);
+    return '';
+  } finally {
+    if (lock) { try { SpreadsheetApp.flush(); lock.releaseLock(); } catch (x) {} }
+  }
 }
 
 function ctl_record_(e) {
@@ -78,8 +167,12 @@ function ctl_record_(e) {
     if (col[CTL_UPD]) sh.getRange(r, col[CTL_UPD]).setValue(now);
   }
   if (!out.length) return;
-  var log = ctl_logSheet_(sh.getParent());
-  // 1回の編集の中は左から順、編集ごとに新しいものが上
+  ctl_writeLog_(sh.getParent(), out);
+}
+
+/** 1回の編集の中は左から順、編集ごとに新しいものが上 */
+function ctl_writeLog_(ss, out) {
+  var log = ctl_logSheet_(ss);
   log.insertRowsBefore(2, out.length);
   log.getRange(2, 1, out.length, 7).setValues(out);
 }
