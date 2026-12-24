@@ -81,5 +81,86 @@ console.log('■ 引当済み（12/18 落合さん「引き当て済みは色変
   chk('行き先の読み方', sb.ctnr_region_('北海道コンテナ2') === '北海道' && sb.ctnr_region_('東北コンテナ２') === '東北' && sb.ctnr_region_('トラック') === '');
 }
 
+console.log('■ みんなで直す予定表（12/24 落合さん「コンテナのスプレッドシート完成させよう」）');
+{
+  const NOW = new Date('2026-12-24T10:00:00+09:00').getTime();
+  class FDate extends Date { constructor(...a) { if (a.length) super(...a); else super(FDate.now_); } static now() { return FDate.now_; } }
+  FDate.now_ = NOW;
+  const jst = (d, fmt) => { const x = new Date(d.getTime() + 9 * 36e5).toISOString(); return fmt.replace('yyyy', x.slice(0, 4)).replace('MM', x.slice(5, 7)).replace('dd', x.slice(8, 10)).replace('HH', x.slice(11, 13)).replace('mm', x.slice(14, 16)); };
+  const H = ['日付', '曜日', '行き先', '台数', '刻印月', '20kg', '20kg 3P', '50kg', '30kg', '合計本数', '状態', 'メモ', '更新'];
+  const D = (s) => new Date(s + 'T00:00:00+09:00');
+  const row = (d, dest, n, k, a, p3, b, st, memo, up) => [D(d), '', dest, n, k, a, p3, b, '', '', st, memo || '', up || ''];
+  // 書けるシートの代わり
+  const mkSheet = (name, vals) => { const g = vals.map((r) => r.slice()); return { g, getName: () => name,
+    getDataRange: () => ({ getValues: () => g.map((r) => r.slice()) }), getMaxRows: () => 1000,
+    insertRowsBefore: (r, n) => { for (let i = 0; i < n; i++) g.splice(r - 1, 0, []); }, insertRowsAfter() {},
+    getRange: (r, c, nr, nc) => ({
+      getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc || 1 }, (_, j) => (g[r - 1 + i] || [])[c - 1 + j] ?? '')),
+      setValues: (v) => v.forEach((q, i) => { const t = g[r - 1 + i] = g[r - 1 + i] || new Array(13).fill(''); q.forEach((x, j) => { t[c - 1 + j] = /^\d{4}\/\d\d\/\d\d$/.test(x) ? D(String(x).replace(/\//g, '-')) : x; }); }) }) }; };
+  const boot = (rows) => {
+    const plan = mkSheet('予定', [H].concat(rows)), log = mkSheet('変更履歴', [['日時', '誰', '便', '項目', '前', '後', '種類']]), P = {}, C = {};
+    const w = { Logger: { log() {} }, JSON, Object, Number, String, Math, Date: FDate, RegExp, Array, isNaN, isFinite, Boolean, Error, parseInt, plan, log, P, C, files: [], books: {}, mt: 1, broken: false,
+      Utilities: { formatDate: (d, tz, x) => jst(d, x) },
+      nc_dateText_: (v, x) => (v && typeof v.getTime === 'function' ? jst(v, x) : String(v == null ? '' : v)),
+      PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => P[k] || null, setProperty: (k, v) => { P[k] = v; }, deleteProperty: (k) => { delete P[k]; } }) },
+      LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+      DriveApp: { getFileById: () => ({ getLastUpdated: () => new Date(w.mt) }) },
+      SpreadsheetApp: { flush() {}, openById: () => { if (w.broken) throw new Error('x'); return { getUrl: () => 'https://sheet', getSheetByName: (n) => (n === '予定' ? plan : log) }; } },
+      nc_peek_: (k) => C[k] || null, nc_cached_: (k, force, ttl, fn) => { if (!force && C[k]) return C[k]; w.made = (w.made || 0) + 1; return (C[k] = fn()); },
+      shipact_values_: () => [], work_orders_: () => [], work_hideGarbled_() {}, ORDW_CACHE_KEY: 'o' };
+    vm.createContext(w); vm.runInContext(fs.readFileSync(__dirname + '/../gas/noda_container_plan.js', 'utf8'), w);
+    w.ctnr_files_ = () => w.files; w.ctnr_readFile_ = (f) => { if (f.bad) throw new Error('bad'); return w.books[f.id]; };
+    return w;
+  };
+  const DEC = [row('2026-12-18', '北海道', 2, '12月刻印', 120, 60, 80, '出荷済'), row('2026-12-22', '東北', 2, '12月刻印', 360, '', '', '取消'),
+    row('2026-12-24', '東北', 2, '12月刻印', '', '', 160, '確定', '朝8時着', new Date(NOW - 36e5)), row('2026-12-25', '東北', 1, '12月刻印', 300, '', '', '予定')];
+  const bk = (y, m, days) => ({ year: y, month: m, file: m + '月分.xlsx', url: 'https://x/' + m, days });
+  const item = (name, k, size, qty) => ({ name, lines: [{ 刻印: k, size, qty }], q: { [size]: qty } });
+  const DECX = bk(2026, 12, [{ date: '2026-12-25', items: [item('東北コンテナ2', '12月刻印', '20kg', 360)] }]);
+
+  let w = boot(DEC);
+  w.files = [{ id: '1AXz-_du_wOhp47JLGck45jzWQO0LILcY', name: '12月分.xlsx' }, { id: 'nov', name: '11月分.xlsx' }];
+  w.books = { '1AXz-_du_wOhp47JLGck45jzWQO0LILcY': DECX, nov: bk(2026, 11, [{ date: '2026-11-20', items: [item('東北コンテナ2', '11月刻印', '50kg', 160)] }]) };
+  let r = w.getContainerPlan(false);
+  const day = (x) => r.days.find((d) => d.date === x);
+  chk('★予定表の本数を出す（12/25 は Excel の 360 でなく直した 300・1台）', day('2026-12-25').items[0].name === '東北コンテナ1' && day('2026-12-25').items[0].lines[0].qty === 300, r);
+  chk('★取消の便は出さない（12/22）・合計にも入れない', !day('2026-12-22') && r.months.find((m) => m.month === '2026-12').totals.find((t) => t.行き先 === '東北')['20kg'] === 300, r.months);
+  chk('状態・メモ・最近変更の印', day('2026-12-24').items[0].状態 === '確定' && day('2026-12-24').items[0].メモ === '朝8時着' && day('2026-12-24').items[0].変更 === true && !day('2026-12-25').items[0].変更);
+  chk('3P は 20kg に足す', day('2026-12-18').items[0].q['20kg'] === 180 && day('2026-12-18').items[0].lines.length === 3);
+  chk('★予定表に無い月（11月）は Excel から', !!day('2026-11-20') && r.months.map((m) => m.month).join() === '2026-11,2026-12' && !r.error, r.months);
+  chk('12月分の Excel は取り込み済み（ちがっていても知らせない・足さない）', !(r.notes || []).length && w.plan.g.length === 5 && w.log.g.length === 1, r.notes);
+  // 直されたら控えを使わない
+  w.getContainerPlan(false); const m0 = w.made; w.mt = NOW + 5; w.plan.g[4][5] = 320; w.plan.g[4][12] = new Date(NOW + 5); FDate.now_ = NOW + 10;
+  r = w.getContainerPlan(false);
+  chk('★予定表が直されていれば控えがあっても作り直す（直されていなければ控え）', m0 === 1 && w.made === 2 && day('2026-12-25').items[0].lines[0].qty === 320);
+  chk('onEdit が残した変更（更新が新しい）は二重に残さない', w.log.g.length === 1, w.log.g);
+  // 行を消した → 履歴に
+  FDate.now_ = NOW + 1000; w.plan.g.splice(4, 1); r = w.getContainerPlan(true);
+  chk('★行ごと消したのも変更履歴に残す', w.log.g.length === 2 && w.log.g[1][1] === '（自動で検出）' && w.log.g[1][2] === '12/25 東北' && w.log.g[1][6] === '行を消した', w.log.g);
+  FDate.now_ = NOW + 2000; w.getContainerPlan(true);
+  chk('同じことを2度残さない', w.log.g.length === 2);
+  // 1月の表が届いた → 取り込む
+  w.files.unshift({ id: 'jan', name: '1月分.xlsx' });
+  w.books.jan = bk(2027, 1, [{ date: '2027-01-08', items: [item('東北コンテナ2', '1月刻印', '50kg', 160)] }, { date: '2027-01-12', items: [{ name: '北海道コンテナ2', lines: [{ 刻印: '12月刻印', size: '20kg', qty: 60 }, { 刻印: '1月刻印', size: '20kg', qty: 120 }], q: { '20kg': 180 } }] }]);
+  FDate.now_ = NOW + 3000; r = w.getContainerPlan(true);
+  chk('★新しい月の Excel は予定表に取り込む（刻印月が2つなら2行・台数は1行目だけ）', w.plan.g.length === 7 && r.months.find((m) => m.month === '2027-01').sheet === true && r.months.find((m) => m.month === '2027-01').totals.find((t) => t.行き先 === '北海道').台 === 2, w.plan.g.slice(4));
+  chk('取り込みを履歴に1行・自動検出では数えない', w.log.g.length === 3 && w.log.g[1][6] === '取り込み', w.log.g);
+  FDate.now_ = NOW + 4000; w.getContainerPlan(true);
+  chk('★2回取り込まない', w.plan.g.length === 7 && w.log.g.length === 3);
+  // 直した版
+  w.files.unshift({ id: 'jan2', name: '1月分rev2.xlsx' });
+  w.books.jan2 = bk(2027, 1, [{ date: '2027-01-08', items: [item('東北コンテナ2', '1月刻印', '50kg', 80)] }, w.books.jan.days[1]]);
+  FDate.now_ = NOW + 5000; r = w.getContainerPlan(true);
+  chk('★直した版が来たら書き換えずに、ちがう日を知らせる', w.plan.g.length === 7 && r.notes.length === 1 && /rev2[\s\S]*1\/8 Excel：東北 2台 50kg 80／予定表：東北 2台 50kg 160/.test(r.notes[0]) && !/1\/12/.test(r.notes[0]), r.notes);
+  w.plan.g[5 - 1][7] = 80; w.plan.g[5 - 1][12] = new Date(NOW + 5500); FDate.now_ = NOW + 6000; r = w.getContainerPlan(true);
+  chk('予定表を合わせたら知らせは消える', !(r.notes || []).length, r.notes);
+  // 読めないファイルがあるとき・表が読めないとき
+  w = boot(DEC); w.files = [{ id: 'jr', name: '1月分rev.xlsx', bad: true }, { id: 'jan', name: '1月分.xlsx' }]; w.books = { jan: bk(2027, 1, [{ date: '2027-01-08', items: [item('東北コンテナ2', '1月刻印', '50kg', 160)] }]) };
+  r = w.getContainerPlan(true);
+  chk('読めない Excel があるときは取り込まない（古い版を入れない）', w.plan.g.length === 5 && !!day('2027-01-08'));
+  w.broken = true; w.files = [{ id: 'd', name: '12月分.xlsx' }]; w.books = { d: DECX }; r = w.getContainerPlan(true);
+  chk('★予定表が読めなければ Excel から出して知らせる', day('2026-12-25').items[0].lines[0].qty === 360 && /Excel から出しています/.test(r.notes.join()), r);
+}
+
 console.log('\n===== ' + pass + ' PASS / ' + fail + ' FAIL =====');
 process.exit(fail ? 1 : 0);

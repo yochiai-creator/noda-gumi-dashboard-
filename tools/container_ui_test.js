@@ -11,12 +11,12 @@ const SP = '/tmp/claude-0/-home-user-GAS-/302da6aa-62eb-5fdd-b3ab-d0a545e5e7fd/s
   const t = new Date(); const p = (n) => String(n).padStart(2, '0'); const ymd = (d) => d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
   const add = (n) => { const d = new Date(t); d.setDate(d.getDate() + n); return ymd(d); };
   const L = (k, z, q) => ({ 刻印: k, size: z, qty: q });
-  data.getContainerPlan = { error: null, today: ymd(t), months: [{ month: ymd(t).slice(0, 7), file: '26年度委託品出荷計画配布分(12月分).xlsx', url: 'https://drive/x', totals: [{ 行き先: '東北', 台: 14, '20kg': 1080, '50kg': 640 }, { 行き先: '北海道', 台: 4, '20kg': 180, '50kg': 240 }] }],
+  data.getContainerPlan = { error: null, sheetUrl: 'https://sheet/x', notes: ['神鋼機器の新しい表と予定表がちがいます'], today: ymd(t), months: [{ month: ymd(t).slice(0, 7), file: '26年度委託品出荷計画配布分(12月分).xlsx', url: 'https://drive/x', totals: [{ 行き先: '東北', 台: 14, '20kg': 1080, '50kg': 640 }, { 行き先: '北海道', 台: 4, '20kg': 180, '50kg': 240 }] }],
     days: [{ date: add(-3), items: [{ name: '東北コンテナ2', lines: [L('12月刻印', '50kg', 160)] }] },
       { date: add(0), items: [{ name: '東北コンテナ2', lines: [L('12月刻印', '50kg', 160)] }] },
       { date: add(2), items: [{ name: '北海道コンテナ2', lines: [Object.assign(L('12月刻印', '20kg', 120), { 引当: 120 }), Object.assign(L('12月刻印', '20kg 3P', 60), { 引当: 60 }), Object.assign(L('12月刻印', '50kg', 80), { 引当: 70 })],
         orders: [{ no: '26-40532', size: '20kg', qty: 120, dest: 'エア・ウォーター物流', src: '指図書' }, { no: '26-40489', size: '50kg', qty: 70, dest: 'エア・ウォーター物流', src: '指図書' }] }] },
-      { date: add(6), items: [{ name: '東北コンテナ2', lines: [L('12月刻印', '20kg', 360)] }] }] };
+      { date: add(6), items: [{ name: '東北コンテナ2', 状態: '確定', 変更: true, メモ: '朝8時着', lines: [L('12月刻印', '20kg', 360)] }] }] };
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await (await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 })).newPage();
   await page.addInitScript((d) => { function mk() { let ok = null; const px = new Proxy({}, { get(t, fn) {
@@ -34,9 +34,12 @@ const SP = '/tmp/claude-0/-home-user-GAS-/302da6aa-62eb-5fdd-b3ab-d0a545e5e7fd/s
   const ln = await page.evaluate(() => [...document.querySelectorAll('[data-ctnr-line]')].map((e) => e.getAttribute('data-ctnr-line') + ':' + e.innerText.replace(/\s+/g, ' ')));
   chk('★引当済みは色を変える（全部＝緑の地「引当済」、一部＝黄「引当 70」、無し＝そのまま）', ln.filter((x) => /^full:/.test(x)).length === 2 && ln.some((x) => /^part:.*引当 70.*80本/.test(x)) && ln.some((x) => /^none:/.test(x)), ln);
   chk('当てた注文を出す（見出しと1件ずつ）', /このコンテナに当てた注文[\s\S]*・26-40532\s+エア・ウォーター物流\s+20kg 120本/.test(await page.evaluate(() => (document.querySelector('[data-ctnr-orders]') || {}).innerText || '')));
+  const st = await page.evaluate((d) => (document.querySelector('[data-ctnr-day="' + d + '"]') || {}).innerText || '', add(6));
+  chk('★予定表の状態（確定）・最近変更の印・メモを便に出す', /確定[\s\S]*★最近変更[\s\S]*朝8時着/.test(st), st);
+  chk('★「予定表を開いて直す」とお知らせ', (await page.$eval('[data-ctnr-sheet]', (e) => e.href)) === 'https://sheet/x' && /ちがいます/.test(await page.$eval('[data-ctnr-note]', (e) => e.innerText)));
   await page.$eval('[data-ctnr-past]', (e) => e.click()); await page.waitForTimeout(100);
   chk('過ぎた日を開ける', (await page.$$('[data-ctnr-day]')).length === 4);
-  chk('★読んだ予定を端末に覚える（次に開いたときすぐ出す・30分は取り直さない）', await page.evaluate(() => /東北コンテナ2/.test(localStorage.getItem('nodaMemo:containerPlan') || '')));
+  chk('★読んだ予定を端末に覚える（次に開いたときすぐ出す・少しのあいだは取り直さない）', await page.evaluate(() => /東北コンテナ2/.test(localStorage.getItem('nodaMemo:containerPlan') || '')));
   chk('★取り直しのあいだも「読み込み中」の文字にしない（読み直すボタン）', /読み直す/.test(await page.evaluate(() => document.querySelector('[data-ctnr-reload]').innerText)));
   const over = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   chk('横にはみ出さない', !over);

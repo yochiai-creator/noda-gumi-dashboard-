@@ -2281,7 +2281,7 @@ function AllocHit({ hit, fmt, md }) {
 }
 
 /* ---------- コンテナ予定（12/15 落合さん「コンテナ予定表を出荷の所で見れるよぉにして」） ----------
-   神鋼機器の「委託品出荷計画配布分」（'010_コンテナ予定表 の Excel）を日ごとに。今日から先を出し、過ぎた日はたたむ。
+   神鋼機器の「委託品出荷計画配布分」を日ごとに。12/24 からはスプレッドシート「コンテナ・トラック予定表」を読み、無い月だけ '010_コンテナ予定表 の Excel。今日から先を出し、過ぎた日はたたむ。
    サーバは getContainerPlan（noda_container_plan.js） */
 /* ---------- 廃却・欠番（本社の書類）（12/17 落合さん「50キロ2型廃却数」→「1」）----------
    Drive「永久欠番・廃却」の書類を月ごとに。50kg は1型・2型に分ける（近くの番号の指図書の品名で）。開いたら読む */
@@ -2376,8 +2376,9 @@ function ContainerTab() {
     setBusy(true); setErr("");
     run.getContainerPlan(!!force);
   };
-  // 予定表は月に数回しか変わらないので、30分より新しければ取り直さない（サーバも30分おきに先に作っておく）
-  useEffect(() => { const m = memoGet_("containerPlan"); if (!data || !m || Date.now() - m.t > 30 * 60 * 1000) load(false); }, []);
+  /* ★ 12/24 予定表（スプレッドシート）はみんなが直すので、3分より古ければ裏で取り直す。前の予定は出したまま。
+     サーバは、表が直されていなければ控えをすぐ返す */
+  useEffect(() => { const m = memoGet_("containerPlan"); if (!data || !m || Date.now() - m.t > 3 * 60 * 1000) load(false); }, []);
   const W = ["日", "月", "火", "水", "木", "金", "土"];
   const now = new Date(), p2 = (n) => (n < 10 ? "0" : "") + n;
   const today = now.getFullYear() + "-" + p2(now.getMonth() + 1) + "-" + p2(now.getDate());
@@ -2395,6 +2396,11 @@ function ContainerTab() {
         {d.items.map((it, i) => (
           <span key={i} className="block" style={{ marginTop: i ? 6 : 0 }}>
             <span className="text-[13px] font-semibold" style={{ color: VIZ.ink }}>{it.name}</span>
+            {/* ★ 12/24 予定表の「状態」と、3日以内に直した便の印・メモ */}
+            {(it.状態 === "確定" || it.状態 === "出荷済") && <span className="text-[10px] font-semibold" data-ctnr-state={it.状態}
+              style={{ marginLeft: 6, padding: "1px 5px", borderRadius: 4, color: it.状態 === "確定" ? "#1d4ed8" : "#475569", background: it.状態 === "確定" ? "#dbeafe" : "#e2e8f0" }}>{it.状態}</span>}
+            {it.変更 && <span className="text-[10px] font-semibold" data-ctnr-changed="1" style={{ marginLeft: 6, color: "#b45309" }}>★最近変更</span>}
+            {it.メモ && <span className="block text-[11px]" style={{ color: VIZ.ink2 }}>{it.メモ}</span>}
             {/* ★ 12/18 落合さん「引き当て済みは色変えて」：全部引当済みは緑の地、一部は「引当 n」を黄で */}
             {it.lines.map((l, j) => {
               const full = l.引当 != null && l.引当 >= l.qty, part = l.引当 > 0 && !full;
@@ -2427,7 +2433,9 @@ function ContainerTab() {
     <div className="space-y-4" data-ctnr="1"><Card className="p-3">
       <div className="flex items-baseline gap-2">
         <span className="text-sm font-bold shrink-0" style={{ color: NAVY }}>コンテナ予定</span>
-        <span className="text-[10px] text-slate-400 truncate">神鋼機器の委託品出荷計画（コンテナ・トラック予定表）</span>
+        {data && data.sheetUrl
+          ? <a href={data.sheetUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] truncate" data-ctnr-sheet="1" style={{ color: "#2563eb" }}>予定表を開いて直す</a>
+          : <span className="text-[10px] text-slate-400 truncate">神鋼機器の委託品出荷計画</span>}
         {/* ★ 12/16「毎回読み込みダルい」：前に読んだ予定はすぐ出し、取り直しているあいだは丸い印だけ（文字を「読み込み中」に変えない） */}
         <button type="button" disabled={busy} onClick={() => load(true)} data-ctnr-reload="1"
           className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0 inline-flex items-center gap-1" style={{ marginLeft: "auto", color: NAVY }}>
@@ -2442,17 +2450,18 @@ function ContainerTab() {
             <div key={m.month} className="rounded-md bg-slate-50 px-3 py-2" style={{ marginTop: 8 }} data-ctnr-month={m.month}>
               <span className="flex items-baseline gap-2">
                 <span className="text-[12px] font-bold" style={{ color: NAVY }}>{Number(m.month.slice(5, 7))}月</span>
-                {m.url && <a href={m.url} target="_blank" rel="noopener noreferrer" className="text-[10px] truncate" style={{ color: "#2563eb" }}>{m.file}</a>}
+                {m.url && !m.sheet && <a href={m.url} target="_blank" rel="noopener noreferrer" className="text-[10px] truncate" style={{ color: "#2563eb" }}>{m.file}</a>}
               </span>
               {m.totals.map((t) => (
                 <span key={t.行き先} className="flex items-baseline gap-2 text-[12px] tabular-nums" style={{ color: VIZ.ink2 }}>
                   <span className="font-semibold" style={{ color: VIZ.ink, minWidth: 48 }}>{t.行き先}</span>
                   <span>{t.台}台</span>
-                  <span className="ml-auto">20k <b style={{ color: VIZ.ink }}>{fmt(t["20kg"])}</b>・50k <b style={{ color: VIZ.ink }}>{fmt(t["50kg"])}</b>本</span>
+                  <span className="ml-auto">20k <b style={{ color: VIZ.ink }}>{fmt(t["20kg"])}</b>・50k <b style={{ color: VIZ.ink }}>{fmt(t["50kg"])}</b>{t["30kg"] > 0 && <span>・30k <b style={{ color: VIZ.ink }}>{fmt(t["30kg"])}</b></span>}本</span>
                 </span>
               ))}
             </div>
           ))}
+          {(data.notes || []).map((n, i) => <p key={i} className="text-[11px] text-amber-700" style={{ marginTop: 6 }} data-ctnr-note="1">{n}</p>)}
           <div className="rounded-md border border-slate-200" style={{ marginTop: 8 }}>
             {past.length > 0 && (
               <button type="button" onClick={() => setShowPast(!showPast)} data-ctnr-past="1" className="w-full text-left px-3 py-2 text-[11px]"
@@ -2462,7 +2471,7 @@ function ContainerTab() {
             {next.length === 0 && <p className="px-3 py-3 text-[11px] text-slate-500">今日から先のコンテナの予定はありません</p>}
             {next.map(dayRow)}
           </div>
-          <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }}>配車表の「コンテナ」の本数はこの表と同じ。中身（どの指図書か）は配車表の「日」の「コンテナ・小口の中身」で見られます。
+          <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }}>予定は「コンテナ・トラック予定表」（スプレッドシート）から。表を直すとここにも出ます（取消の便は出しません）。中身（どの指図書か）は配車表の「日」の「コンテナ・小口の中身」で見られます。
             緑の地は引当済み（その日・その行き先（北海道・東北の住所）の指図書、指図書がまだなら受注出荷計画表の引当数で、表の上の行から当てています）、黄は一部だけ引当済み。</p>
         </div>
       )}
