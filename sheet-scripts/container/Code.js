@@ -10,7 +10,7 @@ var CTL_LOG = '変更履歴';
 var CTL_LIST = 'リスト';
 var CTL_PACK = '積み方';
 var CTL_UPD = '更新';
-var CTL_AUTO = { '曜日': true, '合計本数': true, '更新': true };
+var CTL_AUTO = { '曜日': true, '合計本数': true, '更新': true, '変更前（自動）': true };
 var CTL_SIZES = ['20kg', '20kg 3P', '50kg', '30kg'];
 
 function onEdit(e) {
