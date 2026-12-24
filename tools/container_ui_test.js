@@ -16,7 +16,7 @@ const SP = '/tmp/claude-0/-home-user-GAS-/302da6aa-62eb-5fdd-b3ab-d0a545e5e7fd/s
       { date: add(0), items: [{ name: '東北コンテナ2', lines: [L('12月刻印', '50kg', 160)] }] },
       { date: add(2), items: [{ name: '北海道コンテナ2', lines: [Object.assign(L('12月刻印', '20kg', 120), { 引当: 120 }), Object.assign(L('12月刻印', '20kg 3P', 60), { 引当: 60 }), Object.assign(L('12月刻印', '50kg', 80), { 引当: 70 })],
         orders: [{ no: '26-40532', size: '20kg', qty: 120, dest: 'エア・ウォーター物流', src: '指図書' }, { no: '26-40489', size: '50kg', qty: 70, dest: 'エア・ウォーター物流', src: '指図書' }] }] },
-      { date: add(6), items: [{ name: '東北コンテナ2', 状態: '確定', 変更: true, メモ: '朝8時着', lines: [L('12月刻印', '20kg', 360)] }] }] };
+      { date: add(6), items: [{ name: '東北コンテナ2', 状態: '確定', 変更: true, メモ: '朝8時着', 前: '（前：20k 360）', 残り: [{ no: '26-50688', size: '20kg', qty: 180, dest: 'ひかり工機株式会社', src: '指図書' }], lines: [L('12月刻印', '20kg', 180)] }] }] };
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await (await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 })).newPage();
   await page.addInitScript((d) => { function mk() { let ok = null; const px = new Proxy({}, { get(t, fn) {
@@ -36,6 +36,9 @@ const SP = '/tmp/claude-0/-home-user-GAS-/302da6aa-62eb-5fdd-b3ab-d0a545e5e7fd/s
   chk('当てた注文を出す（見出しと1件ずつ）', /このコンテナに当てた注文[\s\S]*・26-40532\s+エア・ウォーター物流\s+20kg 120本/.test(await page.evaluate(() => (document.querySelector('[data-ctnr-orders]') || {}).innerText || '')));
   const st = await page.evaluate((d) => (document.querySelector('[data-ctnr-day="' + d + '"]') || {}).innerText || '', add(6));
   chk('★予定表の状態（確定）・最近変更の印・メモを便に出す', /確定[\s\S]*★最近変更[\s\S]*朝8時着/.test(st), st);
+  const red = await page.evaluate((d) => { const c = [...document.querySelectorAll('[data-ctnr-day="' + d + '"] span')].find((e) => e.textContent === '180本'); return c && getComputedStyle(c).color; }, add(6));
+  chk('★直した便は赤い字・前の内容・入りきらない注文（ほかの便には出さない）', /（前：20k 360）[\s\S]*この便に入りきらない注文[\s\S]*26-50688\s+ひかり工機株式会社\s+20kg あと180本/.test(st)
+    && (await page.$$('[data-ctnr-before]')).length === 1 && (await page.$$('[data-ctnr-rest]')).length === 1 && red === 'rgb(204, 0, 0)', [st, red]);
   chk('★「予定表を開いて直す」とお知らせ', (await page.$eval('[data-ctnr-sheet]', (e) => e.href)) === 'https://sheet/x' && /ちがいます/.test(await page.$eval('[data-ctnr-note]', (e) => e.innerText)));
   await page.$eval('[data-ctnr-past]', (e) => e.click()); await page.waitForTimeout(100);
   chk('過ぎた日を開ける', (await page.$$('[data-ctnr-day]')).length === 4);

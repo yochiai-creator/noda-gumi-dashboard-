@@ -21,7 +21,7 @@ var CTNR_CONFIG = {
   /* 12月分はこの Excel から作った（12/18） */
   IMPORTED0: { '2026-12': '1AXz-_du_wOhp47JLGck45jzWQO0LILcY' },
   FOLDER_ID: '1LIoFjRBw4E7U_GkBm_S_SGMCI_9p0VG1',   // '010_コンテナ予定表
-  CACHE: 'containerPlan5',   // 12/24 スプレッドシートから読む
+  CACHE: 'containerPlan6',   // 12/24 スプレッドシートから読む・変更前・入らない注文
   TTL: 3600   // 12/16 先読み（30分おき）でも作る
 };
 
@@ -143,6 +143,23 @@ function ctnr_alloc_(days, orders, plan) {
       });
       it.orders = Object.keys(used).map(function (k) { return used[k]; });
     });
+    /* ★ 12/24 予定の本数を減らすと、入りきらない注文が画面に出なかった（12/25 が 360→180 でも「引当済」）。
+       途中まで当たった注文の残り（＝便に入りきらない）と、最近直した便なら同じ行き先・サイズの丸ごと余った注文も出す。
+       直していない便の丸ごとの余りは、別のトラックで出る注文かもしれないので出さない。同じ注文は1つの便にだけ */
+    Object.keys(pool).forEach(function (reg) {
+      var its = d.items.filter(function (it) { return ctnr_region_(it.name) === reg; });
+      if (!its.length) return;
+      var fixed = its.filter(function (it) { return it.変更; }).pop();
+      pool[reg].forEach(function (o) {
+        if (o.left <= 0) return;
+        var it = null;
+        if (o.left < o.qty || fixed) it = its.filter(function (x) { return x.orders.some(function (u) { return u.no === o.no && u.size === o.size; }); }).pop();
+        if (!it && fixed && (fixed.lines.some(function (l) { return base(l.size) === o.size; }) || String(fixed.前 || '').indexOf(o.size.replace('kg', 'k')) >= 0)) it = fixed;
+        if (!it) return;
+        var ls = it.残り = it.残り || [], u = ls.filter(function (x) { return x.no === o.no && x.size === o.size; })[0];
+        if (u) u.qty += o.left; else ls.push({ no: o.no, size: o.size, qty: o.left, dest: o.dest, src: o.src });
+      });
+    });
   });
   return days;
 }
@@ -220,7 +237,8 @@ function ctnr_sheetRows_(values) {
     CTNR_SIZES.forEach(function (z) { var n = Number(String(at(r, z)).replace(/,/g, '')) || 0; if (n > 0) q[z] = n; });
     var up = at(r, '更新');
     out.push({ 日付: d, 行き先: dest, 台数: at(r, '台数') === '' ? '' : Number(at(r, '台数')) || 0, 刻印月: ctnr_norm_(at(r, '刻印月')), q: q,
-               状態: ctnr_norm_(at(r, '状態')) || '予定', メモ: ctnr_norm_(at(r, 'メモ')), 更新: up && typeof up.getTime === 'function' ? up.getTime() : 0 });
+               状態: ctnr_norm_(at(r, '状態')) || '予定', メモ: ctnr_norm_(at(r, 'メモ')), 更新: up && typeof up.getTime === 'function' ? up.getTime() : 0,
+               前: ctnr_norm_(at(r, '変更前（自動）')) });
   });
   return out;
 }
@@ -232,6 +250,7 @@ function ctnr_sheetDays_(rows, nowMs) {
     if (r.状態 === '取消') return;
     var day = by[r.日付] = by[r.日付] || { date: r.日付, items: [] };
     var it = { name: r.行き先 + 'コンテナ' + (r.台数 || ''), 台: r.台数 === '' ? 1 : r.台数, 状態: r.状態, メモ: r.メモ, 変更: !!(r.更新 && nowMs && nowMs - r.更新 < 3 * 864e5), lines: [], q: {} };
+    if (it.変更 && r.前) it.前 = r.前;   // シートの式が作った「（前：20k 360）」
     CTNR_SIZES.forEach(function (z) {
       if (!r.q[z]) return;
       it.lines.push({ 刻印: r.刻印月, size: z, qty: r.q[z] });

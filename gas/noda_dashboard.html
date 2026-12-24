@@ -4919,7 +4919,7 @@ function ContainerTab() {
   }, /*#__PURE__*/React.createElement("span", {
     className: "text-[13px] font-semibold",
     style: {
-      color: VIZ.ink
+      color: it.変更 ? "#cc0000" : VIZ.ink
     }
   }, it.name), (it.状態 === "確定" || it.状態 === "出荷済") && /*#__PURE__*/React.createElement("span", {
     className: "text-[10px] font-semibold",
@@ -4960,7 +4960,7 @@ function ContainerTab() {
     }, /*#__PURE__*/React.createElement("span", null, l.刻印 || ""), /*#__PURE__*/React.createElement("span", {
       className: "font-semibold",
       style: {
-        color: VIZ.ink
+        color: it.変更 ? "#cc0000" : VIZ.ink
       }
     }, l.size), full && /*#__PURE__*/React.createElement("span", {
       className: "text-[10px] font-semibold",
@@ -4975,10 +4975,17 @@ function ContainerTab() {
     }, "\u5F15\u5F53 ", fmt(l.引当)), /*#__PURE__*/React.createElement("span", {
       className: "font-bold ml-auto",
       style: {
-        color: VIZ.ink
+        color: it.変更 ? "#cc0000" : VIZ.ink
       }
     }, fmt(l.qty), "\u672C"));
-  }), it.orders && it.orders.length > 0 && /*#__PURE__*/React.createElement("span", {
+  }), it.変更 && it.前 && /*#__PURE__*/React.createElement("span", {
+    className: "block text-[11px]",
+    "data-ctnr-before": "1",
+    style: {
+      color: VIZ.ink2,
+      marginTop: 1
+    }
+  }, it.前), it.orders && it.orders.length > 0 && /*#__PURE__*/React.createElement("span", {
     className: "block text-[10px]",
     style: {
       color: VIZ.muted,
@@ -4990,7 +4997,19 @@ function ContainerTab() {
   }, "\u3053\u306E\u30B3\u30F3\u30C6\u30CA\u306B\u5F53\u3066\u305F\u6CE8\u6587"), it.orders.map((o, k) => /*#__PURE__*/React.createElement("span", {
     key: k,
     className: "block"
-  }, "\u30FB", o.no, "\u3000", o.dest || "", "\u3000", o.size, " ", fmt(o.qty), "\u672C", o.src === "計画表" ? "（指図書まだ・計画表の引当）" : "")))))));
+  }, "\u30FB", o.no, "\u3000", o.dest || "", "\u3000", o.size, " ", fmt(o.qty), "\u672C", o.src === "計画表" ? "（指図書まだ・計画表の引当）" : ""))), it.残り && it.残り.length > 0 && /*#__PURE__*/React.createElement("span", {
+    className: "block text-[10px]",
+    style: {
+      color: "#b45309",
+      marginTop: 1
+    },
+    "data-ctnr-rest": "1"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "block font-semibold"
+  }, "\u3053\u306E\u4FBF\u306B\u5165\u308A\u304D\u3089\u306A\u3044\u6CE8\u6587"), it.残り.map((o, k) => /*#__PURE__*/React.createElement("span", {
+    key: k,
+    className: "block"
+  }, "\u30FB", o.no, "\u3000", o.dest || "", "\u3000", o.size, " \u3042\u3068", fmt(o.qty), "\u672C")))))));
   return /*#__PURE__*/React.createElement("div", {
     className: "space-y-4",
     "data-ctnr": "1"

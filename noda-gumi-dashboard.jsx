@@ -2395,7 +2395,8 @@ function ContainerTab() {
       <span className="min-w-0" style={{ flex: 1 }}>
         {d.items.map((it, i) => (
           <span key={i} className="block" style={{ marginTop: i ? 6 : 0 }}>
-            <span className="text-[13px] font-semibold" style={{ color: VIZ.ink }}>{it.name}</span>
+            {/* ★ 12/24 落合さん「変更後の字は赤くして」：3日以内に直した便は赤い字、下に前の内容（カレンダーと同じ） */}
+            <span className="text-[13px] font-semibold" style={{ color: it.変更 ? "#cc0000" : VIZ.ink }}>{it.name}</span>
             {/* ★ 12/24 予定表の「状態」と、3日以内に直した便の印・メモ */}
             {(it.状態 === "確定" || it.状態 === "出荷済") && <span className="text-[10px] font-semibold" data-ctnr-state={it.状態}
               style={{ marginLeft: 6, padding: "1px 5px", borderRadius: 4, color: it.状態 === "確定" ? "#1d4ed8" : "#475569", background: it.状態 === "確定" ? "#dbeafe" : "#e2e8f0" }}>{it.状態}</span>}
@@ -2408,19 +2409,29 @@ function ContainerTab() {
                 <span key={j} className="flex items-baseline gap-2 text-[12px] tabular-nums" data-ctnr-line={full ? "full" : part ? "part" : "none"}
                   style={{ color: VIZ.ink2, background: full ? "#dcfce7" : part ? "#fef3c7" : undefined, borderRadius: 4, padding: "1px 4px", margin: "1px -4px" }}>
                   <span>{l.刻印 || ""}</span>
-                  <span className="font-semibold" style={{ color: VIZ.ink }}>{l.size}</span>
+                  <span className="font-semibold" style={{ color: it.変更 ? "#cc0000" : VIZ.ink }}>{l.size}</span>
                   {full && <span className="text-[10px] font-semibold" style={{ color: "#15803d" }}>引当済</span>}
                   {part && <span className="text-[10px] font-semibold" style={{ color: "#b45309" }}>引当 {fmt(l.引当)}</span>}
-                  <span className="font-bold ml-auto" style={{ color: VIZ.ink }}>{fmt(l.qty)}本</span>
+                  <span className="font-bold ml-auto" style={{ color: it.変更 ? "#cc0000" : VIZ.ink }}>{fmt(l.qty)}本</span>
                 </span>
               );
             })}
+            {it.変更 && it.前 && <span className="block text-[11px]" data-ctnr-before="1" style={{ color: VIZ.ink2, marginTop: 1 }}>{it.前}</span>}
             {it.orders && it.orders.length > 0 && (
               <span className="block text-[10px]" style={{ color: VIZ.muted, marginTop: 1 }} data-ctnr-orders="1">
                 {/* ★ 12/18 「下の字なに？」：このコンテナに当てた注文（指図書）だと分かるように、1件ずつ行で */}
                 <span className="block font-semibold">このコンテナに当てた注文</span>
                 {it.orders.map((o, k) => (
                   <span key={k} className="block">・{o.no}　{o.dest || ""}　{o.size} {fmt(o.qty)}本{o.src === "計画表" ? "（指図書まだ・計画表の引当）" : ""}</span>
+                ))}
+              </span>
+            )}
+            {/* ★ 12/24 予定を減らすと入りきらない注文が見えなかったので、残りを出す */}
+            {it.残り && it.残り.length > 0 && (
+              <span className="block text-[10px]" style={{ color: "#b45309", marginTop: 1 }} data-ctnr-rest="1">
+                <span className="block font-semibold">この便に入りきらない注文</span>
+                {it.残り.map((o, k) => (
+                  <span key={k} className="block">・{o.no}　{o.dest || ""}　{o.size} あと{fmt(o.qty)}本</span>
                 ))}
               </span>
             )}
