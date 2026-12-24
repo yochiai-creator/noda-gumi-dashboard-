@@ -162,7 +162,7 @@ console.log('■ みんなで直す予定表（12/24 落合さん「コンテナ
   w.books.jan = bk(2027, 1, [{ date: '2027-01-08', items: [item('東北コンテナ2', '1月刻印', '50kg', 160)] }, { date: '2027-01-12', items: [{ name: '北海道コンテナ2', lines: [{ 刻印: '12月刻印', size: '20kg', qty: 60 }, { 刻印: '1月刻印', size: '20kg', qty: 120 }], q: { '20kg': 180 } }] }]);
   FDate.now_ = NOW + 3000; r = w.getContainerPlan(true);
   chk('★新しい月の Excel は予定表に取り込む（刻印月が2つなら2行・台数は1行目だけ）', w.plan.g.length === 7 && r.months.find((m) => m.month === '2027-01').sheet === true && r.months.find((m) => m.month === '2027-01').totals.find((t) => t.行き先 === '北海道').台 === 2, w.plan.g.slice(4));
-  chk('★取り込みで「積み方」も入れる（リストにある型だけ）', w.plan.g[4][3] === '50k 160' && w.plan.g[4][8] === 160 && w.plan.g[5][3] === '', w.plan.g.slice(4));
+  chk('★取り込みで「積み方」も入れる（一覧に無い型は本数を並べた文）', w.plan.g[4][3] === '50k 160' && w.plan.g[4][8] === 160 && w.plan.g[5][3] === '20k 60', w.plan.g.slice(4));
   chk('取り込みを履歴に1行・自動検出では数えない', w.log.g.length === 3 && w.log.g[1][6] === '取り込み', w.log.g);
   FDate.now_ = NOW + 4000; w.getContainerPlan(true);
   chk('★2回取り込まない', w.plan.g.length === 7 && w.log.g.length === 3);

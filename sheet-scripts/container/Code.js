@@ -1,6 +1,6 @@
 /**
  * コンテナ・トラック予定表：自動入力と変更履歴
- * ・「積み方」を選ぶと、台数と本数を「リスト」タブの表から入れる
+ * ・「積み方」を選ぶと、台数と本数を「リスト」タブの表から入れる。一覧に無いものは「20k 200＋50k 40」と打てば本数に分ける
  * ・日付か行き先を選ぶと、空いている刻印月（日付の月）と状態（予定）を入れる
  * ・「予定」タブを手で直すたびに「変更履歴」へ1行ずつ残し、「更新」に日時を入れる（カレンダーの★）
  * ・カレンダーの月を選ぶと、タブの名前を「2026年12月分カレンダー」に変える（印刷の PDF の名前が「ファイル名 - タブ名.pdf」なので、月が入る）
@@ -63,6 +63,7 @@ function ctl_record_(e) {
       var name = names[c0 + j - 1];
       if (!name || CTL_AUTO[name]) continue;
       var nv = String(newVals[i][j] == null ? '' : newVals[i][j]);
+      if (name === CTL_PACK) nv = ctl_packNorm_(nv);
       if (name === '日付') nv = nv.replace(/\s.*$/, '');   // 「2027/01/08 金」と出ることがある
       var ov = single ? ctl_old_(e.oldValue, name, tz) : null;
       if (ov !== null && ov === nv) continue;
@@ -105,13 +106,21 @@ function ctl_fill_(sh, r, row, col, edited) {
       if (p) {
         put('台数', p['台数']);
         CTL_SIZES.forEach(function (z) { put(z, p[z]); });
+      } else {
+        // 一覧に無い：打った文から本数を読む。読めない文なら本数には触らない
+        var q = ctl_packParse_(row[CTL_PACK]);
+        if (q) {
+          put(CTL_PACK, ctl_packNorm_(row[CTL_PACK]));
+          CTL_SIZES.forEach(function (z) { put(z, q[z] || ''); });
+          if (!row['台数']) put('台数', 2);
+        }
       }
     } else if (CTL_SIZES.concat('台数').some(function (z) { return edited[z]; })) {
-      // 本数を直接直した：合う積み方があればその名前、無ければ空に
+      // 本数を直接直した：合う積み方があればその名前、無ければ本数を並べた文
       packs = ctl_packs_(sh.getParent());
       var n = function (v) { return Number(String(v || '').replace(/,/g, '')) || 0; };
       var m = packs.filter(function (x) { return n(x['台数']) === n(row['台数']) && CTL_SIZES.every(function (z) { return n(x[z]) === n(row[z]); }); })[0];
-      put(CTL_PACK, m ? m.name : '');
+      put(CTL_PACK, m ? m.name : ctl_packText_(row));
     }
   }
   var d = /^(\d{4})\/(\d{1,2})\/(\d{1,2})/.exec(row['日付'] || '');
@@ -137,6 +146,21 @@ function ctl_packs_(ss) {
     out.push(o);
   }
   return out;
+}
+
+/** 打った積み方 → 本数（「20k 200＋50k 40」「20kg200 50kg40」「２０ｋ　２００」）。1つも読めなければ null */
+function ctl_packParse_(text) {
+  var s = String(text || '').normalize('NFKC').toUpperCase().replace(/,/g, ''), o = {}, n = 0;
+  s.replace(/(20\s*KG?\s*3P|3P|20\s*KG?|50\s*KG?|30\s*KG?)\s*(\d+)/g, function (_, z, q) {
+    var k = /3P/.test(z) ? '20kg 3P' : z.slice(0, 2) + 'kg';
+    if (Number(q) > 0) { o[k] = (o[k] || 0) + Number(q); n++; }
+  });
+  return n ? o : null;
+}
+/** 同じ書き方にそろえる。本数が読めない文はそのまま */
+function ctl_packNorm_(text) {
+  var q = ctl_packParse_(text);
+  return q ? ctl_packText_(q) : String(text || '');
 }
 
 /** 本数を短い文に（「20k 180＋50k 80」） */

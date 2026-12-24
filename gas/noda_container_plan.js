@@ -343,17 +343,14 @@ function ctnr_packName_(q) {
 }
 
 /* Excel の便を「予定」のいちばん下に足す。列は見出しの名前で探す（曜日・合計本数は式なので書かない）。
-   積み方は「リスト」にある名前のときだけ入れる */
+   積み方は本数を並べた文（「20k 180＋50k 80」）。予定表では本数の列をたたんであるので、必ず入れる */
 function ctnr_append_(ss, sheet, rows) {
   var col = sheet.getRange(1, 1, sheet.getMaxRows(), 1).getValues(), last = 1;
   col.forEach(function (c, i) { if (c[0] !== '' && c[0] != null) last = i + 1; });
   if (last + rows.length > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), 200);
-  var hdr = sheet.getDataRange().getValues()[0].map(function (h) { return String(h).trim(); }), now = new Date(), packs = {};
-  var li = ss.getSheetByName(CTNR_CONFIG.SHEET_LIST), lv = li ? li.getDataRange().getValues() : [[]];
-  var pc = lv[0].map(function (h) { return String(h).trim(); }).indexOf('積み方');
-  if (pc >= 0) lv.slice(1).forEach(function (r) { if (r[pc]) packs[String(r[pc]).trim() + '|' + r[pc + 1]] = true; });
+  var hdr = sheet.getDataRange().getValues()[0].map(function (h) { return String(h).trim(); }), now = new Date();
   var val = { 日付: function (r) { return r.日付.replace(/-/g, '/'); }, 行き先: function (r) { return r.行き先; }, 台数: function (r) { return r.台数; },
-              積み方: function (r) { var n = ctnr_packName_(r.q); return packs[n + '|' + r.台数] ? n : ''; }, 刻印月: function (r) { return r.刻印月; },
+              積み方: function (r) { return ctnr_packName_(r.q); }, 刻印月: function (r) { return r.刻印月; },
               状態: function (r) { return r.状態; }, メモ: function (r) { return r.メモ; }, 更新: function () { return now; } };
   CTNR_SIZES.forEach(function (z) { val[z] = function (r) { return r.q[z] || ''; }; });
   hdr.forEach(function (h, i) {
