@@ -15,7 +15,7 @@ var CTNR_CONFIG = {
   /* ★ 12/24 落合さん「コンテナのスプレッドシート完成させよう」：みんなで直す予定表（Google スプレッドシート）。
        この表にある月はこちらを正とし、無い月だけ神鋼機器の Excel から出す */
   SHEET_ID: '16i2B9yA1-hzUgaxU9PO0XWpPyB0FU8pbpxih842T_j0',
-  SHEET_PLAN: '予定', SHEET_LOG: '変更履歴',
+  SHEET_PLAN: '予定', SHEET_LOG: '変更履歴', SHEET_LIST: 'リスト',
   PROP_IMPORTED: 'ctnr.imported',   // 月 → 取り込んだ Excel（{ '2026-12': 'fileId' }）
   PROP_SNAP: 'ctnr.snap',           // 前に見たときの予定（履歴の抜けを見つける）
   /* 12月分はこの Excel から作った（12/18） */
@@ -317,15 +317,29 @@ function ctnr_log_(ss, lines, who) {
   sh.getRange(2, 1, lines.length, 7).setValues(lines.map(function (l) { return [now, who].concat(l); }));
 }
 
-/* Excel の便を「予定」のいちばん下に足す（曜日・合計本数は式なので書かない） */
-function ctnr_append_(sheet, rows) {
+/* 本数 → 「積み方」の名前（「20k 180＋50k 80」）（純関数） */
+function ctnr_packName_(q) {
+  var L = { '20kg': '20k', '20kg 3P': '3P', '50kg': '50k', '30kg': '30k' };
+  return CTNR_SIZES.filter(function (z) { return q[z]; }).map(function (z) { return L[z] + ' ' + q[z]; }).join('＋');
+}
+
+/* Excel の便を「予定」のいちばん下に足す。列は見出しの名前で探す（曜日・合計本数は式なので書かない）。
+   積み方は「リスト」にある名前のときだけ入れる */
+function ctnr_append_(ss, sheet, rows) {
   var col = sheet.getRange(1, 1, sheet.getMaxRows(), 1).getValues(), last = 1;
   col.forEach(function (c, i) { if (c[0] !== '' && c[0] != null) last = i + 1; });
   if (last + rows.length > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), 200);
-  var n = function (r, z) { return r.q[z] || ''; }, now = new Date();
-  sheet.getRange(last + 1, 1, rows.length, 1).setValues(rows.map(function (r) { return [r.日付.replace(/-/g, '/')]; }));
-  sheet.getRange(last + 1, 3, rows.length, 7).setValues(rows.map(function (r) { return [r.行き先, r.台数, r.刻印月, n(r, '20kg'), n(r, '20kg 3P'), n(r, '50kg'), n(r, '30kg')]; }));
-  sheet.getRange(last + 1, 11, rows.length, 3).setValues(rows.map(function (r) { return [r.状態, r.メモ, now]; }));
+  var hdr = sheet.getDataRange().getValues()[0].map(function (h) { return String(h).trim(); }), now = new Date(), packs = {};
+  var li = ss.getSheetByName(CTNR_CONFIG.SHEET_LIST), lv = li ? li.getDataRange().getValues() : [[]];
+  var pc = lv[0].map(function (h) { return String(h).trim(); }).indexOf('積み方');
+  if (pc >= 0) lv.slice(1).forEach(function (r) { if (r[pc]) packs[String(r[pc]).trim() + '|' + r[pc + 1]] = true; });
+  var val = { 日付: function (r) { return r.日付.replace(/-/g, '/'); }, 行き先: function (r) { return r.行き先; }, 台数: function (r) { return r.台数; },
+              積み方: function (r) { var n = ctnr_packName_(r.q); return packs[n + '|' + r.台数] ? n : ''; }, 刻印月: function (r) { return r.刻印月; },
+              状態: function (r) { return r.状態; }, メモ: function (r) { return r.メモ; }, 更新: function () { return now; } };
+  CTNR_SIZES.forEach(function (z) { val[z] = function (r) { return r.q[z] || ''; }; });
+  hdr.forEach(function (h, i) {
+    if (val[h]) sheet.getRange(last + 1, i + 1, rows.length, 1).setValues(rows.map(function (r) { return [val[h](r)]; }));
+  });
 }
 
 /* 予定表を読む。excels：[{ month, id, name, days }]（月ごとにいちばん新しい Excel。今月から先）。
@@ -351,7 +365,7 @@ function ctnr_syncSheet_(excels) {
       var mine = rows.filter(function (r) { return r.日付.slice(0, 7) === x.month; }), ex = ctnr_excelRows_(x.days, x.month);
       if (!ex.length || done[x.month] === x.id) return;
       if (!mine.length && !done[x.month]) {
-        ctnr_append_(sh, ex);
+        ctnr_append_(ss, sh, ex);
         ctnr_log_(ss, [[Number(x.month.slice(5)) + '月分', '取り込み', '', ex.length + '便（' + x.name + '）', '取り込み']], '（自動）');
         done[x.month] = x.id; added = true;
         return;
