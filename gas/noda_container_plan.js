@@ -453,7 +453,7 @@ function getContainerPlan(force) {
       var byDate = {};
       out.days.forEach(function (d) { if (!byDate[d.date] || d.src === d.date.slice(0, 7)) byDate[d.date] = d; });
       out.days = Object.keys(byDate).sort().map(function (k) { var d = byDate[k]; delete d.src; return d; });
-      if (!out.months.length) out.error = 'コンテナ予定表（Excel）が見つかりません';
+      if (!out.months.length) out.error = '委託品出荷計画（予定表も Excel も）が見つかりません';
       // ★ 12/18 引当済みの本数（指図書＝容器番号まで、計画表の引当数＝基幹で）。今日の2週間前から
       try {
         var from = Utilities.formatDate(new Date(Date.now() - 14 * 864e5), 'Asia/Tokyo', 'yyyy-MM-dd');

@@ -2443,10 +2443,10 @@ function ContainerTab() {
   return (
     <div className="space-y-4" data-ctnr="1"><Card className="p-3">
       <div className="flex items-baseline gap-2">
-        <span className="text-sm font-bold shrink-0" style={{ color: NAVY }}>コンテナ予定</span>
+        <span className="text-sm font-bold shrink-0" style={{ color: NAVY }}>委託品出荷計画</span>
         {data && data.sheetUrl
           ? <a href={data.sheetUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] truncate" data-ctnr-sheet="1" style={{ color: "#2563eb" }}>予定表を開いて直す</a>
-          : <span className="text-[10px] text-slate-400 truncate">神鋼機器の委託品出荷計画</span>}
+          : <span className="text-[10px] text-slate-400 truncate">神鋼機器の Excel から</span>}
         {/* ★ 12/16「毎回読み込みダルい」：前に読んだ予定はすぐ出し、取り直しているあいだは丸い印だけ（文字を「読み込み中」に変えない） */}
         <button type="button" disabled={busy} onClick={() => load(true)} data-ctnr-reload="1"
           className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0 inline-flex items-center gap-1" style={{ marginLeft: "auto", color: NAVY }}>
@@ -2482,7 +2482,7 @@ function ContainerTab() {
             {next.length === 0 && <p className="px-3 py-3 text-[11px] text-slate-500">今日から先のコンテナの予定はありません</p>}
             {next.map(dayRow)}
           </div>
-          <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }}>予定は予定表（スプレッドシート「委託品出荷計画」）から。表を直すとここにも出ます（取消の便は出しません）。中身（どの指図書か）は配車表の「日」の「コンテナ・小口の中身」で見られます。
+          <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }}>予定はスプレッドシート「委託品出荷計画」から。表を直すとここにも出ます（取消の便は出しません）。中身（どの指図書か）は配車表の「日」の「コンテナ・小口の中身」で見られます。
             緑の地は引当済み（その日・その行き先（北海道・東北の住所）の指図書、指図書がまだなら受注出荷計画表の引当数で、表の上の行から当てています）、黄は一部だけ引当済み。</p>
         </div>
       )}
@@ -6883,8 +6883,8 @@ const TAB_ALIAS = { home: "home", ship: "ship", stock: "stock", orders: "orders"
   dispatch: "ship", arm: "ship", yard: "stock", yardcap: "stock", actuals: "prod" };
 // ★ 12/8 落合さん「ケータイで見たら長くなって見にくい」。タブの中を小さな切り替えで分けて、1つずつ出す
 const SUB_TABS = {
-  // 12/15 落合さん「コンテナ予定表を出荷の所で見れるよぉにして」
-  ship: [{ id: "prog", label: "出荷の進捗" }, { id: "dispatch", label: "配車表" }, { id: "container", label: "コンテナ" }, { id: "arm", label: "アーム" }],
+  // 12/15 落合さん「コンテナ予定表を出荷の所で見れるよぉにして」。12/28「名前を委託品出荷計画に変えて」
+  ship: [{ id: "prog", label: "出荷の進捗" }, { id: "dispatch", label: "配車表" }, { id: "container", label: "委託品" }, { id: "arm", label: "アーム" }],
   // 12/9 落合さん「在庫のとこは構内→野外→在庫の順にして」
   stock: [{ id: "kikan", label: "構内・基幹" }, { id: "yard", label: "野外置場" }, { id: "forecast", label: "在庫の見通し" }],
   prod: [{ id: "plan", label: "生産計画" }, { id: "actuals", label: "推移・月別" }, { id: "trend", label: "在庫の推移" }],
