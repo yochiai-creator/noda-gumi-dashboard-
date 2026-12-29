@@ -4,17 +4,13 @@
  * ★ 12/5 落合さん：受注（受注・在庫・出荷システムにする順番の5番目）で「注文の変化を知らせる」「希望日を過ぎた注文」。
  *   受注の登録は基幹のまま。アプリは受注出荷計画表（基幹が毎日出すPDF。まだ出荷していない注文の一覧）を読むだけ。
  *
- * ★ 注文の変化：いちばん新しい計画表と1つ前の計画表を、依頼No-枝番・品名で比べる。
- *     新しい … 前に無かった
- *     変わった … 本数・出荷希望日・引当数が変わった
- *     消えた … 前にあって今は無い。指図書が出ていれば「出荷」、無ければ「取消か（指図書なし）」
- * ★ 希望日を過ぎた注文：いちばん新しい計画表で、出荷希望日が今日より前なのに残っている注文と、その理由。
+ * ★ 希望日を過ぎた注文：全部の注文のうち、出荷希望日が今日より前で、まだ出荷済みになっていないもの（ordw_late_）。
+ *     「今日」の画面と受注の画面は、この同じ数を出す。注文ごとに「なぜ残っているか」を付ける。
  *     指図書あり → 指図書の出荷希望日（先なら「指図書で日がずれた」、過ぎていれば「出荷済のはず」）、容器の保留・未受検
  *     指図書なし → 引当が足りない（数量 − 引当数）か、引当済で指図書待ちか。基幹の引当可能な在庫も添える
- *
- * ★ 12/11 落合さん「注文の動きを新しい注文と引当済みの注文にして」：画面は 新しい注文・引当済みの注文・希望日を過ぎた の3つ。
- *   引当済みの注文 … いちばん新しい計画表で引当数が1本以上の注文ぜんぶ（一部だけ引当も入れて、画面で「引当 x/y」と出す）。
- *   変わった・消えた は画面に出さない（ordw_changes_ は残す。新しい注文に使う）。
+ *     計画表から消えた注文 → 指図書は出ているが、出荷の記録（一覧表・入力シート）が無い
+ *   ★ 12/29 「処理に無駄やバグはない？」：前は計画表だけを見て、出荷済みの注文も「過ぎた」に数えていた。
+ *     画面で使わなくなった 注文の変化・引当済みの一覧（ordw_changes_・ordw_assigned_）はやめた。
  *
  * ★ 12/12 落合さん「大口の注文をなくして全部の注文だして配車済み引当済みわかるよぉにして」：
  *   all … いちばん新しい計画表のLP容器の注文ぜんぶ。引当数と、配車表（トラック運行スケジュール）に依頼Noが書いてあるか。
@@ -23,10 +19,10 @@
  *   ← は左の日（出した日）、→ は右の日、↑↓ はその日として、依頼Noごとに 出す日・トラック を引く（ordw_dispatchNos_）。
  *   住所だけで依頼Noが書いていない便はつながない（同じ市に何件も注文があるので、推定で配車済みにはしない）。
  *
- * 40分キャッシュ（orderWatch3。12/12 全部の注文を足したので鍵を変えた。12/11 引当済みを足したので鍵を変えた。先読みが30分おきに作り直す）。名前の衝突に注意：内部関数はすべて ordw_ 接頭辞。
+ * 40分キャッシュ（鍵は ORDW_CACHE_KEY。形を変えたら番号を上げる。先読みが30分おきに作り直す）。名前の衝突に注意：内部関数はすべて ordw_ 接頭辞。
  */
 
-var ORDW_CONFIG = { LIST_MAX: 80, ASSIGNED_MAX: 300, SASHIZU_PAST_DAYS: 14 };
+var ORDW_CONFIG = { SASHIZU_PAST_DAYS: 14 };
 
 /* 注文の鍵（純関数）。依頼No-枝番とサイズ。
    ★ 12/12 落合さん「これ新しいわけじゃないよな？」：前は品名を丸ごと鍵にしていた。計画表のPDFの並びで
@@ -35,51 +31,6 @@ var ORDW_CONFIG = { LIST_MAX: 80, ASSIGNED_MAX: 300, SASHIZU_PAST_DAYS: 14 };
      あるのはサイズちがいのとき） */
 function ordw_key_(o) {
   return String(o.orderNo || '') + '-' + String(o.eda == null ? '' : Number(o.eda)) + '|' + (shpd_size_(o.name) || '');
-}
-
-/* 前の計画表と今の計画表を比べる（純関数）。shipNos: 指図書が出ている依頼No（年度付き）→ 出荷希望日 */
-function ordw_changes_(prev, cur, shipNos) {
-  var P = {}, C = {};
-  (prev || []).forEach(function (o) { P[ordw_key_(o)] = o; });
-  (cur || []).forEach(function (o) { C[ordw_key_(o)] = o; });
-  var view = function (o) {
-    return { 依頼No: o.orderNo, 枝番: o.eda == null ? '' : String(o.eda), 品名: o.name, サイズ: srdy_size_(o.name) || '',
-             出荷先: o.dest || '', 本数: Number(o.qty) || 0, 引当数: Number(o.assigned) || 0, 希望日: srdy_date_(o.date) };
-  };
-  var added = [], changed = [], gone = [];
-  Object.keys(C).forEach(function (k) {
-    var c = C[k], p = P[k];
-    if (!p) { added.push(view(c)); return; }
-    var what = [];
-    if ((Number(p.qty) || 0) !== (Number(c.qty) || 0)) what.push('本数 ' + p.qty + '→' + c.qty);
-    if (srdy_date_(p.date) !== srdy_date_(c.date)) what.push('希望日 ' + ordw_md_(srdy_date_(p.date)) + '→' + ordw_md_(srdy_date_(c.date)));
-    if ((Number(p.assigned) || 0) !== (Number(c.assigned) || 0)) what.push('引当 ' + p.assigned + '→' + c.assigned);
-    if (what.length) { var v = view(c); v.変わった = what.join('・'); changed.push(v); }
-  });
-  Object.keys(P).forEach(function (k) {
-    if (C[k]) return;
-    var v = view(P[k]);
-    var sd = shipNos && shipNos[v.依頼No];
-    v.なぜ = sd ? '出荷（指図書 ' + ordw_md_(sd) + '）' : '取消か（指図書なし）';
-    v.出荷 = !!sd;
-    gone.push(v);
-  });
-  var byDate = function (a, b) { return a.希望日 < b.希望日 ? -1 : a.希望日 > b.希望日 ? 1 : b.本数 - a.本数; };
-  added.sort(byDate); changed.sort(byDate);
-  gone.sort(function (a, b) { return (a.出荷 === b.出荷 ? 0 : a.出荷 ? 1 : -1) || byDate(a, b); });
-  return { 新しい: added, 変わった: changed, 消えた: gone };
-}
-
-/* いま引当済みの注文（純関数）。引当数が1本以上。希望日の早い順 */
-function ordw_assigned_(cur) {
-  var out = [];
-  (cur || []).forEach(function (o) {
-    var asg = Number(o.assigned) || 0;
-    if (asg <= 0) return;
-    out.push({ 依頼No: o.orderNo, 枝番: o.eda == null ? '' : String(o.eda), 品名: o.name, サイズ: srdy_size_(o.name) || '',
-               出荷先: o.dest || '', 本数: Number(o.qty) || 0, 引当数: asg, 希望日: srdy_date_(o.date) });
-  });
-  return out.sort(function (a, b) { return a.希望日 < b.希望日 ? -1 : a.希望日 > b.希望日 ? 1 : b.本数 - a.本数; });
 }
 
 /* 出荷先の欄（「ガスワン   柏崎充填所  新潟県柏崎市東長浜町  有 …」）を名前と住所に分ける（純関数）。
@@ -237,7 +188,7 @@ function ordw_overdue_(cur, today, ships, ready, stock) {
     var day = srdy_date_(o.date);
     if (!day || day >= today) return;
     var qty = Number(o.qty) || 0, asg = Number(o.assigned) || 0, size = srdy_size_(o.name) || '';
-    var v = { 依頼No: o.orderNo, 枝番: o.eda == null ? '' : String(o.eda), 品名: o.name, サイズ: size, 出荷先: o.dest || '',
+    var v = { 鍵: ordw_key_(o), 依頼No: o.orderNo, 枝番: o.eda == null ? '' : String(o.eda), 品名: o.name, サイズ: size, 出荷先: o.dest || '',
               本数: qty, 引当数: asg, 希望日: day, 遅れ: ordw_days_(day, today), 理由: [], 種類: '' };
     var sd = ships && ships[o.orderNo];
     if (sd) {
@@ -260,19 +211,40 @@ function ordw_overdue_(cur, today, ships, ready, stock) {
   return out.sort(function (a, b) { return (rank[a.種類] - rank[b.種類]) || (a.希望日 < b.希望日 ? -1 : a.希望日 > b.希望日 ? 1 : 0); });
 }
 
+/* まだ出していない本数（純関数） */
+function ordw_left_(o) { return Math.max(0, (Number(o.本数) || 0) - (o.出荷 ? o.出荷.本数 : 0)); }
+
+/* 全部の注文のうち、希望日を過ぎてまだ出ていないものに 遅れ: { 日数, 種類, 理由 } を付ける（純関数。all を書き換えて件数を返す）。
+   overdue: ordw_overdue_ の結果。known: 出荷の記録が全部読めたか。読めていないときは、計画表から消えた注文
+   （ふだんは出荷済みになっているはずのもの）まで「過ぎた」に入れない */
+function ordw_late_(all, overdue, today, known) {
+  var why = {}, c = { 過ぎた: 0, 過ぎた本数: 0, 過ぎた不足: 0 };
+  (overdue || []).forEach(function (v) { why[v.鍵] = v; });
+  (all || []).forEach(function (o) {
+    if (!o.希望日 || o.希望日 >= today || (o.出荷 && o.出荷.済)) return;
+    if (o.指図書 && !known) return;
+    var v = why[o.依頼No + '-' + (o.枝番 === '' ? '' : Number(o.枝番)) + '|' + o.サイズ];
+    o.遅れ = { 日数: ordw_days_(o.希望日, today), 種類: o.指図書 ? '出荷の記録なし' : v ? v.種類 : '',
+               理由: o.指図書 ? '指図書は出ているが、出荷の記録がない' : v ? v.理由.join('・') : '' };
+    c.過ぎた++; c.過ぎた本数 += ordw_left_(o);
+    if (o.遅れ.種類 === '引当が足りない') c.過ぎた不足++;
+  });
+  return c;
+}
+
 function ordw_days_(from, to) {
   var p = function (s) { var x = String(s).split('-').map(Number); return Date.UTC(x[0], x[1] - 1, x[2]); };
   return Math.round((p(to) - p(from)) / 86400000);
 }
 
 /* 画面から */
-var ORDW_CACHE_KEY = 'orderWatch16';   // 配車表（noda_dispatch_grid.js）も作り置きを読む
+var ORDW_CACHE_KEY = 'orderWatch17';   // 配車表（noda_dispatch_grid.js）も作り置きを読む
 function getOrderWatch(force) {
   if (!force) { var hit = nc_peek_(ORDW_CACHE_KEY); if (hit) return hit; }
   var data = (function () {
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var out = { error: null, today: today, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
-                file: '', prevFile: '', changes: null, assigned: [], all: [], dispatchOk: false, shipDoneOk: false, shipDoneLast: '', overdue: [], counts: {}, notes: [] };
+                file: '', prevFile: '', all: [], dispatchOk: false, shipDoneOk: false, shipDoneLast: '', counts: {}, notes: [] };
     try {
       var files = ord_getSortedFiles_(ORDER_CONFIG.FOLDER_ID);
       if (!files.length) throw new Error('受注出荷計画表が見つかりません');
@@ -288,9 +260,6 @@ function getOrderWatch(force) {
       if (files.length >= 2) {
         out.prevFile = files[1].file.getName();
         prevOrders = ord_getLpOrdersForFile_(files[1].file);
-        out.changes = ordw_changes_(prevOrders, cur, shipNos);
-      } else {
-        out.notes.push('前の計画表が無いので、注文の変化は出せません');
       }
       var stock = {};
       try {
@@ -306,19 +275,14 @@ function getOrderWatch(force) {
           r.保留 += g.保留; r.未受検 += g.未受検;
         });
       } catch (e2) { out.notes.push('容器の準備が読めませんでした'); }
-      out.overdue = ordw_overdue_(cur, today, shipNos, ready, stock);
-      var asgList = ordw_assigned_(cur);
-      out.counts.引当済 = asgList.length;
-      out.counts.引当済本数 = asgList.reduce(function (a, o) { return a + o.引当数; }, 0);
-      out.counts.引当済サイズ = {};
-      asgList.forEach(function (o) { var z = o.サイズ || 'その他'; out.counts.引当済サイズ[z] = (out.counts.引当済サイズ[z] || 0) + o.引当数; });
-      out.assigned = asgList.slice(0, ORDW_CONFIG.ASSIGNED_MAX);
+      var overdue = ordw_overdue_(cur, today, shipNos, ready, stock);
       var disp = null;
       try { disp = ordw_readDispatch_(); out.dispatchOk = true; }
       catch (e4) { out.notes.push('配車表が読めませんでした（配車済みは出せません）'); }
       var shipDone = null, szAll = null;
       try {
-        shipDone = getShipDone(false);
+        // ★ 12/29 「読み直す」では出荷済みも読み直す（前は最大30分前の控えのままだった）。先読みで作ったばかりなら使う
+        shipDone = getShipDone(!!force && !shpd_isNew_());
         if (shipDone.error) { out.notes.push('作業指示一覧表が読めませんでした（出荷済みは出せません）'); shipDone = null; }
         else { out.shipDoneOk = true; out.shipPartial = !!shipDone.partial; out.shipDoneLast = shipDone.files.length ? shipDone.files[0].date : ''; (shipDone.notes || []).forEach(function (n) { out.notes.push(n); }); }
       } catch (e5) { out.notes.push('作業指示一覧表が読めませんでした（出荷済みは出せません）'); }
@@ -341,23 +305,11 @@ function getOrderWatch(force) {
       // ★ 12/14 案を記録し、あとで出た指図書の番号とどれだけ合うか（noda_alloc_check.js）
       try { if (out.引当案 && szAll) out.引当案.当たり = alc_run_(out.all, szAll, today); }
       catch (e8) { out.notes.push('引当の案の当たり具合を出せませんでした'); }
-      out.allNew = !!prevOrders;   // 新しい注文の印を付けた版（画面が古い形を覚えていたら読み直す目印）
+      out.allNew = !!prevOrders;   // 新しい注文の印を付けた版
       out.counts.全部 = out.all.length;
-      out.counts.全部本数 = out.all.reduce(function (a, o) { return a + o.本数; }, 0);
-      out.counts.配車済 = out.all.filter(function (o) { return o.配車; }).length;
-      out.counts.出荷済 = out.all.filter(function (o) { return o.出荷 && o.出荷.済; }).length;
-      out.counts.一部出荷 = out.all.filter(function (o) { return o.出荷 && !o.出荷.済; }).length;
-      var cut = function (a) { return a.slice(0, ORDW_CONFIG.LIST_MAX); };
-      if (out.changes) {
-        out.counts.新しい = out.changes.新しい.length;
-        out.counts.変わった = out.changes.変わった.length;
-        out.counts.消えた = out.changes.消えた.length;
-        out.counts.新しい本数 = out.changes.新しい.reduce(function (a, o) { return a + o.本数; }, 0);
-        out.changes = { 新しい: cut(out.changes.新しい) };   // 変わった・消えたは画面に出さない（件数だけ残す）
-      }
-      out.counts.過ぎた = out.overdue.length;
-      out.counts.過ぎた本数 = out.overdue.reduce(function (a, o) { return a + o.本数; }, 0);
-      out.overdue = cut(out.overdue);
+      var late = ordw_late_(out.all, overdue, today, out.shipDoneOk && !out.shipPartial);
+      Object.keys(late).forEach(function (k) { out.counts[k] = late[k]; });
+      out.form = 17;   // 画面が古い形を覚えていたら読み直す目印（AO_FORM とそろえる）
     } catch (e) {
       out.error = String(e && e.message || e);
     }

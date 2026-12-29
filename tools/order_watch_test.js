@@ -19,20 +19,6 @@ const parsed = sb.ord_parseOrdersFromParagraphs_([P('出荷希望日： 07:17 3 
 chk('★依頼No・枝番・品名・数量・引当数・出荷先・希望日', parsed.length === 2 && parsed[0].orderNo === '26-61483' && parsed[0].eda === '1' && parsed[0].qty === 200 && parsed[0].assigned === 100 && parsed[0].dest === 'イワタニ四国' && parsed[0].date === '26/12/03' && parsed[1].eda === '0', parsed);
 
 const O = (no, eda, size, qty, asg, date, dest) => ({ orderNo: no, eda, name: '新軽量（' + size + 'ｋｇ）ＬＰガス容器', qty, assigned: asg, date, dest: dest || '商店' + no });
-console.log('■ 注文の変化');
-const prev = [O('26-1', '0', '５０', 100, 0, '26/12/10'), O('26-2', '0', '５０', 200, 0, '26/12/12'), O('26-3', '0', '２０', 50, 50, '26/12/04'), O('26-4', '0', '２０', 30, 0, '26/12/20'), O('26-5', '1', '５０', 10, 0, '26/12/15')];
-const cur = [O('26-1', '0', '５０', 120, 0, '26/12/10'), O('26-2', '0', '５０', 200, 50, '26/12/18'), O('26-6', '0', '５０', 300, 0, '26/12/22'), O('26-5', '1', '５０', 10, 0, '26/12/15'), O('26-5', '2', '５０', 5, 0, '26/12/16')];
-const ch = sb.ordw_changes_(prev, cur, { '26-3': '2026-12-04' });
-chk('★新しい注文（枝番ちがいも別の注文）', ch.新しい.map((o) => o.依頼No + '-' + o.枝番).join() === '26-5-2,26-6-0' && ch.新しい[1].サイズ === '50kg' && ch.新しい[1].希望日 === '2026-12-22', ch.新しい);
-chk('★本数・希望日・引当の変更', ch.変わった.length === 2 && ch.変わった[0].変わった === '本数 100→120' && ch.変わった[1].変わった === '希望日 12/12→12/18・引当 0→50', ch.変わった);
-chk('★消えた：指図書があれば出荷、無ければ取消か（取消かを先に）', ch.消えた.map((o) => o.依頼No + ':' + o.なぜ).join() === '26-4:取消か（指図書なし）,26-3:出荷（指図書 12/4）', ch.消えた);
-
-console.log('■ 引当済みの注文');
-const as = sb.ordw_assigned_(cur);
-chk('★引当数が1本以上の注文だけ・希望日の早い順', as.length === 1 && as[0].依頼No === '26-2' && as[0].引当数 === 50 && as[0].本数 === 200 && as[0].希望日 === '2026-12-18', as);
-const as2 = sb.ordw_assigned_([O('26-20', '0', '２０', 30, 30, '26/12/09'), O('26-21', '0', '５０', 100, 40, '26/12/08'), O('26-22', '0', '５０', 10, 0, '26/12/01')]);
-chk('★全部引当・一部引当どちらも入る', as2.map((o) => o.依頼No).join() === '26-21,26-20' && as2[1].サイズ === '20kg', as2);
-
 console.log('■ 出荷先の名前と住所');
 const pl = sb.ordw_place_('ガスワン   柏崎充填所        新潟県柏崎市東長浜町      有     ﾊﾞｰｺｰﾄﾞ：自社製   26/09/09', 'ガスワン');
 chk('★名前（空白入り）と住所を分ける', pl.name === 'ガスワン 柏崎充填所' && pl.addr === '新潟県柏崎市東長浜町', pl);
@@ -82,7 +68,7 @@ const a1 = [{ orderNo: '26-61117', eda: '0', name: '26-123-0G 新軽量１１８
 const a2 = [{ orderNo: '26-61117', eda: '0', name: '新軽量１１８Ｌ（５０ｋｇ）ＬＰガス容器', qty: 100, assigned: 0, date: '26/12/16', dest: 'りゅうせき' },
   { orderNo: '26-61117', eda: '0', name: '新軽量４７Ｌ（２０ｋｇ）ＬＰガス容器', qty: 10, assigned: 0, date: '26/12/16', dest: 'りゅうせき' }];
 const nn = sb.ordw_all_(a2, null, a1);
-chk('★O.No.が品名にくっついた日があっても同じ注文・サイズちがいは別の注文', !nn[0].新しい !== !nn[1].新しい && nn.filter((o) => o.新しい).map((o) => o.サイズ).join() === '20kg' && sb.ordw_changes_(a1, a2, {}).新しい.length === 1, nn);
+chk('★O.No.が品名にくっついた日があっても同じ注文・サイズちがいは別の注文', !nn[0].新しい !== !nn[1].新しい && nn.filter((o) => o.新しい).map((o) => o.サイズ).join() === '20kg', nn);
 
 console.log('■ 希望日を過ぎた注文');
 const late = [O('26-7', '0', '５０', 100, 40, '26/12/01'), O('26-8', '0', '２０', 50, 50, '26/12/02'), O('26-9', '0', '５０', 80, 80, '26/11/28'),
@@ -92,11 +78,33 @@ chk('★今日の希望日は入れない・引当が足りない → 指図書�
 chk('★未引当と基幹の在庫（足りる・足りない）', od[0].理由[0] === '未引当 60本（基幹の50kg引当可能 300本）' && od[1].理由[0] === '未引当 500本（基幹の50kg引当可能 300本・足りない）', od.map((o) => o.理由));
 chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図書の出荷希望日 12/8・容器に保留 20本' && od[3].遅れ === 7, od[3]);
 
+console.log('■ 希望日を過ぎて、まだ出ていない注文（12/29：出荷済みを数えない・受注と「今日」で同じ数）');
+const LA = () => [
+  { 依頼No: '26-7', 枝番: '0', サイズ: '50kg', 本数: 100, 引当数: 40, 希望日: '2026-12-01' },
+  { 依頼No: '26-8', 枝番: '0', サイズ: '20kg', 本数: 50, 引当数: 50, 希望日: '2026-12-02', 出荷: { 済: true, 本数: 50, 日: '2026-12-02' } },
+  { 依頼No: '26-9', 枝番: '0', サイズ: '50kg', 本数: 80, 引当数: 80, 希望日: '2026-11-28', 出荷: { 済: false, 本数: 30, 日: '2026-11-28' } },
+  { 依頼No: '26-20', 枝番: '0', サイズ: '50kg', 本数: 60, 引当数: 60, 希望日: '2026-12-03', 指図書: true },
+  { 依頼No: '26-21', 枝番: '0', サイズ: '50kg', 本数: 10, 引当数: 0, 希望日: '2026-12-05' }];
+let la = LA(), lc = sb.ordw_late_(la, od, '2026-12-05', true);
+chk('★出荷済みと今日の分は数えない・一部出荷は残りの本数', lc.過ぎた === 3 && lc.過ぎた本数 === 100 + 50 + 60 && lc.過ぎた不足 === 1 && !la[1].遅れ && !la[4].遅れ, { lc, la });
+chk('★理由が付く（引当が足りない・日がずれた・計画表から消えて出荷の記録がない）', la[0].遅れ.種類 === '引当が足りない' && la[0].遅れ.日数 === 4 && /未引当 60本/.test(la[0].遅れ.理由) && /指図書の出荷希望日 12\/8/.test(la[2].遅れ.理由) && /出荷の記録がない/.test(la[3].遅れ.理由), la);
+la = LA(); lc = sb.ordw_late_(la, od, '2026-12-05', false);
+chk('★出荷の記録が読めていないときは、計画表から消えた注文を「過ぎた」に入れない', lc.過ぎた === 2 && !la[3].遅れ, lc);
+
+console.log('■ 「読み直す」は出荷済みも読み直す（12/29）');
+{
+  const at = (min) => { const d = new Date(Date.now() - min * 60000 + 9 * 3600000); return d.toISOString().slice(0, 16).replace('T', ' '); };
+  let hit = null;
+  sb.nc_peek_ = () => hit;
+  sb.Utilities = { formatDate: (d) => new Date(d.getTime() + 9 * 3600000).toISOString().slice(0, 16).replace('T', ' ') };
+  const r = [null, { at: at(0) }, { at: at(10) }, { at: at(0), partial: true }].map((h) => { hit = h; return sb.shpd_isNew_(); });
+  chk('★作ったばかりの控えだけ使い回す（無い・10分前・読み途中なら読み直す）', r.join() === 'false,true,false,false', r);
+}
+
 (async () => {
   const data = {}; Object.keys(REPLY).forEach((kk) => { data[kk] = REPLY[kk](); });
-  const reply = JSON.parse(JSON.stringify({ error: null, today: '2026-12-05', at: '', file: '受注出荷計画表(26.12.4受注終了分).pdf', prevFile: '受注出荷計画表(26.12.3受注終了分).pdf',
-    changes: { 新しい: ch.新しい }, assigned: as2, all: ao.map((o) => o.依頼No === '26-70472' ? Object.assign({}, o, { 出荷: { 済: true, 本数: 200, 日: '2026-12-08' } }) : o.依頼No === '26-30828' ? Object.assign({}, o, { 出荷: { 済: false, 本数: 150, 日: '2026-12-08' }, 引当案: { 番号: ['HXR06001〜06200', 'HXR06301〜06350', 'HXR07001〜07050'], 本数: 300, 不足: 100, 置場: ['風呂場跡'] } }) : o).concat([{ 依頼No: '26-11500', 枝番: '0', サイズ: '50kg', 出荷先: '一月商店', 住所: '富山県富山市', 本数: 120, 引当数: 120, 希望日: '2027-01-12', 配車: [{ 日: '2027-01-11', 車: '10ｔ平 ②' }] }, { 依頼No: '26-30792', 枝番: '0', サイズ: '50kg', 出荷先: 'ＨＥ関東 小山', 住所: '栃木県小山市', 本数: 100, 引当数: 100, 希望日: '2027-01-12', 指図書: true, 配車: [{ 日: '2027-01-11', 車: '10ｔ平 ③' }], 出荷: { 済: true, 本数: 100, 日: '2027-01-12' } }]), allNew: true, dispatchOk: true, shipDoneOk: true, shipDoneLast: '2026-12-08', sashizuFrom: '2026-11-28', 引当案: { 注文: 1, 本数: 400, 不足: 100, 当たり: { 件数: 2, 本数: 150, 一致本数: 130, 全部: 1, 一部: 1, 外れ: 0, 待ち: 3, list: [{ 依頼No: '26-61001', 枝番: '0', サイズ: '50kg', 配車日: '2026-12-10', 出荷日: '2026-12-11', 案: ['HEP90101〜90130'], 指図書: ['HEP90101〜90150'], 本数: 50, 一致: 30 }, { 依頼No: '26-61002', 枝番: '0', サイズ: '50kg', 配車日: '2026-12-09', 出荷日: '2026-12-10', 案: ['HEP90001〜90100'], 指図書: ['HEP90001〜90100'], 本数: 100, 一致: 100 }] } }, overdue: od, notes: [],
-    counts: { 新しい: 2, 新しい本数: 305, 変わった: 2, 消えた: 2, 過ぎた: od.length, 過ぎた本数: 800, 引当済: 2, 引当済本数: 70, 引当済サイズ: { '50kg': 40, '20kg': 30 }, 全部: 3, 全部本数: 700, 配車済: 2, 指図書: 1 } }));
+  const reply = JSON.parse(JSON.stringify({ error: null, form: 17, today: '2026-12-05', at: '2026-12-12 08:12', file: '受注出荷計画表(26.12.4受注終了分).pdf', prevFile: '受注出荷計画表(26.12.3受注終了分).pdf',
+    all: ao.map((o) => o.依頼No === '26-70472' ? Object.assign({}, o, { 出荷: { 済: true, 本数: 200, 日: '2026-12-08' } }) : o.依頼No === '26-30828' ? Object.assign({}, o, { 出荷: { 済: false, 本数: 150, 日: '2026-12-08' }, 引当案: { 番号: ['HXR06001〜06200', 'HXR06301〜06350', 'HXR07001〜07050'], 本数: 300, 不足: 100, 置場: ['風呂場跡'] } }) : o).concat([{ 依頼No: '26-30700', 枝番: '0', サイズ: '20kg', 出荷先: '過ぎた商店', 住所: '千葉県八街市', 本数: 70, 引当数: 0, 希望日: '2026-12-10', 遅れ: { 日数: 2, 種類: '引当が足りない', 理由: '未引当 70本' } }, { 依頼No: '26-11500', 枝番: '0', サイズ: '50kg', 出荷先: '一月商店', 住所: '富山県富山市', 本数: 120, 引当数: 120, 希望日: '2027-01-12', 配車: [{ 日: '2027-01-11', 車: '10ｔ平 ②' }] }, { 依頼No: '26-30792', 枝番: '0', サイズ: '50kg', 出荷先: 'ＨＥ関東 小山', 住所: '栃木県小山市', 本数: 100, 引当数: 100, 希望日: '2027-01-12', 指図書: true, 配車: [{ 日: '2027-01-11', 車: '10ｔ平 ③' }], 出荷: { 済: true, 本数: 100, 日: '2027-01-12' } }]), allNew: true, dispatchOk: true, shipDoneOk: true, shipDoneLast: '2026-12-08', sashizuFrom: '2026-11-28', 引当案: { 注文: 1, 本数: 400, 不足: 100, 当たり: { 件数: 2, 本数: 150, 一致本数: 130, 全部: 1, 一部: 1, 外れ: 0, 待ち: 3, list: [{ 依頼No: '26-61001', 枝番: '0', サイズ: '50kg', 配車日: '2026-12-10', 出荷日: '2026-12-11', 案: ['HEP90101〜90130'], 指図書: ['HEP90101〜90150'], 本数: 50, 一致: 30 }, { 依頼No: '26-61002', 枝番: '0', サイズ: '50kg', 配車日: '2026-12-09', 出荷日: '2026-12-10', 案: ['HEP90001〜90100'], 指図書: ['HEP90001〜90100'], 本数: 100, 一致: 100 }] } }, notes: ['集計業務の入力シートが読めませんでした'], counts: { 過ぎた: 1 } }));
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
   // ★ 12/16 見本の日付（12/15〜）に合わせて画面の「今日」を 12/12 に固定する（日が進むと過ぎた日がたたまれてテストが落ちていた）
@@ -123,46 +131,53 @@ chk('★指図書の日と容器の保留', od[3].理由.join('・') === '指図
   let rows;
   let t = await page.evaluate(() => (document.querySelector('[data-all-orders]') || {}).innerText || '');
   chk('★大口の注文は無い', !/大口の注文/.test(await page.evaluate(() => document.body.innerText)) && !(await page.$('[data-big-orders]')));
-  chk('★ふだんは未出荷だけ：未出荷・出荷済み（絞り込みと同じ数・うち一部）・配車済み・引当済みの件数', /未出荷\s+3件\s+470本/.test(t) && /出荷済み\s+3件\s+うち一部 1件/.test(t) && /出荷済み（3）/.test(t) && /配車済み\s+2件\s+未出荷分/.test(t) && /引当済み\s+1件\s+一部 1件/.test(t) && !/花川エネルギーセンタ/.test(t), t);
-  chk('★日ごと（配車 n/m・引当 n/m）と、行ごとの 配車・引当・一部出荷', /12\/15（火）[\s\S]*1件・100本[\s\S]*配車 0\/1・引当 0\/1/.test(t) && /トーエル 土浦[\s\S]*未配車[\s\S]*引当 40\/100/.test(t) && /セントラルガス小山[\s\S]*一部出荷 150\/400[\s\S]*配車 12\/16 10ｔ平 金田[\s\S]*未引当/.test(t), t);
-  chk('★月ごとの見出し（件数・本数・配車・引当）。来月はたたんで、サイズ別だけ', /2026年12月\s+2件・500本\s+配車 1\/2・引当 0\/2 ▲/.test(t) && /2027年1月\s+1件・120本\s+配車 1\/1・引当 1\/1 ▼\s+50kg 120本/.test(t) && !/一月商店/.test(t), t);
-  chk('★案の当たり：一致の割合・全部同じ／一部／違う・待ち（12/14）', /案の当たり：指図書が出た 2件で 容器番号 87% 一致（全部同じ 1件・一部 1件・違う 0件）・待ち 3件/.test(t), t);
-  await page.$eval('[data-ao-hit] button', (e) => e.click()); await page.waitForTimeout(100);
+  const T = () => page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
+  const ROWS = () => page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
+  const press = async (sel) => { await page.$eval(sel, (e) => e.click()); await page.waitForTimeout(100); };
+  chk('★切り替えは3つ：件数と本数（未出荷は残りの本数・出荷済みは出した本数）', /未出荷\s+4件\s+540本/.test(t) && /出荷済み\s+3件\s+450本/.test(t) && /新しい注文\s+1件\s+100本/.test(t) && !/花川エネルギーセンタ/.test(t), t);
+  chk('★読めない資料があれば画面に出す（12/29。前は出ていなかった）', /入力シートが読めませんでした/.test(await page.evaluate(() => (document.querySelector('[data-ao-notes]') || {}).innerText || '')));
+  t = await page.evaluate(() => (document.querySelector('[data-ao-late]') || {}).innerText || '');
+  chk('★希望日を過ぎた注文は上の枠に、理由つきで', /希望日を過ぎて、まだ出ていない\s+1件・70本/.test(t) && /過ぎた商店[\s\S]*希望日 12\/10[\s\S]*未引当 70本/.test(t), t);
+  chk('★枠に出した注文は、下の日ごとに重ねない', !(await page.$('[data-ao-day="2026-12-10"]')) && (await ROWS()).split(',').filter((x) => x === '26-30700').length === 1);
+  t = await T();
+  chk('★日の見出しは足りないものだけ・一部出荷は残りの本数', /12\/15（火）\s+1件・100本\s+未配車 1・未引当 1/.test(t) && /12\/16（水）\s+1件・250本\s+未引当 1/.test(t), t);
+  chk('★行：配車・引当・一部出荷・在庫の不足', /トーエル 土浦[\s\S]*未配車[\s\S]*引当 40\/100/.test(t) && /セントラルガス小山[\s\S]*一部出荷 150\/400[\s\S]*配車 12\/16 10ｔ平 金田[\s\S]*未引当[\s\S]*在庫が 100本 足りない/.test(t), t);
+  chk('★ふだんは引当案の番号と説明を出さない', !/HXR06001/.test(t) && !/案の当たり/.test(t) && !(await page.$('[data-ao-legend]')), t);
+  await press('[data-ao-day="2026-12-16"] [data-ao-row]');
+  t = await page.evaluate(() => (document.querySelector('[data-ao-more="26-30828"]') || {}).innerText || '');
+  chk('★注文を押すと、住所・希望日・配車・引当案（全部の番号・置場・不足）', /栃木県小山市花垣町/.test(t) && /12\/16（水）/.test(t) && /400本（出荷 150本・12\/8）/.test(t) && /HXR06001〜06200・HXR06301〜06350・HXR07001〜07050（風呂場跡） 不足 100本/.test(t), t);
+  await press('[data-ao-day="2026-12-16"] [data-ao-row]');
+  chk('もう一度押すとたたむ', !(await page.$('[data-ao-more]')));
+  t = await T();
+  chk('★月ごとの見出し。今日から先の3日を開く', /2026年12月\s+2件・350本 ▲/.test(t) && /2027年1月\s+1件・120本 ▲/.test(t) && /一月商店/.test(t) && /1\/12（火）\s+1件・120本\s+✓ 準備できた/.test(t), t);
+  await press('[data-ao-month-btn="2026-12"]');
+  t = await T();
+  chk('★月を押すとたためる', !/トーエル/.test(t) && !(await page.$('[data-ao-day="2026-12-15"]')) && /一月商店/.test(t), t);
+  await press('[data-ao-all]');
+  t = await T();
+  chk('★全部ひらく は月も日も開く', /一月商店/.test(t) && /トーエル/.test(t) && /全部たたむ/.test(t), t);
+  await page.screenshot({ path: SP + '/all_orders.png' });
+  await press('[data-ao-chip="disp"]');
+  chk('★「未配車」だけにできる（過ぎた枠にもかかる）', await ROWS() === '26-30700,26-30900', await ROWS());
+  await press('[data-ao-chip="20kg"]');
+  chk('★サイズと組み合わせられる', await ROWS() === '26-30700', await ROWS());
+  await press('[data-ao-chip="asg"]');
+  chk('★「未引当」（一部も入る）', await ROWS() === '26-30700,26-30828', await ROWS());
+  await press('[data-ao-chip="asg"]'); await press('[data-ao-chip="20kg"]');
+  await press('[data-ao-view="new"]');
+  t = await T();
+  chk('★新しい注文（前の計画表に無かった注文）', await ROWS() === '26-30900' && /前の計画表（26\.12\.3受注終了分）に無かった注文/.test(t), t);
+  await press('[data-ao-view="shipped"]');
+  t = await T();
+  chk('★出荷済み：出荷した日ごとに新しい順・出した本数・希望日がちがえば出す', await ROWS() === '26-30792,26-70472,26-30828' || await ROWS() === '26-30792,26-30828,26-70472', await ROWS());
+  chk('★出荷済み：一部だけの注文は残りの本数・未配車や引当は出さない', /12\/8（火）\s+2件・350本/.test(t) && /一部だけ出荷・残り 250本/.test(t) && /希望日 12\/15/.test(t) && !/未配車|未引当|引当済み/.test(t) && !(await page.$('[data-ao-late]')), t);
+  await press('[data-ao-view="open"]');
+  await press('[data-ao-help]');
+  t = await T();
+  chk('★引当案のまとめと言葉の説明は一番下のたたみ', /引当案（若い番号から・まだ書いていない）：配車済み 1件・400本\s+不足 100本/.test(t) && /最後は 12\/8/.test(t) && /案の当たり：指図書が出た 2件で 容器番号 87% 一致（全部同じ 1件・一部 1件・違う 0件）・待ち 3件/.test(t), t);
+  await press('[data-ao-hit] button');
   t = await page.evaluate(() => document.querySelector('[data-ao-hit]').innerText);
   chk('★押すと注文ごとの 案・指図書・一致本数', /26-61001[\s\S]*出荷 12\/11[\s\S]*30\/50本[\s\S]*案 HEP90101〜90130[\s\S]*指図書 HEP90101〜90150/.test(t) && /26-61002[\s\S]*100\/100本/.test(t), t);
-  await page.$eval('[data-ao-hit] button', (e) => e.click()); await page.waitForTimeout(100);
-  t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
-  chk('★引当案（若い番号から・まだ書いていない）：まとめと行（番号2つまで＋ほか・置場・不足）', /引当案（若い番号から・まだ書いていない）：配車済み 1件・400本\s+不足 100本/.test(t) && /セントラルガス小山[\s\S]*引当案 HXR06001〜06200・HXR06301〜06350 ほか（風呂場跡） 不足 100本/.test(t), t);
-  await page.$eval('[data-ao-month-btn="2027-01"]', (e) => e.click()); await page.waitForTimeout(100);
-  await page.$eval('[data-ao-month-btn="2026-12"]', (e) => e.click()); await page.waitForTimeout(100);
-  t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
-  chk('★月を押すと開く・たためる', /一月商店/.test(t) && !/トーエル/.test(t) && !(await page.$('[data-ao-day="2026-12-15"]')), t);
-  await page.$eval('[data-ao-all]', (e) => e.click()); await page.waitForTimeout(100);
-  t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
-  chk('★全部ひらく は月も日も開く', /一月商店/.test(t) && /トーエル/.test(t) && /セントラルガス小山/.test(t) && /全部たたむ/.test(t), t);
-  await page.$eval('[data-ao-filter="new"]', (e) => e.click()); await page.waitForTimeout(100);
-  rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
-  t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
-  chk('★新しい注文のタブ（未出荷分・件数・前の計画表・「新しい」印）', rows === '26-30900' && /新しい注文（1）/.test(t) && /前の計画表（\(26\.12\.3受注終了分\)）に無かった注文/.test(t) && /新しい/.test(t), { rows, t });
-  await page.screenshot({ path: SP + '/all_orders_new.png' });
-  await page.$eval('[data-ao-filter="shipped"]', (e) => e.click()); await page.waitForTimeout(100);
-  rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
-  t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
-  chk('★出荷済みのタブ（件数・一覧表の日・出荷済／一部出荷・見出しは出荷 n/m・未配車／指図書ありは出さない）', rows === '26-70472,26-30828,26-30792' && /出荷済み（3）/.test(t) && /ＨＥ関東 小山[\s\S]*✓出荷済 1\/12/.test(t) && !/✓出荷済[^\n]*\n(配車 [^\n]*\n)?(指図書あり|未配車|引当)/.test(t) && /最後は 12\/8/.test(t) && /花川エネルギーセンタ[\s\S]*✓出荷済 12\/8/.test(t) && /セントラルガス小山[\s\S]*一部出荷 150\/400/.test(t) && /12\/15（火）[\s\S]*出荷 1\/1/.test(t) && /2027年1月\s+1件・100本\s+出荷 1\/1/.test(t) && !/希望日を過ぎた/.test(t), { rows, t });
-  await page.screenshot({ path: SP + '/all_orders_shipped.png' });
-  await page.$eval('[data-ao-filter="nodisp"]', (e) => e.click()); await page.waitForTimeout(100);
-  rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
-  chk('★「未配車」だけにできる', rows === '26-30900', rows);
-  t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
-  chk('★「未配車」の見出しは引当だけ（配車 0/n は出さない・12/13）', /引当 0\/1/.test(t) && !/配車 0\/1/.test(t), t);
-  await page.$eval('[data-ao-filter="noasg"]', (e) => e.click()); await page.waitForTimeout(100);
-  rows = await page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
-  chk('★「未引当」（一部も入る）', rows === '26-30900,26-30828', rows);
-  t = await page.evaluate(() => document.querySelector('[data-all-orders]').innerText);
-  chk('★「未引当」の見出しは配車だけ', /配車 1\/2/.test(t) && !/引当 0\/2/.test(t), t);
-  await page.$eval('[data-ao-filter="open"]', (e) => e.click()); await page.waitForTimeout(100);
-  await page.evaluate(() => document.querySelector('[data-all-orders]').scrollIntoView());
-  await page.screenshot({ path: SP + '/all_orders.png' });
   chk('★開いたら1回読む', JSON.stringify(await page.evaluate(() => window.__calls)) === '[false]', await page.evaluate(() => window.__calls));
   await page.click('[data-ao-reload]'); await page.waitForTimeout(200);
   chk('読み直すは force', JSON.stringify(await page.evaluate(() => window.__calls)) === '[false,true]');

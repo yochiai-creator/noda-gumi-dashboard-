@@ -18,9 +18,9 @@ function home_alerts_(ready, watch, lots) {
   var out = [];
   var c = (watch && watch.counts) || {};
   if (c.過ぎた) {
-    var short = ((watch && watch.overdue) || []).filter(function (o) { return o.種類 === '引当が足りない'; }).length;
+    var short = c.過ぎた不足 || 0;   // ★ 12/29 出荷済みは数えない（ordw_late_。受注の画面と同じ数）
     out.push({ level: short ? 'red' : 'amber', go: 'orders', key: 'late',
-               text: '希望日を過ぎた注文 ' + c.過ぎた + '件（' + c.過ぎた本数 + '本）' + (short ? '・うち引当が足りない ' + short + '件' : '') });
+               text: '希望日を過ぎて、まだ出ていない注文 ' + c.過ぎた + '件（' + c.過ぎた本数 + '本）' + (short ? '・うち引当が足りない ' + short + '件' : '') });
   }
   ((ready && ready.sizes) || []).forEach(function (S) {
     if (!S.不足) return;

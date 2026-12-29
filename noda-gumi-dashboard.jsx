@@ -2055,197 +2055,252 @@ function HomeTab({ data, onGo, onRefresh }) {
   );
 }
 
-/* ---------- 受注：全部の注文（12/12 落合さん「大口の注文をなくして全部の注文だして配車済み引当済みわかるよぉにして」） ----------
-   いちばん新しい受注出荷計画表のLP容器の注文ぜんぶを出荷希望日ごとに。配車表に依頼Noがあれば「配車 12/14 金田」、引当は 済／一部／まだ。
-   日ごとにたためる（最初は今日から先の3日だけ開く）。上の絞り込みで「未配車」「未引当」だけにできる */
-/* ★ 12/12 会議（配車・引当の画面）「まだ」は分かりにくい →「未配車」「未引当」「未出荷」と具体的に。
-   ★ 12/12 落合さん「注文おかし」：ふだんは未出荷の注文だけ。出荷済みは「出荷済み」で見る（作業指示一覧表が正） */
-const AO_FILTERS = [["open", "未出荷"], ["new", "新しい注文"], ["shipped", "出荷済み"], ["nodisp", "未配車"], ["noasg", "未引当"], ["50kg", "50kg"], ["20kg", "20kg"]];
+/* ---------- 受注：注文の一覧 ----------
+   12/12 落合さん「全部の注文だして配車済み引当済みわかるよぉにして」、12/29「もっとわかりやすくて見やすい形にしたい」。
+   上から ① 希望日を過ぎて、まだ出ていない注文（理由つき） ② 未出荷・出荷済み・新しい注文 の切り替え ③ 日ごとの注文。
+   日の見出しには「何が足りないか」だけを出す（未配車 n・未引当 n。無ければ「準備できた」）。
+   細かいこと（引当案・容器番号・説明）は、注文を押したときと一番下のたたみに。
+   ★ 本数は「まだ出していない本数」（一部出荷の注文は残りだけ）。出荷済みは出した本数を、出荷した日ごとに新しい順で。 */
+const AO_FORM = 17;   // サーバ（getOrderWatch の form）とそろえる。前の形を覚えていたら読み直す
+const AO_VIEWS = [["open", "未出荷"], ["shipped", "出荷済み"], ["new", "新しい注文"]];
 const aoShipped_ = (o) => !!(o.出荷 && o.出荷.済);
-function allOrdersFilter_(list, f) {
-  return (list || []).filter((o) => f === "shipped" ? !!o.出荷 : aoShipped_(o) ? false
-    : f === "new" ? !!o.新しい : f === "nodisp" ? !o.配車 : f === "noasg" ? o.引当数 < o.本数 : f === "50kg" || f === "20kg" ? o.サイズ === f : true);
+const aoLeft_ = (o) => Math.max(0, o.本数 - (o.出荷 ? o.出荷.本数 : 0));
+const aoFull_ = (o) => o.本数 > 0 && o.引当数 >= o.本数;
+const aoSize_ = (o) => (o.サイズ === "50kg" || o.サイズ === "20kg" ? o.サイズ : "ほか");
+function aoView_(list, v) { return (list || []).filter((o) => (v === "shipped" ? !!o.出荷 : aoShipped_(o) ? false : v === "new" ? !!o.新しい : true)); }
+function aoNarrow_(list, size, need) {
+  return list.filter((o) => (!size || aoSize_(o) === size) && (need === "disp" ? !o.配車 : need === "asg" ? !aoFull_(o) : true));
 }
-/* 月・日の見出しの右の数（純関数）。★ 12/13「未配車」で見ているときに「配車 0/280」と出しても意味が無いので、絞り込みに合わせて出す */
-function aoHead_(f, ship, disp, asg, n) {
-  if (f === "shipped") return "出荷 " + ship + "/" + n;
-  if (f === "nodisp") return "引当 " + asg + "/" + n;
-  if (f === "noasg") return "配車 " + disp + "/" + n;
-  return "配車 " + disp + "/" + n + "・引当 " + asg + "/" + n;
+const aoQty_ = (o, v) => (v === "shipped" ? Math.min(o.本数, o.出荷.本数) : aoLeft_(o));
+const aoSum_ = (list, v) => list.reduce((t, o) => t + aoQty_(o, v), 0);
+/* 日ごと（純関数）。未出荷は出荷希望日の早い順、出荷済みは出荷した日の新しい順 */
+function aoDays_(list, v) {
+  const g = {};
+  list.forEach((o) => { const k = (v === "shipped" ? o.出荷.日 : o.希望日) || ""; (g[k] = g[k] || []).push(o); });
+  const keys = Object.keys(g).sort();
+  if (v === "shipped") keys.reverse();
+  return keys.map((k) => ({ date: k, items: g[k], qty: aoSum_(g[k], v), disp: g[k].filter((o) => !o.配車).length, asg: g[k].filter((o) => !aoFull_(o)).length }));
 }
-function allOrdersDays_(list) {
-  const g = {}, keys = [];
-  (list || []).forEach((o) => { const k = o.希望日 || ""; if (!g[k]) { g[k] = []; keys.push(k); } g[k].push(o); });
-  return keys.map((k) => ({ date: k, items: g[k], qty: g[k].reduce((a, o) => a + o.本数, 0),
-    disp: g[k].filter((o) => o.配車 || aoShipped_(o)).length, asg: g[k].filter((o) => o.引当数 >= o.本数 && o.本数 > 0).length,
-    ship: g[k].filter(aoShipped_).length }));
-}
-/* 日ごとのまとまりを月ごとに（純関数）。by はサイズ別の本数（たたんだときに出す） */
-function allOrdersMonths_(days) {
-  const g = {}, keys = [];
-  (days || []).forEach((d) => {
-    const k = d.date ? d.date.slice(0, 7) : "";
-    if (!g[k]) { g[k] = { month: k, label: k ? Number(k.slice(0, 4)) + "年" + Number(k.slice(5, 7)) + "月" : "日付なし", days: [], count: 0, qty: 0, disp: 0, asg: 0, ship: 0, size: {} }; keys.push(k); }
-    const m = g[k];
-    m.days.push(d); m.count += d.items.length; m.qty += d.qty; m.disp += d.disp; m.asg += d.asg; m.ship += d.ship || 0;
-    d.items.forEach((o) => { const z = o.サイズ || "その他"; m.size[z] = (m.size[z] || 0) + o.本数; });
+/* 月ごと（純関数） */
+function aoMonths_(days) {
+  const g = {}, out = [];
+  days.forEach((d) => {
+    const k = d.date.slice(0, 7);
+    if (!g[k]) { g[k] = { month: k, label: k ? Number(k.slice(0, 4)) + "年" + Number(k.slice(5, 7)) + "月" : "日付なし", days: [], count: 0, qty: 0 }; out.push(g[k]); }
+    g[k].days.push(d); g[k].count += d.items.length; g[k].qty += d.qty;
   });
-  return keys.map((k) => {
-    const m = g[k];
-    m.by = Object.keys(m.size).sort((a, b) => (parseFloat(b) || 0) - (parseFloat(a) || 0)).map((z) => z + " " + m.size[z].toLocaleString() + "本").join("・");
-    return m;
-  });
+  return out;
 }
+const aoFmt_ = (n) => Number(n || 0).toLocaleString();
+const aoMd_ = (d) => { const x = String(d || ""); return x ? Number(x.slice(5, 7)) + "/" + Number(x.slice(8, 10)) : "—"; };
+const aoWd_ = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || "")); return m ? "日月火水木金土"[new Date(+m[1], +m[2] - 1, +m[3]).getDay()] : ""; };
+const AO_GRID = { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 330px), 1fr))", columnGap: 20, alignItems: "start" };
+const AO_TONE = { ok: ["#dcfce7", "#166534", "#dcfce7"], part: ["#fef3c7", "#92400e", "#fef3c7"], none: ["#fff", "#64748b", "#cbd5e1"], ng: ["#fee2e2", "#b91c1c", "#fee2e2"] };
+function AoTag({ tone, children }) {
+  const t = AO_TONE[tone];
+  return <span className="text-[11px] font-semibold tabular-nums" style={{ background: t[0], color: t[1], border: "1px " + (tone === "none" ? "dashed " : "solid ") + t[2], borderRadius: 5, padding: "0 6px", lineHeight: "18px", whiteSpace: "nowrap" }}>{children}</span>;
+}
+
+/* 注文1件。押すと、住所・配車・引当案などの細かいこと */
+function AoRow({ o, view, data, late }) {
+  const [on, setOn] = useState(false);
+  const no = o.依頼No + (o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : "");
+  const plan = o.引当案, truck = o.配車 ? o.配車[0] : null;
+  const col = o.サイズ === "50kg" ? VIZ.s1 : o.サイズ === "20kg" ? VIZ.s2 : "#64748b";
+  const more = [
+    ["依頼No", no], ["住所", o.住所], ["出荷希望日", o.希望日 ? aoMd_(o.希望日) + "（" + aoWd_(o.希望日) + "）" : ""],
+    ["注文の本数", aoFmt_(o.本数) + "本" + (o.出荷 ? "（出荷 " + aoFmt_(o.出荷.本数) + "本・" + aoMd_(o.出荷.日) + "）" : "")],
+    ["配車", o.配車 ? o.配車.map((x) => aoMd_(x.日) + " " + x.車).join("、") : ""],
+    ["引当", o.指図書 ? "指図書が出ている" : aoShipped_(o) ? "" : aoFmt_(o.引当数) + " / " + aoFmt_(o.本数) + "本"],
+    ["引当案", plan ? plan.番号.join("・") + (plan.置場.length ? "（" + plan.置場.join("・") + "）" : "") + (plan.不足 ? " 不足 " + aoFmt_(plan.不足) + "本" : "") : ""]];
+  return (
+    <button type="button" onClick={() => setOn(!on)} className="w-full text-left" data-ao-row={o.依頼No} aria-expanded={on}
+      style={{ background: "none", border: "none", borderTop: "1px solid #f1f5f9", padding: "8px 0", display: "block" }}>
+      <span className="flex items-start gap-2">
+        <span className="font-bold tabular-nums shrink-0" style={{ fontSize: 11, color: "#fff", background: col, borderRadius: 5, width: 40, textAlign: "center", lineHeight: "20px" }}>{o.サイズ || "—"}</span>
+        <span className="min-w-0" style={{ flex: 1 }}>
+          <span className="block truncate font-semibold" style={{ color: VIZ.ink, fontSize: 14, lineHeight: "20px" }}>{o.出荷先 || o.住所 || "（出荷先不明）"}</span>
+          <span className="block text-[11px] text-slate-500 truncate tabular-nums">{late ? "希望日 " + aoMd_(o.希望日) + "・" : ""}{no}{o.住所 && o.出荷先 ? "・" + o.住所 : ""}</span>
+          {late && o.遅れ && o.遅れ.理由 && <span className="block text-[12px]" style={{ color: "#9a3412" }} data-ao-why="1">{o.遅れ.理由}</span>}
+          <span className="flex gap-1 flex-wrap" style={{ marginTop: 4 }}>
+            {view === "shipped" ? (
+              <React.Fragment>
+                {aoShipped_(o) ? <AoTag tone="ok">✓ 出荷済み</AoTag> : <AoTag tone="part">一部だけ出荷・残り {aoFmt_(aoLeft_(o))}本</AoTag>}
+                {o.希望日 !== o.出荷.日 && <AoTag tone="none">希望日 {aoMd_(o.希望日)}</AoTag>}
+              </React.Fragment>
+            ) : (
+              <React.Fragment>
+                {o.出荷 && <AoTag tone="part">一部出荷 {aoFmt_(o.出荷.本数)}/{aoFmt_(o.本数)}</AoTag>}
+                {truck ? <AoTag tone="ok">✓ 配車 {aoMd_(truck.日)} {truck.車}{o.配車.length > 1 ? " ほか" : ""}</AoTag> : <AoTag tone="none">{data.dispatchOk ? "未配車" : "配車 —"}</AoTag>}
+                {o.指図書 ? <AoTag tone="ok">✓ 指図書あり</AoTag> : aoFull_(o) ? <AoTag tone="ok">✓ 引当済み</AoTag>
+                  : o.引当数 > 0 ? <AoTag tone="part">引当 {aoFmt_(o.引当数)}/{aoFmt_(o.本数)}</AoTag> : <AoTag tone="none">未引当</AoTag>}
+                {plan && plan.不足 > 0 && <AoTag tone="ng">在庫が {aoFmt_(plan.不足)}本 足りない</AoTag>}
+                {view !== "new" && o.新しい && <AoTag tone="part">新しい</AoTag>}
+              </React.Fragment>
+            )}
+          </span>
+        </span>
+        <span className="shrink-0 tabular-nums" style={{ textAlign: "right", lineHeight: "20px" }}>
+          <span className="font-bold" style={{ color: VIZ.ink, fontSize: 17 }}>{aoFmt_(aoQty_(o, view))}</span><span className="text-[11px] text-slate-500">本</span>
+          <span className="block text-[11px] text-slate-400">{on ? "▲" : "▼"}</span>
+        </span>
+      </span>
+      {on && (
+        <span className="block rounded-md" style={{ background: "#f8fafc", padding: "6px 10px", marginTop: 6 }} data-ao-more={o.依頼No}>
+          {more.filter((x) => x[1]).map(([k, v]) => (
+            <span key={k} className="flex gap-2 text-[12px]" style={{ lineHeight: 1.6 }}>
+              <span className="text-slate-500 shrink-0" style={{ width: 72 }}>{k}</span><span style={{ color: VIZ.ink, overflowWrap: "anywhere", minWidth: 0 }}>{v}</span></span>
+          ))}
+        </span>
+      )}
+    </button>
+  );
+}
+
 function AllOrders({ ow }) {
   const { data, busy, err, load } = ow;
-  const [f, setF] = useState("open");
+  const [view, setView] = useState("open");
+  const [size, setSize] = useState("");
+  const [need, setNeed] = useState("");
   const [open, setOpen] = useState({});
-  const [mOpen, setMOpen] = useState({});   // ★ 12/12「月でタブを畳める様にして」：月ごとにたためる
-  const W = ["日", "月", "火", "水", "木", "金", "土"];
+  const [mOpen, setMOpen] = useState({});   // ★ 12/12「月でタブを畳める様にして」
+  const [lateAll, setLateAll] = useState(false);
+  const [help, setHelp] = useState(false);
   const now = new Date(), p2 = (n) => (n < 10 ? "0" : "") + n;
-  const today = now.getFullYear() + "-" + p2(now.getMonth() + 1) + "-" + p2(now.getDate());
-  const md = (d) => { const x = String(d || ""); return x ? Number(x.slice(5, 7)) + "/" + Number(x.slice(8, 10)) : "—"; };
-  const wd = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || "")); return m ? W[new Date(+m[1], +m[2] - 1, +m[3]).getDay()] : ""; };
-  const fmt = (n) => Number(n || 0).toLocaleString();
-  const all = (data && data.all) || null;
-  const c = (data && data.counts) || {};
-  const days = allOrdersDays_(allOrdersFilter_(all, f));
-  // 最初に開く日：今日から先の、注文がある最初の3日
+  const ymd = (d) => d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate());
+  const today = ymd(now), tomorrow = ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+  const all = (data && !data.error && data.form === AO_FORM && data.all) || null;
+  const fmt = aoFmt_, md = aoMd_;
+  const base = aoView_(all, view), isShip = view === "shipped";
+  const list = aoNarrow_(base, size, isShip ? "" : need);
+  // 過ぎた注文は「未出荷」のときだけ上の赤い枠に出し、下の日ごとには重ねない
+  const lateList = view === "open" ? list.filter((o) => o.遅れ) : [];
+  const days = aoDays_(view === "open" ? list.filter((o) => !o.遅れ) : list, view);
+  const months = aoMonths_(days), thisMonth = today.slice(0, 7);
+  // 最初に開く日：未出荷は今日から先の3日、出荷済みは新しい3日。新しい注文は全部
   const firstOpen = {};
-  days.filter((d) => d.date >= today).slice(0, 3).forEach((d) => { firstOpen[d.date] = true; });
-  // 新しい注文は数が少ないので全部の日を開く
-  const isOpen = (d) => (d in open ? open[d] : f === "new" || f === "shipped" || !!firstOpen[d]);
-  // 月：最初は今月まで（過ぎた月も）を開き、来月から先はたたむ。新しい注文は全部開く
-  const thisMonth = today.slice(0, 7);
-  const months = allOrdersMonths_(days);
-  const isMOpen = (m) => (m in mOpen ? mOpen[m] : f === "new" || f === "shipped" || m <= thisMonth);
-  const allOpen = days.length > 0 && months.every((m) => isMOpen(m.month)) && days.every((d) => isOpen(d.date));
-  const badge = (text, bg, color, key) => <span key={key} className="text-[10px] font-semibold rounded px-1 shrink-0" style={{ background: bg, color, whiteSpace: "nowrap" }}>{text}</span>;
+  (isShip ? days : days.filter((d) => d.date >= today)).slice(0, 3).forEach((d) => { firstOpen[d.date] = true; });
+  const isOpen = (d) => (view + d in open ? open[view + d] : view === "new" || !!firstOpen[d]);
+  const isMOpen = (m) => (view + m.month in mOpen ? mOpen[view + m.month] : view === "new" || m.days.some((d) => firstOpen[d.date]) || (!isShip && m.month <= thisMonth));
+  const allOpen = days.length > 0 && months.every(isMOpen) && days.every((d) => isOpen(d.date));
+  const openAll = () => { const o = Object.assign({}, open), mo = Object.assign({}, mOpen); days.forEach((d) => { o[view + d.date] = !allOpen; }); months.forEach((m) => { mo[view + m.month] = !allOpen; }); setOpen(o); setMOpen(mo); };
+  const sizes = ["50kg", "20kg", "ほか"].filter((z) => base.some((o) => aoSize_(o) === z));
+  const chip = (key, on, label, onClick) => (
+    <button key={key} type="button" data-ao-chip={key} onClick={onClick} aria-pressed={on} className="text-[12px] rounded-md border tabular-nums"
+      style={{ padding: "5px 10px", borderColor: on ? NAVY : "#cbd5e1", background: on ? NAVY : "#fff", color: on ? "#fff" : "#475569" }}>{label}</button>
+  );
+  const plan = data && data.引当案;
   return (
     <div data-all-orders="1"><Card className="p-3">
-      <div className="flex items-baseline gap-2">
-        <span className="text-sm font-bold shrink-0" style={{ color: NAVY }}>全部の注文</span>
-        <span className="text-[10px] text-slate-400 truncate">{data && data.file ? data.file.replace(/^受注出荷計画表/, "計画表").replace(/\.pdf$/i, "") : "受注出荷計画表のLP容器・出荷希望日の順"}</span>
+      <div className="flex items-center gap-2">
+        <span className="font-bold shrink-0" style={{ color: NAVY, fontSize: 16 }}>注文</span>
+        <span className="text-[11px] text-slate-500 truncate">{data && data.file ? data.file.replace(/^受注出荷計画表\(?/, "計画表 ").replace(/\)?\.pdf$/i, "") : "受注出荷計画表のLP容器"}{data && data.at ? "・" + String(data.at).slice(11) + " 集計" : ""}</span>
         <button type="button" disabled={busy} onClick={() => load(true)} data-ao-reload="1"
-          className="text-[11px] px-2 py-0.5 rounded-md border border-slate-300 bg-white shrink-0" style={{ marginLeft: "auto", color: NAVY }}>{busy ? "読み込み中…" : "読み直す"}</button>
+          className="text-[12px] rounded-md border border-slate-300 bg-white shrink-0" style={{ marginLeft: "auto", color: NAVY, padding: "4px 10px" }}>{busy ? "読み込み中…" : "読み直す"}</button>
       </div>
-      {err && <p className="text-[11px] text-amber-700">{err}</p>}
-      {data && data.error && <p className="text-[11px] text-amber-700">{errMsg_(data.error)}</p>}
-      {!data && !err && <p className="text-[11px] text-slate-400" style={{ marginTop: 6 }}>{busy ? "読み込み中…（計画表と配車表を読むので少しかかります）" : "読み込み中…"}</p>}
-      {data && !data.error && !all && <p className="text-[11px] text-slate-400" style={{ marginTop: 6 }}>読み込み中…</p>}
+      {err && <p className="text-[12px] text-amber-700">{err}</p>}
+      {data && data.error && <p className="text-[12px] text-amber-700">{errMsg_(data.error)}</p>}
+      {!all && !err && !(data && data.error) && <p className="text-[12px] text-slate-500" style={{ marginTop: 6 }}>読み込み中…（計画表と配車表を読むので少しかかります）</p>}
       {all && (
         <div>
-          <div className="flex gap-1.5 tabular-nums" style={{ marginTop: 8 }} data-ao-sum="1">
-            {(() => {
-              const op = all.filter((o) => !aoShipped_(o)), sh = all.filter(aoShipped_);
-              // ★ 12/12 見直し：一部出荷の注文は残りの本数で数える。出荷済みは「済 N件・一部 M件」（絞り込みの件数＝N＋M）
-              return [["未出荷", fmt(op.length) + "件", fmt(op.reduce((t, o) => t + Math.max(0, o.本数 - (o.出荷 ? o.出荷.本数 : 0)), 0)) + "本", NAVY],
-                // ★ 12/13 絞り込みの「出荷済み（N）」と同じ数（一部出荷も入れる）。内訳を下に
-                ["出荷済み", data.shipDoneOk ? fmt(all.filter((o) => o.出荷).length) + "件" : "—", data.shipDoneOk ? "うち一部 " + fmt(all.filter((o) => o.出荷 && !o.出荷.済).length) + "件" : "一覧表が読めません", "#166534"],
-                ["配車済み", fmt(op.filter((o) => o.配車).length) + "件", data.dispatchOk ? "未出荷分" : "配車表が読めません", "#0369a1"],
-                ["引当済み", fmt(op.filter((o) => o.引当数 >= o.本数 && o.本数 > 0).length) + "件", "一部 " + fmt(op.filter((o) => o.引当数 > 0 && o.引当数 < o.本数).length) + "件", "#15803d"]];
-            })().map(([k, v, sub, col]) => (
-              <div key={k} className="rounded-md border border-slate-200" style={{ flex: 1, minWidth: 0, padding: "6px 6px" }}>
-                <div className="text-[10px] text-slate-500">{k}</div>
-                <div className="font-bold" style={{ color: col, fontSize: 15 }}>{v}</div>
-                <div className="text-[10px] text-slate-400 truncate">{sub}</div>
-              </div>
-            ))}
-          </div>
-          <div className="flex items-center gap-1 flex-wrap" style={{ marginTop: 8 }}>
-            {AO_FILTERS.map(([k, lab]) => (
-              <button key={k} type="button" data-ao-filter={k} onClick={() => setF(k)} className="text-[11px] px-2 py-1 rounded-md border"
-                style={{ borderColor: f === k ? NAVY : "#cbd5e1", background: f === k ? NAVY : "#fff", color: f === k ? "#fff" : "#475569" }}>
-                {lab}{k === "new" && data.allNew ? "（" + allOrdersFilter_(all, "new").length + "）" : k === "shipped" && data.shipDoneOk ? "（" + all.filter((o) => o.出荷).length + "）" : ""}</button>
-            ))}
-            {days.length > 0 && (
-              <button type="button" data-ao-all="1" className="text-[11px] px-2 py-1 rounded-md" style={{ marginLeft: "auto", background: "#f1f5f9", color: NAVY, border: "none" }}
-                onClick={() => { const o = {}, mo = {}; days.forEach((d) => { o[d.date] = !allOpen; }); months.forEach((m) => { mo[m.month] = !allOpen; }); setOpen(o); setMOpen(mo); }}>{allOpen ? "全部たたむ ▲" : "全部ひらく ▼"}</button>
-            )}
-          </div>
-          {data.引当案 && data.引当案.注文 > 0 && f !== "shipped" && (
-            <p className="text-[11px] tabular-nums" style={{ marginTop: 6, color: data.引当案.不足 ? "#b45309" : "#475569" }} data-ao-plansum="1">
-              引当案（若い番号から・まだ書いていない）：配車済み {fmt(data.引当案.注文)}件・{fmt(data.引当案.本数)}本{data.引当案.不足 ? "　不足 " + fmt(data.引当案.不足) + "本" : "　全部当てられる"}
-            </p>
+          {(data.notes || []).length > 0 && (
+            <div className="text-[12px] rounded-md" style={{ background: "#fef3c7", color: "#92400e", padding: "6px 10px", marginTop: 8 }} data-ao-notes="1">
+              {data.notes.map((n, i) => <div key={i}>{n}</div>)}
+            </div>
           )}
-          {data.引当案 && data.引当案.当たり && f !== "shipped" && <AllocHit hit={data.引当案.当たり} fmt={fmt} md={md} />}
-          {f === "shipped" && <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }} data-ao-shipnote="1">
-            {data.shipDoneOk ? "作業指示一覧表（チェック済・出荷日超過・出荷日が過ぎたチェック前。最後は " + md(data.shipDoneLast) + "）に載った注文と、集計業務の入力シートに「出荷」と入力された注文" : "作業指示一覧表が読めていません"}</p>}
-          {f === "new" && data.prevFile && <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }} data-ao-newfrom="1">前の計画表（{data.prevFile.replace(/^受注出荷計画表/, "").replace(/\.pdf$/i, "")}）に無かった注文</p>}
-          {days.length === 0 && <p className="text-[11px] text-slate-500" style={{ marginTop: 8 }}>{f === "new" && !data.allNew ? "前の計画表が無いので、新しい注文は出せません" : f === "new" ? "前の計画表から増えた注文はありません" : f === "shipped" ? "計画表に残っている注文で、出荷済みのものはありません" : "当てはまる注文はありません"}</p>}
-          <div style={{ marginTop: 6 }}>
-            {months.map((m) => {
-              const mon = isMOpen(m.month);
+          <div className="flex gap-1.5" style={{ marginTop: 10 }}>
+            {AO_VIEWS.map(([k, lab]) => {
+              const l = aoView_(all, k), on = view === k, off = (k === "shipped" && !data.shipDoneOk) || (k === "new" && !data.allNew);
               return (
-                <div key={m.month} data-ao-month={m.month} style={{ marginTop: 6 }}>
-                  <button type="button" data-ao-month-btn={m.month} onClick={() => setMOpen(Object.assign({}, mOpen, { [m.month]: !mon }))}
-                    className="w-full text-left rounded-md" style={{ background: NAVY, color: "#fff", border: "none", padding: "6px 10px" }}>
-                    <span className="flex items-baseline gap-2 flex-wrap">
-                      <span className="text-[13px] font-bold">{m.label}</span>
-                      <span className="text-[11px] tabular-nums" style={{ color: "#cbd5e1" }}>{m.count}件・{fmt(m.qty)}本</span>
-                      <span className="text-[11px] tabular-nums" style={{ marginLeft: "auto", color: "#e2e8f0" }}>{aoHead_(f, m.ship, m.disp, m.asg, m.count)} {mon ? "▲" : "▼"}</span>
-                    </span>
-                    {!mon && m.by && <span className="block text-[11px] tabular-nums" style={{ color: "#cbd5e1" }}>{m.by}</span>}
-                  </button>
-                  {mon && m.days.map((d) => {
-              const past = d.date && d.date < today && d.ship < d.items.length, on = isOpen(d.date);
-              return (
-                <div key={d.date} className="border-t border-slate-100" data-ao-day={d.date}>
-                  <button type="button" onClick={() => setOpen(Object.assign({}, open, { [d.date]: !on }))} className="w-full text-left flex items-baseline gap-2 flex-wrap"
-                    style={{ background: "none", border: "none", padding: "6px 0" }}>
-                    <span className="text-[13px] font-bold tabular-nums" style={{ color: past ? "#c2410c" : NAVY }}>{d.date ? md(d.date) + "（" + wd(d.date) + "）" : "日付なし"}</span>
-                    {past && <span className="text-[10px] font-semibold" style={{ color: "#c2410c" }}>希望日を過ぎた</span>}
-                    <span className="text-[11px] text-slate-500 tabular-nums">{d.items.length}件・{fmt(d.qty)}本</span>
-                    <span className="text-[11px] tabular-nums" style={{ marginLeft: "auto", color: "#475569" }}>
-                      {aoHead_(f, d.ship, d.disp, d.asg, d.items.length)} {on ? "▲" : "▼"}</span>
-                  </button>
-                  {on && d.items.map((o, i) => {
-                    const full = o.引当数 >= o.本数 && o.本数 > 0;
-                    return (
-                      <div key={i} className="flex items-start gap-2" style={{ padding: "4px 0 4px 4px", borderTop: i ? "1px dashed #f1f5f9" : "none" }} data-ao-row={o.依頼No}>
-                        <span className="text-[12px] font-semibold shrink-0 tabular-nums" style={{ color: VIZ.ink, minWidth: 40 }}>{o.サイズ || "—"}</span>
-                        <span className="min-w-0" style={{ flex: 1 }}>
-                          <span className="block text-[12px] truncate" style={{ color: VIZ.ink }}>{o.出荷先 || o.住所 || "（出荷先不明）"}</span>
-                          <span className="block text-[10px] text-slate-500 truncate">{o.依頼No}{o.枝番 && o.枝番 !== "0" ? "-" + o.枝番 : ""}{o.住所 && o.出荷先 ? "・" + o.住所 : ""}</span>
-                          {o.引当案 && (
-                            <span className="block text-[10px] tabular-nums" style={{ color: o.引当案.不足 ? "#b45309" : "#475569", marginTop: 1 }} data-ao-plan={o.依頼No}>
-                              引当案 {o.引当案.番号.length ? o.引当案.番号.slice(0, 2).join("・") + (o.引当案.番号.length > 2 ? " ほか" : "") : ""}
-                              {o.引当案.置場.length ? "（" + o.引当案.置場.join("・") + "）" : ""}{o.引当案.不足 ? " 不足 " + fmt(o.引当案.不足) + "本" : ""}
-                            </span>
-                          )}
-                          <span className="flex gap-1 flex-wrap" style={{ marginTop: 2 }}>
-                            {o.出荷 && (o.出荷.済 ? badge("✓出荷済 " + md(o.出荷.日), "#15803d", "#fff", "s")
-                              : badge("一部出荷 " + fmt(o.出荷.本数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "s"))}
-                            {o.新しい && badge("新しい", "#dcfce7", "#15803d", "n")}
-                            {o.配車 ? badge("配車 " + md(o.配車[0].日) + " " + o.配車[0].車 + (o.配車.length > 1 ? " ほか" : ""), "#e0f2fe", "#0369a1", "d")
-                              : aoShipped_(o) ? null : badge(data.dispatchOk ? "未配車" : "配車 —", "#f1f5f9", "#64748b", "d")}
-                            {aoShipped_(o) ? null : o.指図書 ? badge("指図書あり", "#ede9fe", "#6d28d9", "a")
-                              : full ? badge("引当済", "#dcfce7", "#15803d", "a")
-                              : o.引当数 > 0 ? badge("引当 " + fmt(o.引当数) + "/" + fmt(o.本数), "#fef3c7", "#b45309", "a")
-                              : badge("未引当", "#f1f5f9", "#64748b", "a")}
-                          </span>
-                        </span>
-                        <span className="text-[13px] font-bold tabular-nums shrink-0" style={{ color: VIZ.ink }}>{fmt(o.本数)}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })}
-                </div>
+                <button key={k} type="button" data-ao-view={k} aria-pressed={on} onClick={() => setView(k)} className="rounded-lg tabular-nums"
+                  style={{ flex: 1, minWidth: 0, padding: "8px 4px", textAlign: "center", border: "1px solid " + (on ? NAVY : "#cbd5e1"), background: on ? NAVY : "#fff", color: on ? "#fff" : NAVY }}>
+                  <span className="block text-[12px] font-semibold">{lab}</span>
+                  <span className="block font-bold" style={{ fontSize: 18, lineHeight: 1.3 }}>{off ? "—" : fmt(l.length)}<span style={{ fontSize: 11, fontWeight: 400 }}>{off ? "" : "件"}</span></span>
+                  <span className="block text-[11px]" style={{ color: on ? "#cbd5e1" : "#64748b" }}>{off ? "読めません" : fmt(aoSum_(l, k)) + "本"}</span>
+                </button>
               );
             })}
           </div>
-          {/* ★ 12/13 「細かいところの作りをしっかり」：説明を1つの長い文から、言葉ごとの行に */}
-          <dl className="text-[10px] text-slate-400" style={{ marginTop: 8, lineHeight: 1.5 }} data-ao-legend="1">
-            {[["配車済み", "配車表（トラック運行スケジュール）に依頼Noが書いてある注文。住所だけの便はつないでいない"],
-              ["指図書あり", "計画表から消えて指図書が出ている注文（出荷希望日が2週間前から先）"],
-              ["出荷済み", "出荷日が過ぎた作業指示一覧表（チェック済・出荷日超過・チェック前）に載った注文と、集計業務の入力シートに「出荷」と入力された注文"],
-              ["引当案", "配車済みの注文に、出せる在庫（受検済・入庫済、保留なし）から若い番号順に当てた案。まだどこにも書いていない"],
-              ["出荷先名", "指図書の読み取りで崩れることがあるので、同じ出荷先コードのきれいな名前で出す"]].map(([k, v]) => (
-              <div key={k} className="flex gap-1"><dt className="shrink-0 font-semibold">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></div>
-            ))}
-          </dl>
+          <div className="flex items-center gap-1.5 flex-wrap" style={{ marginTop: 8 }}>
+            {sizes.length > 1 && sizes.map((z) => chip(z, size === z, z, () => setSize(size === z ? "" : z)))}
+            {!isShip && data.dispatchOk && chip("disp", need === "disp", "未配車 " + fmt(aoNarrow_(base, size, "disp").length) + "件", () => setNeed(need === "disp" ? "" : "disp"))}
+            {!isShip && chip("asg", need === "asg", "未引当 " + fmt(aoNarrow_(base, size, "asg").length) + "件", () => setNeed(need === "asg" ? "" : "asg"))}
+          </div>
+
+          {view === "open" && (lateList.length > 0 ? (
+            <div className="rounded-lg" style={{ border: "2px solid #ea580c", padding: "8px 10px 2px", marginTop: 10 }} data-ao-late={lateList.length}>
+              <div className="flex items-baseline gap-2 flex-wrap" style={{ color: "#c2410c", paddingBottom: 6 }}>
+                <span className="font-bold" style={{ fontSize: 14 }}>希望日を過ぎて、まだ出ていない</span>
+                <span className="font-bold tabular-nums" style={{ marginLeft: "auto", fontSize: 14 }}>{fmt(lateList.length)}件・{fmt(aoSum_(lateList, view))}本</span>
+              </div>
+              <div style={AO_GRID}>
+                {(lateAll ? lateList : lateList.slice(0, 5)).map((o, i) => <AoRow key={o.依頼No + o.枝番 + o.サイズ + o.希望日 + i} o={o} view={view} data={data} late />)}
+              </div>
+              {lateList.length > 5 && <button type="button" onClick={() => setLateAll(!lateAll)} data-ao-late-all="1" className="w-full text-[12px] font-semibold"
+                style={{ background: "none", border: "none", borderTop: "1px solid #fed7aa", padding: "8px 0", color: "#c2410c" }}>{lateAll ? "5件だけにする ▲" : "あと " + fmt(lateList.length - 5) + "件を見る ▼"}</button>}
+            </div>
+          ) : !size && !need && data.shipDoneOk && !data.shipPartial ? (
+            <p className="text-[13px] font-semibold rounded-md" style={{ background: "#dcfce7", color: "#166534", padding: "8px 10px", margin: "10px 0 0" }} data-ao-late="0">✓ 希望日を過ぎて残っている注文はありません</p>
+          ) : null)}
+
+          {days.length > 0 && (
+            <div className="flex items-baseline gap-2" style={{ marginTop: 12 }}>
+              <span className="text-[12px] text-slate-500">{isShip ? "出荷した日ごと（新しい順）" : view === "new" ? (data.prevFile ? "前の計画表（" + data.prevFile.replace(/^受注出荷計画表\(?/, "").replace(/\)?\.pdf$/i, "") + "）に無かった注文" : "") : "出荷希望日ごと"}</span>
+              <button type="button" data-ao-all="1" className="text-[12px]" style={{ marginLeft: "auto", background: "none", color: NAVY, border: "none", padding: "4px 0" }} onClick={openAll}>{allOpen ? "全部たたむ ▲" : "全部ひらく ▼"}</button>
+            </div>
+          )}
+          {days.length === 0 && lateList.length === 0 && <p className="text-[13px] text-slate-500" style={{ marginTop: 12 }}>{size || need ? "当てはまる注文はありません" : view === "new" ? (data.allNew ? "前の計画表から増えた注文はありません" : "前の計画表が無いので、新しい注文は出せません") : isShip ? (data.shipDoneOk ? "出荷済みの注文はありません" : "作業指示一覧表が読めていません") : "未出荷の注文はありません"}</p>}
+          {months.map((m) => {
+            const mon = isMOpen(m);
+            return (
+              <div key={m.month} data-ao-month={m.month} style={{ marginTop: 4 }}>
+                {months.length > 1 && (
+                  <button type="button" data-ao-month-btn={m.month} onClick={() => setMOpen(Object.assign({}, mOpen, { [view + m.month]: !mon }))}
+                    className="w-full text-left flex items-baseline gap-2 rounded-md" style={{ background: "#e2e8f0", color: NAVY, border: "none", padding: "7px 10px", marginTop: 4 }}>
+                    <span className="text-[13px] font-bold">{m.label}</span>
+                    <span className="text-[12px] tabular-nums" style={{ marginLeft: "auto" }}>{fmt(m.count)}件・{fmt(m.qty)}本 {mon ? "▲" : "▼"}</span>
+                  </button>
+                )}
+                {(mon || months.length === 1) && m.days.map((d) => {
+                  const on = isOpen(d.date), ready = !d.disp && !d.asg;
+                  return (
+                    <div key={d.date} data-ao-day={d.date} style={{ borderBottom: "1px solid #cbd5e1" }}>
+                      <button type="button" onClick={() => setOpen(Object.assign({}, open, { [view + d.date]: !on }))} className="w-full text-left flex items-baseline gap-2 flex-wrap"
+                        style={{ background: "none", border: "none", padding: "10px 0" }}>
+                        <span className="font-bold tabular-nums shrink-0" style={{ color: NAVY, fontSize: 15 }}>{d.date ? md(d.date) + "（" + aoWd_(d.date) + "）" : "日付なし"}</span>
+                        {(d.date === today || d.date === tomorrow) && <span className="text-[11px] font-bold shrink-0" style={{ background: SAFETY, color: NAVY, borderRadius: 5, padding: "0 6px" }}>{d.date === today ? "今日" : "明日"}</span>}
+                        <span className="text-[12px] text-slate-500 tabular-nums shrink-0">{fmt(d.items.length)}件・{fmt(d.qty)}本</span>
+                        <span className="text-[12px] font-semibold tabular-nums shrink-0" style={{ marginLeft: "auto", color: ready ? "#166534" : "#b45309" }}>
+                          {isShip ? "" : ready ? "✓ 準備できた" : [data.dispatchOk && d.disp ? "未配車 " + d.disp : "", d.asg ? "未引当 " + d.asg : ""].filter(Boolean).join("・")}<span className="text-slate-400" style={{ marginLeft: 6 }}>{on ? "▲" : "▼"}</span></span>
+                      </button>
+                      {on && <div style={AO_GRID}>{d.items.map((o, i) => <AoRow key={o.依頼No + o.枝番 + o.サイズ + o.希望日 + i} o={o} view={view} data={data} />)}</div>}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+
+          <button type="button" onClick={() => setHelp(!help)} data-ao-help="1" className="w-full text-left text-[12px]" style={{ background: "none", border: "none", padding: "10px 0 0", color: "#475569" }}>引当案のまとめと、言葉の説明 {help ? "▲" : "▼"}</button>
+          {help && (
+            <div data-ao-legend="1">
+              {plan && plan.注文 > 0 && (
+                <p className="text-[12px] tabular-nums" style={{ marginTop: 6, color: plan.不足 ? "#b45309" : "#475569" }} data-ao-plansum="1">
+                  引当案（若い番号から・まだ書いていない）：配車済み {fmt(plan.注文)}件・{fmt(plan.本数)}本{plan.不足 ? "　不足 " + fmt(plan.不足) + "本" : "　全部当てられる"}
+                </p>
+              )}
+              {plan && plan.当たり && <AllocHit hit={plan.当たり} fmt={fmt} md={md} />}
+              <dl className="text-[11px] text-slate-500" style={{ marginTop: 6, lineHeight: 1.6 }}>
+                {[["配車", "配車表（トラック運行スケジュール）に依頼Noが書いてある注文。住所だけの便はつないでいない"],
+                  ["指図書あり", "計画表から消えて指図書が出ている注文（出荷希望日が2週間前から先）"],
+                  ["出荷済み", "出荷日が過ぎた作業指示一覧表" + (data.shipDoneLast ? "（最後は " + md(data.shipDoneLast) + "）" : "") + "に載った注文と、集計業務の入力シートに「出荷」と入力された注文"],
+                  ["引当案", "配車済みの注文に、出せる在庫（受検済・入庫済、保留なし）から若い番号順に当てた案。まだどこにも書いていない"],
+                  ["出荷先名", "指図書の読み取りで崩れることがあるので、同じ出荷先コードのきれいな名前で出す"]].map(([k, v]) => (
+                  <div key={k} className="flex gap-2"><dt className="shrink-0 font-semibold" style={{ width: 60 }}>{k}</dt><dd style={{ margin: 0 }}>{v}</dd></div>
+                ))}
+              </dl>
+            </div>
+          )}
         </div>
       )}
     </Card></div>
@@ -2504,8 +2559,8 @@ function useOrderWatch_() {
     setBusy(true); setErr("");
     run.getOrderWatch(!!force);
   };
-  // ★ 12/12 全部の注文・新しい印・出荷済み・指図書ありを足した。前の形（sashizuFrom が無い）を覚えていたら読み直す
-  useEffect(() => { if (memoStale_("orderWatch", data) || (data && !data.error && !("sashizuFrom" in data) && !(data.notes || []).some((n) => /指図書が読めません/.test(n)))) load(false); }, []);
+  // 前の形を覚えていたら読み直す（AO_FORM）
+  useEffect(() => { if (memoStale_("orderWatch", data) || (data && !data.error && data.form !== AO_FORM)) load(false); }, []);
   return { data, busy, err, load };
 }
 /* ---------- 受注出荷計画表が届いているか（12/11 落合さん「受注前日比が変わってない」） ----------

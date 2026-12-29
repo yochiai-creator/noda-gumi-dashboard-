@@ -15,12 +15,12 @@ vm.runInContext(fs.readFileSync(__dirname + '/../gas/noda_home.js', 'utf8'), sb)
 console.log('■ 気をつけること');
 const ready = { sizes: [{ size: '50kg', 不足: 300, 不足の日: '2026-12-12', 判定: '生産で間に合う見込み' }, { size: '20kg', 不足: 0 }, { size: '30kg', 不足: 40, 不足の日: '2026-12-08', 判定: '足りない' }],
   orders: [{ 依頼No: '26-1', 保留: 50, 未受検: 0 }, { 依頼No: '26-2', 保留: 0, 未受検: 30 }, { 依頼No: '26-3', 保留: 0, 未受検: 0 }] };
-const watch = { counts: { 過ぎた: 3, 過ぎた本数: 260 }, overdue: [{ 種類: '引当が足りない' }, { 種類: '指図書待ち' }, { 種類: '出荷済のはず' }] };
+const watch = { counts: { 過ぎた: 3, 過ぎた本数: 260, 過ぎた不足: 1 } };
 const lots = sb.home_lots_([{ 状態: '受検済', 本数: 100, 保留: '品質不良' }, { 状態: '受検済', 本数: 99, 保留: '品質不良' }, { 状態: '未受検', 本数: 100 }, { 状態: '受検済', 本数: 80 }, { 状態: '出荷済', 本数: 100, 保留: 'x' }]);
 chk('ロットの数（保留・未受検・受検済。出荷済は数えない）', lots.保留件数 === 2 && lots.保留本数 === 199 && lots.未受検本数 === 100 && lots.受検済本数 === 80, lots);
 const al = sb.home_alerts_(ready, watch, lots);
 chk('★赤（急ぐもの）が先、飛び先のタブ付き', al.map((a) => a.level + ':' + a.go).join() === 'red:orders,red:ship,red:ship,amber:ship,amber:ship,info:yardcap', al.map((a) => a.level + ':' + a.go));
-chk('★文：希望日を過ぎた注文・在庫が足りない・保留・未受検', al[0].text === '希望日を過ぎた注文 3件（260本）・うち引当が足りない 1件' && al[1].text === '30kg の在庫が 12/8から 40本 足りない' &&
+chk('★文：希望日を過ぎた注文・在庫が足りない・保留・未受検', al[0].text === '希望日を過ぎて、まだ出ていない注文 3件（260本）・うち引当が足りない 1件' && al[1].text === '30kg の在庫が 12/8から 40本 足りない' &&
   al[2].text === '指図書の容器に保留が混ざっている 1件（差し替えが要る）' && al[3].text === '50kg の在庫が 12/12から 300本 足りない（生産で間に合う見込み）' &&
   al[4].text === '指図書の容器に未受検がある 1件（受検が要る）' && al[5].text === '保留のロット 2件・199本', al.map((a) => a.text));
 chk('何も無ければ空', sb.home_alerts_({ sizes: [], orders: [] }, { counts: {} }, { 保留本数: 0 }).length === 0 && sb.home_alerts_(null, null, null).length === 0);
@@ -61,7 +61,7 @@ console.log('■ 同じ容器番号に指図書が2つ（12/16）');
   const t = await page.evaluate(() => document.body.innerText);
   chk('★開いたら「今日」（見出しと最初のタブ）', /^今日/.test(await page.evaluate(() => document.querySelector('h1').textContent)) && await page.locator('[data-home]').count() === 1, t.slice(0, 120));
   chk('★KPI：今日の出荷・まだ・次の出荷日・気をつけること', /今日の出荷\s+300\s+本/.test(t) && /今日でまだのもの\s+100\s+本/.test(t) && /次の出荷日 12\/8\s+500\s+本/.test(t) && /気をつけること\s+6\s+件/.test(t), t.slice(0, 400));
-  chk('★気をつけることの行', /希望日を過ぎた注文 3件（260本）・うち引当が足りない 1件\s+受注で見る/.test(t) && /30kg の在庫が 12\/8から 40本 足りない/.test(t), t);
+  chk('★気をつけることの行', /希望日を過ぎて、まだ出ていない注文 3件（260本）・うち引当が足りない 1件\s+受注で見る/.test(t) && /30kg の在庫が 12\/8から 40本 足りない/.test(t), t);
   chk('出荷：今日 300本（まだ100本）・次の出荷日・アーム・生産', /今日　12\/5\(金\)\s+300\s+本\s+まだ 100本/.test(t) && /次の出荷日　12\/8\(月\)\s+500\s+本\s+準備できています/.test(t) && /次の出荷 12\/7\(月\) 21台/.test(t) && /未受検 100本・受検済 80本/.test(t), t);
   chk('番号で調べるもある', await page.locator('[data-home] [data-trace]').count() === 1);
   chk('開発者向けの注意書きは出さない', !/GAS環境で開くと/.test(t));
