@@ -135,6 +135,7 @@ console.log('■ 「読み直す」は出荷済みも読み直す（12/29）');
   const ROWS = () => page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
   const press = async (sel) => { await page.$eval(sel, (e) => e.click()); await page.waitForTimeout(100); };
   chk('★切り替えは3つ：件数と本数（未出荷は残りの本数・出荷済みは出した本数）', /未出荷\s+4件\s+540本/.test(t) && /出荷済み\s+3件\s+450本/.test(t) && /新しい注文\s+1件\s+100本/.test(t) && !/花川エネルギーセンタ/.test(t), t);
+  chk('★並びは 新しい注文・未出荷・出荷済み。開いたときは未出荷（12/29）', await page.evaluate(() => [...document.querySelectorAll('[data-ao-view]')].map((e) => e.dataset.aoView + ':' + e.getAttribute('aria-pressed')).join()) === 'new:false,open:true,shipped:false');
   chk('★読めない資料があれば画面に出す（12/29。前は出ていなかった）', /入力シートが読めませんでした/.test(await page.evaluate(() => (document.querySelector('[data-ao-notes]') || {}).innerText || '')));
   t = await page.evaluate(() => (document.querySelector('[data-ao-late]') || {}).innerText || '');
   chk('★希望日を過ぎた注文は上の枠に、理由つきで', /希望日を過ぎて、まだ出ていない\s+1件・70本/.test(t) && /過ぎた商店[\s\S]*希望日 12\/10[\s\S]*未引当 70本/.test(t), t);
