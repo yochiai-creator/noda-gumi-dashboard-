@@ -162,6 +162,8 @@ console.log('■ 「読み直す」は出荷済みも読み直す（12/29）');
   chk('★「未配車」だけにできる（過ぎた枠にもかかる）', await ROWS() === '26-30700,26-30900', await ROWS());
   await press('[data-ao-chip="20kg"]');
   chk('★サイズと組み合わせられる', await ROWS() === '26-30700', await ROWS());
+  t = await T();
+  chk('★サイズで絞ったら、切り替えの件数・本数もそのサイズに（12/29）', /未出荷\s+2件\s+320本/.test(t) && /出荷済み\s+1件\s+150本/.test(t), t);
   await press('[data-ao-chip="asg"]');
   chk('★「未引当」（一部も入る）', await ROWS() === '26-30700,26-30828', await ROWS());
   await press('[data-ao-chip="asg"]'); await press('[data-ao-chip="20kg"]');

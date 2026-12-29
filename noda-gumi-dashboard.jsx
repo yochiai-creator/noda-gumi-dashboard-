@@ -2211,7 +2211,8 @@ function AllOrders({ ow }) {
           )}
           <div className="flex gap-1.5" style={{ marginTop: 10 }}>
             {AO_VIEWS.map(([k, lab]) => {
-              const l = aoView_(all, k), on = view === k, off = (k === "shipped" && !data.shipDoneOk) || (k === "new" && !data.allNew);
+              const l = aoNarrow_(aoView_(all, k), size, ""), on = view === k,   /* サイズで絞ったら、この数も合わせる */
+                off = (k === "shipped" && !data.shipDoneOk) || (k === "new" && !data.allNew);
               return (
                 <button key={k} type="button" data-ao-view={k} aria-pressed={on} onClick={() => setView(k)} className="rounded-lg tabular-nums"
                   style={{ flex: 1, minWidth: 0, padding: "8px 4px", textAlign: "center", border: "1px solid " + (on ? NAVY : "#cbd5e1"), background: on ? NAVY : "#fff", color: on ? "#fff" : NAVY }}>

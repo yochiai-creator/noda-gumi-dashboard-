@@ -4611,8 +4611,9 @@ function AllOrders({
       marginTop: 10
     }
   }, AO_VIEWS.map(([k, lab]) => {
-    const l = aoView_(all, k),
+    const l = aoNarrow_(aoView_(all, k), size, ""),
       on = view === k,
+      /* サイズで絞ったら、この数も合わせる */
       off = k === "shipped" && !data.shipDoneOk || k === "new" && !data.allNew;
     return /*#__PURE__*/React.createElement("button", {
       key: k,

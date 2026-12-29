@@ -1423,11 +1423,25 @@ function shipact_fixDate_(date, fileName) {
      ★ 返した配列は共有なので、書き換えないこと（直して書き戻す関数は自分で読む）。 */
 var SHIPACT_VALUES_MEMO_ = null;
 var SHIPACT_LIVE_MEMO_ = null;
-/* 取り消された指図書（【取消】）を除いたもの。数えるときはこちら（行の位置はシートとずれる） */
+/* 依頼Noを読み違えて保存された写しを除く（純関数。1行目は見出し）。
+   ★ 12/29 落合さん（受注の赤い枠に 26-70496 の2本・12/16）：中身は 26-70495-0-2 の「容器No・整理No対比表」だけの紙で、
+     振り分けが依頼Noを1字読み違えて別の注文として保存していた。本物は 12/17 に出荷済み。
+   品名も出荷先名も無く、同じ出荷希望日・同じ容器番号（頭・開始・終了）の、品名のある指図書がほかにあるときだけ除く
+   （12/29 の実物 4,279行で10件。うち別の注文の番号になっていたもの7件・345本。残り3件は同じ注文の同じ紙） */
+function shipact_dropMisread_(values) {
+  var H = {}, named = {};
+  SHIP_ACT_CONFIG.HEADERS.forEach(function (h, i) { H[h] = i; });
+  var t = function (r, h) { return String(r[H[h]] == null ? '' : r[H[h]]).trim(); };
+  var key = function (r) { return t(r, '容器No開始') ? [t(r, '出荷希望日'), t(r, '容器接頭辞'), t(r, '容器No開始'), t(r, '容器No終了')].join('|') : ''; };
+  values.forEach(function (r, i) { if (i && t(r, '品名')) named[key(r)] = true; });
+  return values.filter(function (r, i) { return i === 0 || !!t(r, '品名') || !!t(r, '出荷先名') || !key(r) || !named[key(r)]; });
+}
+
+/* 取り消された指図書（【取消】）と、依頼Noの読み違いの写しを除いたもの。数えるときはこちら（行の位置はシートとずれる） */
 function shipact_values_() {
   if (!SHIPACT_LIVE_MEMO_) {
     var c = SHIP_ACT_CONFIG.HEADERS.indexOf('ファイル名');
-    SHIPACT_LIVE_MEMO_ = shipact_allValues_().filter(function (r, i) { return i === 0 || !shipact_isCancelled_(r[c]); });
+    SHIPACT_LIVE_MEMO_ = shipact_dropMisread_(shipact_allValues_().filter(function (r, i) { return i === 0 || !shipact_isCancelled_(r[c]); }));
   }
   return SHIPACT_LIVE_MEMO_;
 }
