@@ -27,6 +27,11 @@
  *   ・数量の合計が注文の本数以上なら「出荷済み」、足りなければ「一部出荷 x/y」
  *   容器番号の範囲は行ごとに残す（あとで容器単位にしたくなったとき・確かめるとき用）。
  *
+ * ★ 12/29 落合さん（受注 12/25「希望日を過ぎた」26件・2,462本「これ出荷できてないの？」。全部出ていた）：
+ *   12/25 の作業指示一覧表だけ Drive に無く、その日の注文が全部「未出荷」で残っていた。
+ *   集計業務の入力シート（野田組_集計業務ワンライティングフォーマットの「入力用マスター」）に「出荷数」と入力された注文も
+ *   出荷済みにする。一覧表に載っている分は数えない（shpd_supplement_）。読むだけで、何も書かない。
+ *
  * 30分キャッシュ（shipDone2。読み終わっていなければ5分）。先読み（30分おき）で作る。PDFを文字にするのは1ファイル数秒かかるので、ファイルごとに
  * id＋更新日時で6時間キャッシュ（shpdF2_…。12/12 名前を足したので鍵を変えた）。名前の衝突に注意：内部関数はすべて shpd_ 接頭辞。
  */
@@ -40,7 +45,12 @@ var SHPD_CONFIG = {
   //   残る（印 keepAfterShip）ようになった（12/1・12/9〜11 が戻された）。ここの一覧表も、出荷日が今日より前なら出荷済みとして数える
   PENDING_FOLDER: '1ZmLvraff3wjf8Uj3acVCjFfTMpmIHmXU',
   MONTHS_BACK: 2,      // 今月と、その前の2か月（計画表に残っている古い注文のため）
-  CACHE: 'shipDone4',   // 12/12 出荷日超過も足した。12/13 ◆容器種類別の出荷日が過ぎた一覧表も
+  // ★ 12/29 集計業務の入力シート（読むだけ）。日付・依頼No・作業項目・数量の列は見出しの名前で探す
+  INPUT_SS: '1UpZBgsY2ue0L0bm2GRryn6YLNJjP59vCS-BxObO1vfw',
+  INPUT_SHEET: '入力用マスター',
+  INPUT_TAIL: 20000,   // 末尾から読む行数（12月は25日までで約5,000行）
+  INPUT_NEAR: 7,       // 一覧表の日と入力の日がこの日数までずれていても、同じ出荷とみなす
+  CACHE: 'shipDone5',   // 12/29 入力シートの「出荷数」も足した。 12/12 出荷日超過も足した。12/13 ◆容器種類別の出荷日が過ぎた一覧表も
   TTL: 1800,
   FILE_TTL: 21600,
   BUDGET_MS: 90000     // 1回で文字にする時間の上限。超えたら残りは次の回（先読みが30分おき）。12/12 先読み全体が6分を超えないよう150→90秒
@@ -140,10 +150,11 @@ function shpd_state_(idx, no, eda, qty, size, after) {
   return { 済: q > 0 && q >= (Number(qty) || 0), 本数: q, 日: last };
 }
 
-/* その日の一覧表に載った本数（純関数） */
+/* その日の一覧表に載った本数（純関数）。入力シートから足した分（元: '入力'）は数えない
+   （配車表との突き合わせと「出荷（一覧表チェック）」は一覧表だけで見る） */
 function shpd_onDate_(idx, no, eda, date, size) {
   return shpd_rows_(idx && idx[shpd_key_(no, eda)], size, null)
-    .filter(function (m) { return m.日 === date; })
+    .filter(function (m) { return m.日 === date && m.元 !== '入力'; })
     .reduce(function (a, m) { return a + m.本数; }, 0);
 }
 
@@ -176,7 +187,82 @@ function shpd_allocate_(items, rows) {
   return out;
 }
 
+/* 入力シートの値 → 出荷の行 [{ date, no, eda, size, qty, item }]（純関数）。oldest〜today だけ。
+   依頼Noは「26-30515-0-1」（依頼No-枝番-行）。「26-11138--0-1」のような打ち間違いも読む。「No Mark Total」などは読まない */
+function shpd_inputRows_(values, oldest, today) {
+  var H = null, out = [];
+  (values || []).forEach(function (r) {
+    if (!H) {
+      var t = r.map(function (x) { return String(x).trim(); });
+      if (t.indexOf('依頼No') >= 0 && t.indexOf('作業項目') >= 0) {
+        H = { 日: t.indexOf('日付'), 依頼: t.indexOf('依頼No'), 項目: t.indexOf('作業項目'), 数: t.indexOf('数量'), 品: -1 };
+        t.forEach(function (x, i) { if (/^品名/.test(x)) H.品 = i; });
+      }
+      return;
+    }
+    if (String(r[H.項目]).trim() !== '出荷数') return;
+    var d = /^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/.exec(String(r[H.日]));
+    var m = /^(\d{2}-\d{3,6})-+(\d+)(?:-\d+)?$/.exec(String(r[H.依頼]).trim());
+    var q = Number(String(r[H.数]).replace(/,/g, ''));
+    if (!d || !m || !(q > 0)) return;
+    var date = d[1] + '-' + ('0' + d[2]).slice(-2) + '-' + ('0' + d[3]).slice(-2);
+    if (date < oldest || date > today) return;
+    var item = H.品 >= 0 ? String(r[H.品]) : '';
+    out.push({ date: date, no: m[1], eda: String(Number(m[2])), size: shpd_size_(item), qty: q });
+  });
+  if (!H) throw new Error('入力シートの見出し（依頼No・作業項目）が見つかりません');
+  return out;
+}
+
+/* 一覧表に載っていない出荷を、入力シートから idx に足す（純関数。idx を書き換えて、足した本数を返す）。
+   依頼No-枝番・サイズごとに ① 同じ日の一覧表の本数を引く ② 残りから、前後 near 日の一覧表の余り（日がずれて入力した分）を引く。
+   それでも残った本数だけを、元: '入力' の明細として足す。だから一覧表と入力の両方にあっても二重にならない */
+function shpd_supplement_(idx, rows, near) {
+  var t = function (d) { var x = String(d).split('-').map(Number); return Date.UTC(x[0], x[1] - 1, x[2]) / 864e5; };
+  var g = {}, added = 0;
+  (rows || []).forEach(function (r) {
+    var k = shpd_key_(r.no, r.eda), gk = k + '|' + r.size;
+    var x = g[gk] = g[gk] || { k: k, size: r.size, days: {} };
+    x.days[r.date] = (x.days[r.date] || 0) + r.qty;
+  });
+  Object.keys(g).forEach(function (gk) {
+    var x = g[gk], e = idx[x.k], left = {};
+    shpd_rows_(e, x.size, null).forEach(function (m) { left[m.日] = (left[m.日] || 0) + m.本数; });
+    var days = Object.keys(x.days).sort();
+    var take = function (d, from) {
+      var q = Math.min(x.days[d], left[from] || 0);
+      if (q > 0) { x.days[d] -= q; left[from] -= q; }
+    };
+    days.forEach(function (d) { take(d, d); });
+    days.forEach(function (d) {
+      Object.keys(left).sort(function (a, b) { return Math.abs(t(a) - t(d)) - Math.abs(t(b) - t(d)) || (a < b ? -1 : 1); })
+        .forEach(function (f) { if (Math.abs(t(f) - t(d)) <= near) take(d, f); });
+    });
+    days.forEach(function (d) {
+      var q = x.days[d];
+      if (!(q > 0)) return;
+      e = idx[x.k] = idx[x.k] || { 本数: 0, 日: [], 明細: [], 範囲: [], 名前: '', サイズ: x.size };
+      e.本数 += q;
+      e.明細.push({ 日: d, サイズ: x.size, 本数: q, 元: '入力' });
+      if (e.日.indexOf(d) === -1) e.日.push(d);
+      added += q;
+    });
+  });
+  return added;
+}
+
 // ===== Drive =====
+
+/* 集計業務の入力シートの末尾を読む（読むだけ） */
+function shpd_readInput_(oldest, today) {
+  var sh = SpreadsheetApp.openById(SHPD_CONFIG.INPUT_SS).getSheetByName(SHPD_CONFIG.INPUT_SHEET);
+  if (!sh) throw new Error('「' + SHPD_CONFIG.INPUT_SHEET + '」が見つかりません');
+  var last = sh.getLastRow(), W = Math.min(sh.getLastColumn(), 12), HEAD = 6;
+  var head = sh.getRange(1, 1, Math.min(HEAD, last), W).getDisplayValues();
+  var from = Math.max(HEAD + 1, last - SHPD_CONFIG.INPUT_TAIL + 1);
+  var body = last >= from ? sh.getRange(from, 1, last - from + 1, W).getDisplayValues() : [];
+  return shpd_inputRows_(head.concat(body), oldest, today);
+}
 
 /* 読む一番古い日（今月と前の2か月の1日） */
 function shpd_oldest_(now) {
@@ -280,6 +366,9 @@ function getShipDone(force) {
     });
     out.files.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
     out.index = shpd_index_(lists);
+    // ★ 12/29 一覧表に載っていない出荷を入力シートから。読めなくても一覧表の分は出す
+    try { out.入力 = shpd_supplement_(out.index, shpd_readInput_(oldest, today), SHPD_CONFIG.INPUT_NEAR); }
+    catch (e2) { out.入力 = 0; out.notes.push('集計業務の入力シートが読めませんでした（一覧表が無い日の出荷は出せません）'); Logger.log('入力シートが読めない: ' + e2); }
     if (out.partial) out.notes.push('作業指示一覧表をまだ読み終わっていません（次の回で続きを読みます）');
   } catch (e) {
     out.error = String(e && e.message || e);

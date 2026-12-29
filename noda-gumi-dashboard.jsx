@@ -2170,7 +2170,7 @@ function AllOrders({ ow }) {
           )}
           {data.引当案 && data.引当案.当たり && f !== "shipped" && <AllocHit hit={data.引当案.当たり} fmt={fmt} md={md} />}
           {f === "shipped" && <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }} data-ao-shipnote="1">
-            {data.shipDoneOk ? "作業指示一覧表（チェック済・出荷日超過・出荷日が過ぎたチェック前。最後は " + md(data.shipDoneLast) + "）に載った注文。名前と本数は一覧表のとおり" : "作業指示一覧表が読めていません"}</p>}
+            {data.shipDoneOk ? "作業指示一覧表（チェック済・出荷日超過・出荷日が過ぎたチェック前。最後は " + md(data.shipDoneLast) + "）に載った注文と、集計業務の入力シートに「出荷」と入力された注文" : "作業指示一覧表が読めていません"}</p>}
           {f === "new" && data.prevFile && <p className="text-[10px] text-slate-400" style={{ marginTop: 6 }} data-ao-newfrom="1">前の計画表（{data.prevFile.replace(/^受注出荷計画表/, "").replace(/\.pdf$/i, "")}）に無かった注文</p>}
           {days.length === 0 && <p className="text-[11px] text-slate-500" style={{ marginTop: 8 }}>{f === "new" && !data.allNew ? "前の計画表が無いので、新しい注文は出せません" : f === "new" ? "前の計画表から増えた注文はありません" : f === "shipped" ? "計画表に残っている注文で、出荷済みのものはありません" : "当てはまる注文はありません"}</p>}
           <div style={{ marginTop: 6 }}>
@@ -2240,7 +2240,7 @@ function AllOrders({ ow }) {
           <dl className="text-[10px] text-slate-400" style={{ marginTop: 8, lineHeight: 1.5 }} data-ao-legend="1">
             {[["配車済み", "配車表（トラック運行スケジュール）に依頼Noが書いてある注文。住所だけの便はつないでいない"],
               ["指図書あり", "計画表から消えて指図書が出ている注文（出荷希望日が2週間前から先）"],
-              ["出荷済み", "出荷日が過ぎた作業指示一覧表（チェック済・出荷日超過・チェック前）に載った注文"],
+              ["出荷済み", "出荷日が過ぎた作業指示一覧表（チェック済・出荷日超過・チェック前）に載った注文と、集計業務の入力シートに「出荷」と入力された注文"],
               ["引当案", "配車済みの注文に、出せる在庫（受検済・入庫済、保留なし）から若い番号順に当てた案。まだどこにも書いていない"],
               ["出荷先名", "指図書の読み取りで崩れることがあるので、同じ出荷先コードのきれいな名前で出す"]].map(([k, v]) => (
               <div key={k} className="flex gap-1"><dt className="shrink-0 font-semibold">{k}</dt><dd style={{ margin: 0 }}>{v}</dd></div>

@@ -266,7 +266,7 @@ function ordw_days_(from, to) {
 }
 
 /* 画面から */
-var ORDW_CACHE_KEY = 'orderWatch15';   // 配車表（noda_dispatch_grid.js）も作り置きを読む
+var ORDW_CACHE_KEY = 'orderWatch16';   // 配車表（noda_dispatch_grid.js）も作り置きを読む
 function getOrderWatch(force) {
   if (!force) { var hit = nc_peek_(ORDW_CACHE_KEY); if (hit) return hit; }
   var data = (function () {
