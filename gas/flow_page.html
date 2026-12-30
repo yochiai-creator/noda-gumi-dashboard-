@@ -232,6 +232,16 @@ var FLOW = (function () {
     return Promise.resolve(next(1));
   }
 
+  function shot(d, n, w) { return d.getPage(n).then(function (pg) { var v = pg.getViewport({ scale: w / pg.getViewport({ scale: 1 }).width }), c = document.createElement('canvas'); c.width = Math.round(v.width); c.height = Math.round(v.height);
+    return pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise.then(function () { return c; }); }); }
+  /* 対比表のページか（紙の下半分に、上から下まで通る縦の線があるか）。無ければ別紙。紙は画像なので文字では分からない */
+  function isTable(cv) {
+    var c = document.createElement('canvas'); c.width = 413; c.height = 584; var g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(cv, 0, 0, 413, 584);
+    var y0 = 250, H = 240, d = g.getImageData(0, y0, 413, H).data;
+    for (var x = 12; x < 398; x++) { var n = 0; for (var y = 0; y < H; y++) for (var k = 0; k < 3; k++) if (d[(y * 413 + x + k) * 4] < 200) { n++; break; } if (n > H * .85) return true; }
+    return false;
+  }
+
   /* 注文ごとの状態 */
   function recOf(o) { return S.base.recs.filter(function (r) { return r.no === o.no && Number(r.eda) === o.eda; })[0] || null; }
   function state(o) { var r = recOf(o); return !r ? 'todo' : r.pdf ? 'done' : 'alloc'; }
@@ -351,21 +361,20 @@ var FLOW = (function () {
     call('getFlowMarks', { mark: o.mark, no: o.no }).then(function (r) {
       if (S.sel !== o) return; if (!r.ok) throw new Error(r.error);
       S.marks = r.list.map(function (m) { return { id: m.id, no: m.no, name: m.name, day: (/_(\d{2}\.\d{2}\.\d{2})_/.exec(m.name) || [])[1] || '', cv: null }; }); draw();
-      return S.marks.reduce(function (p, m) { return p.then(function () { return call('getShipPdf', m.id).then(function (x) { if (!x.ok) throw new Error(x.error); return openPdf(x.b64); }).then(function (d) { return d.getPage(1); }).then(function (pg) {
-        var v = pg.getViewport({ scale: 1654 / pg.getViewport({ scale: 1 }).width }), c = document.createElement('canvas'); c.width = Math.round(v.width); c.height = Math.round(v.height);
-        return pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise.then(function () { m.cv = c; }); }).catch(function (e) { m.err = errText(e); })
+      return S.marks.reduce(function (p, m) { return p.then(function () { return call('getShipPdf', m.id).then(function (x) { if (!x.ok) throw new Error(x.error); return openPdf(x.b64); }).then(function (d) {
+        return shot(d, 1, 1654).then(function (c) { m.cv = c; if (d.numPages < 2) return null; return shot(d, d.numPages, 1240); }).then(function (c) { if (c && !isTable(c)) m.annex = c; }); }).catch(function (e) { m.err = errText(e); })
         .then(function () { if (S.sel === o) { if (!S.mark && m.cv) setMark(m); draw(); } }); }); }, Promise.resolve());
     }).catch(function (e) { if (S.sel !== o) return; S.marks = []; S.msg = ['err', errText(e)]; draw(); });
   }
   /* ★ 同じマーク板Noでも出荷先は違うことがある（17192：前は京滋支社、次は亀岡）。出荷先・住所は計画表のものを使い、
      同じ依頼Noの指図書のときだけ、はじめから写す */
   function sameNo(m) { return !!(m && S.sel && m.no === S.sel.no); }
-  function setMark(m) { S.mark = m; S.pages = null; if (S.form) { S.form.same = false; S.form.copyTo = sameNo(m); S.form.copyShop = !!m; } }
+  function setMark(m) { S.mark = m; S.pages = null; if (S.form) { S.form.same = false; S.form.copyTo = sameNo(m); S.form.copyShop = !!m; S.form.copyNote = !!(m && m.annex) && sameNo(m); } }
   function initForm(o, r) {
     var t = [], add = function (k, v) { if (v) t.push(k + '：' + v); }, first = r.spans[0], src = S.base.stock.rows.filter(function (x) { return x[1] === first.p && x[2] <= first.a && first.a <= x[3]; })[0];
-    add('刻印月', src ? '20' + src[5].replace(/^20/, '') : ''); add('仕様', o.spec); add('時間指定', o.time); add('バルブ', src && src[7]); add('トラック', o.truck); add('刻印番号', o.stampNo); add('整理No', /無し/.test(o.seiri) ? '整理番号 無し' : ''); if (o.annex) add('その他2', '別紙あり');
+    add('刻印月', src ? '20' + src[5].replace(/^20/, '') : ''); add('仕様', o.spec); add('時間指定', o.time); add('バルブ', src && src[7]); add('トラック', o.truck); add('刻印番号', o.stampNo); add('整理No', /無し/.test(o.seiri) ? '整理番号 無し' : ''); 
     if (/自社製/.test(o.note)) add('容器貼付', 'BC');
-    S.form = { side: t.join('\n'), dest: o.dest, addr: o.addr, tel: '', shop: '', copyTo: sameNo(S.mark), copyShop: !!S.mark, place: placeOf(r.spans), supply: '', seiri: '', bcd: /自社製/.test(o.note) ? '自 容器番号参考' : /支給品/.test(o.note) ? '支給品' : '', boards: '', same: false };
+    S.form = { side: t.join('\n'), dest: o.dest, addr: o.addr, tel: '', shop: '', copyTo: sameNo(S.mark), copyShop: !!S.mark, place: placeOf(r.spans), supply: '', seiri: '', annex: o.annex, base: '', person: '', notes: '', copyNote: !!(S.mark && S.mark.annex) && sameNo(S.mark), bcd: /自社製/.test(o.note) ? '自 容器番号参考' : /支給品/.test(o.note) ? '支給品' : '', boards: '', same: false };
   }
   function sheetCard(o, r) {
     if (!S.form) initForm(o, r);
@@ -382,19 +391,28 @@ var FLOW = (function () {
       if (!(S.marks || []).length) card.appendChild(h('p', { cls: 'muted' }, '前の指図書は見つかりませんでした。'));
     }
     var chk = function (k, t) { var c = h('input', { type: 'checkbox', checked: f[k], 'data-chk': k, onchange: function () { f[k] = c.checked; S.pages = null; draw(); } }); return h('label', { cls: 'chk' }, c, h('span', {}, t)); };
-    var inp = function (k, t, area) { var e = h(area ? 'textarea' : 'input', { value: f[k], rows: area ? 7 : null, 'data-f': k, onchange: function () { f[k] = e.value; S.pages = null; paint(); } }); return h('label', {}, t, e); };
+    var inp = function (k, t, area) { var e = h(area ? 'textarea' : 'input', { value: f[k], rows: area ? 7 : null, 'data-f': k, onchange: function () { f[k] = e.value; S.pages = null; if (k === 'notes') draw(); else paint(); } }); return h('label', {}, t, e); };
     if (S.mark) { card.appendChild(chk('copyTo', '出荷先・住所・電話も前の指図書から写す（出荷先が同じときだけ）')); card.appendChild(chk('copyShop', '商店名も前の指図書から写す')); }
     if (!S.mark || !f.copyTo) { card.appendChild(inp('dest', '出荷先')); card.appendChild(inp('addr', '住所（計画表は途中までしか出ていません）')); card.appendChild(inp('tel', '電話')); }
     if (!S.mark || !f.copyShop) card.appendChild(inp('shop', '商店名'));
     card.appendChild(h('div', { cls: 'two' }, inp('seiri', '整理No の始まり（例 S0911）'), inp('boards', 'マーク板保有枚数')));
     card.appendChild(h('div', { cls: 'two' }, inp('place', '容器置場'), inp('bcd', 'BCD')));
     card.appendChild(inp('supply', '支給品（名称・置場）')); card.appendChild(inp('side', '右上の欄（1行に1つ）', true));
+    card.appendChild(chk('annex', '別紙を付ける' + (o.annex ? '（計画表に「別紙あり」の印があります）' : '')));
+    if (f.annex) {
+      var old = S.mark && S.mark.annex, done = f.copyNote || f.notes.trim();
+      if (old) { var v = h('canvas', { width: 1000, height: 420, 'data-old-annex': 1, style: 'width:100%;border:1px solid #cbd5e1;margin-top:8px;display:block' }), kk = old.width / 827; v.getContext('2d').drawImage(old, 45 * kk, 435 * kk, 720 * kk, 302 * kk, 0, 0, 1000, 420);
+        card.appendChild(h('div', { cls: 'muted', style: 'margin-top:8px' }, '前の指図書（' + S.mark.no + '）の別紙の内容')); card.appendChild(v); card.appendChild(chk('copyNote', 'この内容を写す（この注文にも当てはまるときだけ）')); }
+      card.appendChild(inp('notes', f.copyNote ? '別紙に足す内容（1行に1つ）' : '別紙の内容（1行に1つ）', true));
+      card.appendChild(h('div', { cls: 'two' }, inp('base', '営業拠点'), inp('person', '担当')));
+      if (!done) card.appendChild(h('div', { cls: 'msg', 'data-annex-warn': 1 }, 'この注文の別紙の内容は、計画表には載っていません。' + (o.annex ? '神鋼機器さんに確かめて入れてください。空のままだと「内容未記入」と出ます。' : '')));
+    }
     var view = h('div', { 'data-view': 1 }); card.appendChild(view);
-    if (S.mark) card.appendChild(chk('same', '前の指図書と見比べて、出荷先・商店名・マークがこの注文と合っていることを確かめた'));
+    if (S.mark) card.appendChild(chk('same', '前の指図書と見比べて、出荷先・商店名・マーク' + (f.annex ? '・別紙' : '') + 'がこの注文と合っていることを確かめた'));
     var ready = !S.busy && S.marks !== 'load' && (!S.mark || f.same);
     card.appendChild(h('button', { cls: 'big', type: 'button', 'data-make': 1, disabled: !ready, onclick: function () { make(o, r); } }, S.busy === 'pdf' ? 'PDFを作っています…' : r.pdf ? '下書きを作り直す' : '指図書の下書きを作る'));
     if (S.mark && !f.same) card.appendChild(h('p', { cls: 'muted' }, '上の確かめに印を付けると作れます。'));
-    function paint() { view.textContent = ''; var ps = S.pages = S.pages || papers(o, r); view.appendChild(h('p', { cls: 'muted', style: 'margin:12px 0 0' }, 'できあがり（' + ps.length + 'ページ。容器の続き番号ごとに1枚と、対比表）')); ps.slice(0, 2).forEach(function (f2) { var c = f2(); c.className = 'paper'; view.appendChild(c); }); }
+    function paint() { view.textContent = ''; var ps = S.pages = S.pages || papers(o, r); view.appendChild(h('p', { cls: 'muted', style: 'margin:12px 0 0' }, 'できあがり（' + ps.length + 'ページ。容器の続き番号ごとに1枚と対比表' + (f.annex ? '・別紙' : '') + '）')); [ps[0], ps[1], ps.filter(function (x) { return x.annex; })[0]].filter(Boolean).forEach(function (f2) { var c = f2(); c.className = 'paper'; view.appendChild(c); }); }
     paint(); return card;
   }
   function make(o, r) {
@@ -420,7 +438,7 @@ var FLOW = (function () {
     var out = [], done = 0, at = now();
     // ★ 1枚で約15MB使う。iPhone で足りなくならないよう、描くのは1枚ずつ（呼んだときに描く）
     r.spans.forEach(function (s, i) { var n = s.b - s.a + 1, d = done; out.push(function () { return front(o, s, i + 1, d, at); });
-      for (var p = 0; p < Math.ceil(n / 50); p++) (function (p) { out.push(function () { return table(o, s, i + 1, p, d, at); }); })(p); done += n; });
+      for (var p = 0; p < Math.ceil(n / 50); p++) (function (p) { out.push(function () { return table(o, s, i + 1, p, d, at); }); })(p); if (S.form.annex) { var an = function () { return annexPage(o, at); }; an.annex = true; out.push(an); } done += n; });
     return out;
   }
   var wide = function (s, n) { return FLOW.full(s.p + FLOW.pad(n, s.w)); };
@@ -438,7 +456,8 @@ var FLOW = (function () {
     P.t('グループＮＯ:', 41, 325, 18, 'm'); P.t(FLOW.groupText(s), 186, 325, 17, 'm', 110); P.t('出荷希望日:', 304, 325, 18, 'm'); P.t(o.date.replace(/-/g, '/'), 526, 325, 17, 'm', 110, 'right');
     P.t('マーク板:', 41, 350, 18, 'm'); P.t(o.mark, 142, 350, 17, 'm'); P.t('マーク板保有枚数:', 298, 350, 18, 'm'); P.t(f.boards, 520, 350, 17, 'm', 40, 'right');
     P.t('商店名:', 41, 377, 18, 'm'); if (!m || !f.copyShop) P.t(f.shop, 138, 377, 16, 'm', 398);
-    f.side.split('\n').slice(0, 13).forEach(function (x, i) { var k = x.split(/[：:]/), v = x.slice(k[0].length + 1); P.t(k[0], 552, 136 + i * 18.7, 14.5, '', 66); if (v) P.t(': ' + v.trim(), 620, 136 + i * 18.7, 14.5, '', 172); });
+    (f.side + (f.annex ? '\nその他2：別紙あり' : '')).split('\n').slice(0, 13).forEach(function (x, i) { var k = x.split(/[：:]/), v = x.slice(k[0].length + 1); P.t(k[0], 552, 136 + i * 18.7, 14.5, '', 66); if (v) P.t(': ' + v.trim(), 620, 136 + i * 18.7, 14.5, '', 172); });
+    if (f.annex) { P.t('別紙有り', 552, 399, 13); P.l(552, 402, 605, 402, 1); }
     P.t('【支給品】', 38, 427, 15, 'm'); P.t('(名称・置場)', 41, 452, 15, 'm'); P.t(f.supply, 152, 427, 14, 'm', 630);
     P.t('容器No:', 46, 491, 18, 'm'); P.t(wide(s, s.a), 142, 493, 20, '', 160); P.t('〜 ' + wide(s, s.b), 388, 493, 20, '', 200);
     var e1 = f.seiri ? FLOW.seiri(f.seiri, done) : '', e2 = f.seiri ? FLOW.seiri(f.seiri, done + n - 1) : '';
@@ -463,6 +482,28 @@ var FLOW = (function () {
         P.t(code(k), x0 + 3, y + 22, 17, '', 80); if (f.seiri) P.t(FLOW.seiri(f.seiri, done + k - s.a), X[2] - 5, y + 22, 17, '', 115, 'right'); if (own) P.t('容器番号参考', X[3] - 4, y + 22, 17, '', 130, 'right'); }
     });
     P.mark(); return P.c;
+  }
+  /* 出荷依頼書 別紙（もとの紙と同じ形）。本数は注文ぜんぶ。内容の行は31.3おきに20行 */
+  function annexPage(o, at) {
+    var P = sheet(), g = P.g, f = S.form, old = f.copyNote && S.mark && S.mark.annex, L = P.l;
+    var crop = function (x, y, w, h2) { var k = old.width / 827; g.drawImage(old, x * k, y * k, w * k, h2 * k, x * K, y * K, w * K, h2 * K); };
+    P.t('出荷依頼書　別紙', 411, 76, 23, '', 220, 'center'); P.t('発行日 ' + at, 621, 70, 13);
+    P.t('営業拠点 :', 41, 100, 14); P.t(f.base, 125, 101, 18); P.t('担当　　 :', 41, 125, 14); P.t(f.person, 125, 126, 18);
+    [[73, 140, 742, 140], [73, 427, 742, 427], [73, 140, 73, 427], [742, 140, 742, 427]].forEach(function (a) { L(a[0], a[1], a[2], a[3], 1.5); });
+    [['依頼No', o.no + '-' + o.eda, 163, 320], ['O.No.', o.ono, 191, 320], ['品名', o.name, 220, 699], ['数量', String(o.qty), 251, 258], ['出荷先', f.dest, 282, 606]].forEach(function (a) { P.t(a[0], 91, a[2], 15); L(90, a[2] + 7, 152, a[2] + 7, 1); P.t(a[1], a[0] === '数量' ? 252 : 179, a[2], 17, '', a[3] - 180, a[0] === '数量' ? 'right' : 'left'); L(171, a[2] + 7, a[3], a[2] + 7, 1); });
+    P.t('出荷希望日', 525, 163, 15); P.t(o.date.slice(2).replace(/-/g, '/'), 645, 163, 18); L(520, 170, 606, 170, 1); L(631, 170, 742, 170, 1); P.t('着日', 548, 194, 15); P.t((/\d{2}\/\d{2}\/\d{2}/.exec(o.arrive) || [''])[0], 645, 194, 18); L(520, 201, 606, 201, 1); L(631, 201, 742, 201, 1);
+    L(171, 321, 606, 321, 1); P.t(f.addr, 204, 346, 16, '', 276); L(196, 352, 482, 352, 1); L(196, 383, 482, 383, 1); L(196, 415, 482, 415, 1);
+    P.t('内容', 407, 460, 19, '', 60, 'center'); for (var i = 0; i < 21; i++) L(53, 485 + i * 31.3, 755, 485 + i * 31.3, 1, true);
+    var ls = f.notes.split('\n').filter(function (x) { return x.trim(); }), at0 = 0;
+    if (old) { crop(50, 487, 708, 630); at0 = lastInk(old); } else if (!ls.length) { g.fillStyle = '#b91c1c'; P.t('（内容未記入）', 66, 505, 14); g.fillStyle = '#000'; }
+    ls.slice(0, 20 - at0).forEach(function (x, i) { P.t(x, 66, 505 + (at0 + i) * 31.3, 14, '', 680); });
+    P.mark(); return P.c;
+  }
+  /* 前の別紙で、字のあるいちばん下の行の次（0〜20） */
+  function lastInk(cv) {
+    var c = document.createElement('canvas'); c.width = 827; c.height = 1170; var g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(cv, 0, 0, 827, 1170); var last = 0;
+    for (var i = 0; i < 20; i++) { var y = Math.round(485 + i * 31.3) + 7, d = g.getImageData(62, y, 680, 17).data, n = 0; for (var k = 0; k < d.length; k += 4) if (d[k] < 140) n++; if (n > 60) last = i + 1; }
+    return last;
   }
   window.__flow = S; load();
 })();

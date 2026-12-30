@@ -67,7 +67,9 @@ console.log('■ 引き当ての記録（試作専用のスプレッドシート
   const maker = await ctx.newPage(), esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const pdfOf = async (w, h, items) => { await maker.setContent('<style>@page{margin:0}body{margin:0}span{position:absolute;white-space:pre;font:9px sans-serif;line-height:10px}</style>' + items.map((i) => `<span style="left:${i[0]}pt;top:${h - i[1]}pt">${esc(i[2])}</span>`).join('')); return maker.pdf({ width: w / 72 + 'in', height: h / 72 + 'in', printBackground: true }); };
   const plan = await pdfOf(1190, 842, P('27/01/05', [{ no: '26-11238', qty: 60, dest: 'エネアーク関西　亀岡' }, { no: '26-61277', qty: 30, asg: 30, dest: '白石', ono: '26-168-0G', spec: '底黒' }]));
-  const old = await pdfOf(595, 842, [[100, 700, '出荷作業指図書'], [100, 300, 'マークの図']]);
+  // 前の指図書：1枚目・対比表（縦の線がある）・別紙
+  await maker.setContent('<style>@page{margin:0}body{margin:0}div{height:842pt;position:relative;page-break-after:always;overflow:hidden}div:last-child{page-break-after:auto}span,i{position:absolute}i{background:#000;width:1pt;top:160pt;height:600pt}</style><div><span style="left:100pt;top:500pt">マークの図</span></div><div><i style="left:35pt"></i><i style="left:97pt"></i><span style="left:40pt;top:200pt">HEP82678</span></div><div><span style="left:48pt;top:352pt;font:11pt sans-serif">・箱車は電気配線にひっかかる</span></div>');
+  const old = await maker.pdf({ width: 595 / 72 + 'in', height: 842 / 72 + 'in', printBackground: true });
   const env = mk({ csv: CSV, plan, now: '2026-12-30T10:00:00+09:00', lots: [{ 状態: '受検済', 置場名: '集会場', 容器接頭辞: 'HER', 容器No開始: '15201', 容器No終了: '15400' }],
     ranges: [{ prefix: 'HER', a: 15201, b: 15240, no: '26-61282', proc: '2026-12-29', at: '2026-12-29 16:51:58' }], files: [{ id: 'OLD', name: '出荷作業指図書_26.11.25_26-10848-0(4).pdf', modifiedTime: '2026-11-17', buf: old }],
     ow: { all: [{ 依頼No: '26-11238', 枝番: '0', 新しい: true, 配車: [{ 日: '2027-01-05', 車: '10ｔ平 金田' }] }] } });
@@ -86,11 +88,18 @@ console.log('■ 引き当ての記録（試作専用のスプレッドシート
   await page.waitForSelector('[data-mark="26-10848"] canvas', { timeout: 15000 }); await page.waitForTimeout(300);
   chk('★前の指図書を選んだだけでは作れない（見比べた印がいる）', await page.locator('[data-make]').isDisabled());
   chk('★出荷先は前の指図書から写さない（同じマーク板でも行き先は違う）', !(await page.locator('[data-chk="copyTo"]').isChecked()) && await page.locator('[data-f="dest"]').inputValue() === 'エネアーク関西 亀岡');
-  chk('★続き番号ごとに1枚＋対比表（3枚＋3枚＝6ページ）', /できあがり（6ページ/.test(await text()));
+  chk('★続き番号ごとに1枚＋対比表・別紙（3枚ずつ＝9ページ。12/31「別紙が付かない」）', /できあがり（9ページ/.test(await text()));
+  t = await text();
+  chk('★別紙は計画表の印から付く・中身が無いことを知らせる', await page.locator('[data-chk="annex"]').isChecked() && /別紙の内容は、計画表には載っていません/.test(t) && await page.locator('canvas.paper').count() === 3, t);
+  chk('★前の別紙を見せるが、はじめから写しはしない（行き先が違うことがある）', await page.locator('[data-old-annex]').count() === 1 && !(await page.locator('[data-chk="copyNote"]').isChecked()));
+  const ink = (n) => page.evaluate((k) => { const c = document.querySelectorAll('canvas.paper')[k], x = c.getContext('2d').getImageData(120, 975, 1300, 56).data; let d = 0; for (let i = 0; i < x.length; i += 4) if (x[i] < 110 && x[i + 1] < 110) d++; return d; }, n);
+  const i0 = await ink(2); await page.click('[data-chk="copyNote"]'); const i1 = await ink(2); chk('★印を付けると前の内容が写り、知らせは消える', i1 > i0 + 300 && await page.locator('[data-annex-warn]').count() === 0, [i0, i1]);
+  await page.click('[data-chk="copyNote"]'); await page.fill('[data-f="notes"]', '土曜日着OK'); await page.locator('[data-f="notes"]').blur(); await page.waitForTimeout(100); chk('手でも入れられる', await ink(2) > i0 + 100);
+  await page.click('[data-chk="annex"]'); chk('別紙は外せる', /できあがり（6ページ/.test(await text())); await page.click('[data-chk="annex"]');
   await page.click('[data-chk="same"]'); await page.click('[data-make]'); await page.waitForSelector('[data-pdf]', { timeout: 20000 });
   chk('★PDFを専用フォルダに・記録にリンク', env.saved.length === 1 && env.saved[0].n === '【下書き】出荷作業指図書_27.01.05_26-11238-0.pdf' && env.st.folder === '指図書の下書き（試作）' && /SAVED1/.test(env.books.SS1.s.rows[1][14]), env.books.SS1.s.rows[1]);
-  const lib = await page.evaluate(async (b64) => { const d = await window.pdfjsLib.getDocument({ data: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) }).promise, p = await d.getPage(6), v = p.getViewport({ scale: .2 }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; await p.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; const x = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let dark = 0; for (let i = 0; i < x.length; i += 4) if (x[i] < 200) dark++; return [d.numPages, Math.round(v.width / .2), Math.round(v.height / .2), dark]; }, env.saved[0].b.toString('base64'));
-  chk('★できたPDFが開ける（A4・6ページ・中身あり）', lib[0] === 6 && lib[1] === 595 && lib[2] === 842 && lib[3] > 200, lib);
+  const lib = await page.evaluate(async (b64) => { const d = await window.pdfjsLib.getDocument({ data: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) }).promise, p = await d.getPage(9), v = p.getViewport({ scale: .2 }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; await p.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; const x = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let dark = 0; for (let i = 0; i < x.length; i += 4) if (x[i] < 200) dark++; return [d.numPages, Math.round(v.width / .2), Math.round(v.height / .2), dark]; }, env.saved[0].b.toString('base64'));
+  chk('★できたPDFが開ける（A4・9ページ・中身あり）', lib[0] === 9 && lib[1] === 595 && lib[2] === 842 && lib[3] > 200, lib);
   await page.click('[data-back]'); chk('「指図書できた」に移る', /指図書できた\s*1件/.test(await text()) && /これから\s*1件/.test(await text()));
   await page.click('[data-tab="done"]'); await page.click('[data-order="26-11238-0"]'); await page.click('[data-cancel]'); chk('取り消しは2回押す', env.books.SS1.s.rows[1][11] === ''); await page.click('[data-cancel]'); await page.waitForSelector('[data-save]'); chk('取り消すと引当からやり直せる', env.books.SS1.s.rows[1][11] === '取消');
   const w = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]); chk('390pxからはみ出さない', w[0] <= w[1], w);
