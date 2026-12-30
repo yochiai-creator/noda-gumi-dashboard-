@@ -144,6 +144,25 @@ function dgrid_getSourceSheet_() {
            source: 'Excel', editable: false, name: file.getName() };
 }
 
+/* ★ 12/30 落合さん「調べて軽くして」：配車表（145行×約2,200列）を、先読み1回の中で当日の配車・配車表・注文の動き・月次・在庫の見通しが
+     それぞれ丸ごと読んでいた（1回10秒ほど×5）。1回の実行の中では1度だけ読んで使い回す。
+     使うのは合計の行（37行目）まで（その下は計算用の表。12/30 の実物で、145行でも37行でも答えが同じことを確かめた）。
+     ★ 中の values は共有なので書き換えないこと。書き込むとき（setDispatchCell）は使わず、自分で読む。 */
+var DGRID_READ_MEMO_ = null;
+function dgrid_read_() {
+  if (DGRID_READ_MEMO_) return DGRID_READ_MEMO_;
+  return nc_lap_('配車表を読む', function () {
+    var src = dgrid_getSourceSheet_();
+    if (!src.sheet) return { src: src, values: null };
+    DGRID_READ_MEMO_ = { src: src, values: dgrid_top_(src.sheet) };
+    return DGRID_READ_MEMO_;
+  });
+}
+function dgrid_top_(sheet) {
+  var rows = Math.min(sheet.getLastRow(), DISPATCH_CONFIG.ROW_GOUKEI + 1), cols = sheet.getLastColumn();
+  return rows > 0 && cols > 0 ? sheet.getRange(1, 1, rows, cols).getValues() : [];
+}
+
 // ===== 内部：構造が読めるかを確かめる =====
 function dgrid_validate_(ss) {
   try {
@@ -245,6 +264,41 @@ function dgrid_readTrucks_(values, block) {
     out.push({ row: r, company: company, truck: name });
   }
   return out;
+}
+
+/* この3日に月フォルダ（先月・今月・来月）へ入った指図書PDFの一覧。1回の実行で1度だけ */
+var DGRID_NEW_MEMO_ = null;
+function dgrid_newPdfList_() {
+  if (DGRID_NEW_MEMO_) return DGRID_NEW_MEMO_;
+  var out = [];
+  try {
+    nc_lap_('届いた指図書の一覧', function () {
+      var now = new Date(), y = Number(Utilities.formatDate(now, 'Asia/Tokyo', 'yyyy')), m = Number(Utilities.formatDate(now, 'Asia/Tokyo', 'M'));
+      var parents = [];
+      [-1, 0, 1].forEach(function (d) {
+        var mm = m + d, yy = y;
+        if (mm < 1) { mm += 12; yy -= 1; }
+        if (mm > 12) { mm -= 12; yy += 1; }
+        var yf = ychk_subFolder_(YARD_PDF_ROOT_FOLDER_ID, yy + '年'), mf = yf ? ychk_subFolder_(yf, mm + '月') : null;
+        if (mf) parents.push("'" + mf + "' in parents");
+      });
+      if (!parents.length) return;
+      out = ychk_list_('(' + parents.join(' or ') + ") and mimeType = 'application/pdf' and trashed = false and modifiedTime > '" +
+        new Date(now.getTime() - 3 * 864e5).toISOString().slice(0, 19) + "'", 'id, name, webViewLink, modifiedTime, parents');
+    });
+  } catch (e) { Logger.log('配車表：届いた指図書の一覧: ' + String(e)); }
+  DGRID_NEW_MEMO_ = out;
+  return out;
+}
+/* 索引に無い依頼Noの答えを cache に入れる（無かったことも）。ここで入れた番号は1つずつ探しに行かない */
+function dgrid_newPdfs_(nos, cache) {
+  var need = (nos || []).filter(function (n) { return !(n in cache); });
+  if (!need.length) return;
+  var files = dgrid_newPdfList_();
+  need.forEach(function (n) {
+    var f = yard_pickOrderPdf_(files, n, null);
+    cache[n] = f ? { url: f.webViewLink, date: yard_pdfDateFromName_(f.name) } : { url: null, date: null };
+  });
 }
 
 /* マスの中身が依頼ナンバーだけかどうか。
@@ -449,9 +503,8 @@ function dgrid_emptyData_(weekOffset, error) {
 
 /* 週によらず同じ「重い読み取り」を1回だけやる。 */
 function dgrid_context_() {
-  var src = dgrid_getSourceSheet_();
+  var read = dgrid_read_(), src = read.src, values = read.values;
   if (!src.sheet) throw new Error('シート「' + DISP_GRID_CONFIG.SHEET_NAME + '」が読めません');
-  var values = src.sheet.getDataRange().getValues();
   var blocks = dgrid_findBlocks_(values);
   if (blocks.length === 0) throw new Error('週ブロックが見つかりません');
   // 50kの指図書のコピー（◆容器種類別＝チェック前／◆チェック完了＝チェック済）。読めなくても表は出す
@@ -718,7 +771,9 @@ function dgrid_buildWeek_(ctx, weekOffset) {
   var trucks = dgrid_readTrucks_(values, block);
   var pdfCache = {};   // 同じ依頼Noを週のあいだで何度も検索しない
   var shipIndex = ctx.shipIndex;
-  // ★ 12/23 出荷実績の索引に無い依頼No（指図書がまだ・届いたばかり）は、まとめて1回で探しておく
+  /* ★ 12/30 出荷実績の索引に無い依頼No（指図書がまだ・届いたばかり）は、この3日に月フォルダへ入った指図書だけを見る（一覧1回）。
+       前は番号ごとに Drive 全体を検索していて、まとめ検索が失敗すると1件3回ずつ・合わせて300秒を超えた（12/30 11:56）。
+       それより古い指図書は索引（1時間おき）に入っている */
   try {
     var missing = [];
     trucks.forEach(function (t) {
@@ -728,7 +783,7 @@ function dgrid_buildWeek_(ctx, weekOffset) {
         (yard_extractOrderNumbers_(tx) || []).forEach(function (no) { if (!(shipIndex && shipIndex.byOrder && shipIndex.byOrder[no])) missing.push(no); });
       });
     });
-    yard_prefetchOrderPdfs_(missing);
+    dgrid_newPdfs_(missing, pdfCache);
   } catch (errF) { Logger.log('配車表：指図書のまとめ検索: ' + String(errF)); }
   data.trucks = trucks.map(function (t) {
     var cells = {};
@@ -812,7 +867,7 @@ function setDispatchCell(req) {
     var sheet = ss.getSheetByName(DISP_GRID_CONFIG.SHEET_NAME);
     if (!sheet) throw new Error('シート「' + DISP_GRID_CONFIG.SHEET_NAME + '」がありません');
 
-    var values = sheet.getDataRange().getValues();
+    var values = dgrid_top_(sheet);
     var blocks = dgrid_findBlocks_(values);
 
     // 列がどこかのブロックの「行き先の列」であることを確かめる
@@ -838,6 +893,7 @@ function setDispatchCell(req) {
 
     // GASのgetRangeは1始まり。読み取りは0始まりの配列なので +1 する。
     sheet.getRange(row + 1, col + 1).setValue(value);
+    DGRID_READ_MEMO_ = null;   // 書き換えたので、読んだ控えは捨てる
     dgrid_appendEditLog_(ss, {
       日付: day.date, トラック: truck.truck, 運送会社: truck.company,
       行: row + 1, 列: col + 1, 前: before, 後: value

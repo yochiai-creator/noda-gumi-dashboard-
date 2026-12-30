@@ -396,9 +396,9 @@ function getStockForecast(force) {
       var stock = sfc_yardStock_(yardReadAllRecords_(), typeof yardin_readOther_ === 'function' ? yardin_readOther_() : null);
       out.在庫の元 = '野外置場（屋外・屋内）＋入込場のそのほかの区画';
       // 出荷：配車表
-      var src = dgrid_getSourceSheet_();
+      var read = dgrid_read_(), src = read.src;   // ★ 12/30 1回の実行で1度だけ読む
       if (!src.sheet) throw new Error('配車表が読めません');
-      var values = src.sheet.getDataRange().getValues();
+      var values = read.values;
       var ship = sfc_dispatch_(values, dgrid_findBlocks_(values), today, sfc_add_(today, SFC_CONFIG.DAYS - 1));
       var shipDays = Object.keys(ship).sort();
       if (!shipDays.length) out.notes.push('配車表に今日から先の日がありません');

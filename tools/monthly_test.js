@@ -102,7 +102,7 @@ function build(shipRows, invRows, ordRows, planFiles, dispatchRows) {
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k === 'dispatchGrid.sheetId' ? null : 'SSID'), setProperty: () => {}, deleteProperty: () => {} }) },
     SpreadsheetApp: { openById: () => ss, create: () => ss,
       open: () => ({ getSheetByName: (n) => (n === '22年度'
-        ? { getDataRange: () => ({ getValues: () => (dispatchRows || mkDispatch([])) }) } : null) }) },
+        ? { getLastRow: () => 145, getLastColumn: () => 3000, getRange: (r, c, n) => ({ getValues: () => (dispatchRows || mkDispatch([])).slice(0, n) }) } : null) }) },
     DriveApp: { getFolderById: () => ({
       getFiles: () => ({ hasNext: () => false }),
       getFilesByType: () => { let i = 0; const a = [{ getName: () => 'ﾄﾗｯｸ運行ｽｹｼﾞｭｰﾙ2017年度26.9.4.xlsx' }]; return { hasNext: () => i < a.length, next: () => a[i++] }; },

@@ -142,6 +142,14 @@ function nc_peek_(name) {
      GASのグローバルは1回の実行の中だけのものなので、ほかの実行には効かない。 */
 var NC_TTL_FLOOR_SEC = 0;
 
+/* ★ 12/30 どこで時間がかかったか（1回の実行の中だけ）。fn を動かして、かかった時間を名前ごとに足す。
+     先読み（noda_cache_warm.js）が「処理時間」タブの内訳に書く */
+var NC_LAPS_ = {};
+function nc_lap_(name, fn) {
+  var t = Date.now();
+  try { return fn(); } finally { NC_LAPS_[name] = (NC_LAPS_[name] || 0) + (Date.now() - t); }
+}
+
 function nc_put_(name, data, ttlSec) {
   if (!data || data.error) return false;   // エラーは次回すぐ再試行できるように残さない
   ttlSec = Math.min(21600, Math.max(Number(ttlSec) || 0, NC_TTL_FLOOR_SEC || 0));

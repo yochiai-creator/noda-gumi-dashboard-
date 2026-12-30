@@ -33,7 +33,7 @@ console.log('■ 写しの一覧は、1回の実行でサイズごとに1度だ�
 console.log('■ 計画表PDFは、変わらないかぎり1度だけ変換する');
 {
   let conv = 0, lines = ['出荷希望日： 26/12/24', '26- 11108- 0  ＬＰガス容器50K  80  80  粉河ガス 和歌山県', '26- 99999- 0  バルク  1  0  ほか 東京都'];
-  const s = sb(['noda_common_cache.js', 'noda_orderplan_engine.js'], {
+  const s = sb(['noda_common_cache.js', 'noda_keep.js', 'noda_orderplan_engine.js'], {
     DocumentApp: { openById: () => ({ getBody: () => ({ getParagraphs: () => lines.map((t) => ({ getText: () => t })) }) }) },
     Drive: { Files: { create: () => { conv++; return { id: 'T' }; }, remove() {} } } });
   const file = (id, t) => ({ getId: () => id, getName: () => id, getBlob: () => ({}), getLastUpdated: () => new Date(t) });
@@ -62,8 +62,54 @@ console.log('■ 指図書はまとめて探す');
   chk('★【取消】の付いた版は、ほかにあれば開かない', s.yard_pickOrderPdf_([F('出荷作業指図書_26.12.23_26-61189-0(1)【取消】.pdf', '2026-12-17', 'DEC'), F('出荷作業指図書_26.12.23_26-61189-0(2).pdf', '2026-12-16', 'DEC')], '61189', 'DEC').name.indexOf('(2)') > 0);
   s.yard_prefetchOrderPdfs_(['11111', '33333']); chk('覚えていれば検索しない', qs.length === 1);
   s.yard_prefetchOrderPdfs_(Array.from({ length: 60 }, (_, i) => String(40000 + i))); chk('25個ずつ', qs.length === 4, qs.length);
-  s.ychk_list_ = () => { throw new Error('x'); }; s.yard_prefetchOrderPdfs_(['55555']);
-  chk('まとめ検索が失敗したら覚えない', !('55555' in s.__store) && !Object.keys(s.__store).some((k) => /55555/.test(k)));
+  let tries = 0; s.ychk_list_ = () => { tries++; throw new Error('x'); }; s.yard_prefetchOrderPdfs_(['55555', '66666']);
+  chk('★まとめ検索が2度失敗したら、1つずつ探しに行かない（12/30 300秒を超えた）', tries === 2 && s.yard_findOrderPdf_('55555').url === null && s.yard_findOrderPdf_('66666').url === null, tries);
+}
+
+console.log('■ 配車表は1回の実行で1度だけ・合計の行まで（12/30）');
+{
+  let reads = 0, rows = 0, lists = [];
+  const s = sb(['noda_common_cache.js', 'noda_yard_edit_engine.js', 'noda_dispatch_engine.js', 'noda_dispatch_grid.js', 'noda_dispatch_monthly.js', 'noda_order_watch.js']);
+  const sheet = { getLastRow: () => 145, getLastColumn: () => 3, getRange: (r, c, n, w) => { reads++; rows = n; return { getValues: () => Array.from({ length: n }, () => Array(w).fill('')) }; } };
+  s.dgrid_getSourceSheet_ = () => ({ sheet, source: 'x', editable: true });
+  s.getDispatchTodayData_uncached_(); s.dgrid_read_();
+  try { s.ordw_readDispatch_(); } catch (e) { /* 週が無いだけ */ }
+  chk('★何度使っても読むのは1度・37行だけ', reads === 1 && rows === 37, [reads, rows]);
+  s.dgrid_getSourceSheet_ = () => ({ sheet: null }); s.DGRID_READ_MEMO_ = null;
+  let msg = ''; try { s.ordw_readDispatch_(); } catch (e) { msg = e.message; } chk('シートが無ければ、わけを言って止まる', msg === '配車表のシートが読めません', msg);
+  s.ychk_subFolder_ = (p, n) => p + '/' + n;
+  s.ychk_list_ = (q) => { lists.push(q); return [{ name: '出荷作業指図書_27.01.05_26-11111-0(1).pdf', webViewLink: 'u1', modifiedTime: '2', parents: [] }]; };
+  s.DriveApp = { searchFiles: () => { throw new Error('1つずつ探しに行った'); } };
+  const cache = {}; s.dgrid_newPdfs_(['11111', '22222'], cache); s.dgrid_newPdfs_(['33333', '11111'], cache);
+  chk('★届いたばかりの指図書は一覧1回で引く', lists.length === 1 && /modifiedTime > /.test(lists[0]) && cache['11111'].url === 'u1' && cache['11111'].date === '1/5', [lists, cache]);
+  chk('無かった番号も入れる（1つずつ探しに行かない）', cache['22222'].url === null && s.dgrid_cellOrders_('33333', cache, {})[0].url === null);
+  s.DGRID_NEW_MEMO_ = null; s.ychk_list_ = () => { throw new Error('x'); }; const c2 = {}; s.dgrid_newPdfs_(['44444'], c2);
+  chk('一覧が読めなくても止まらない', c2['44444'].url === null);
+}
+
+console.log('■ 読んだPDFの中身はシートにも残す（12/30）');
+{
+  let grid = [], hidden = 0, reads = 0;
+  const mk = () => ({ getLastRow: () => grid.length, getMaxRows: () => 1000, hideSheet() { hidden++; }, setFrozenRows() {}, insertRowsAfter() {},
+    getRange: (r, c, n, w) => ({ setNumberFormat() { return this; }, getValues: () => { reads++; return Array.from({ length: n }, (_, i) => Array.from({ length: w }, (_, j) => (grid[r - 1 + i] || [])[c - 1 + j] || '')); },
+      setValues(v) { v.forEach((row, i) => { grid[r - 1 + i] = row.slice(); }); }, clearContent() { grid.splice(r - 1, n); } }) });
+  let sheet = null;
+  const ss = { getSheetByName: () => sheet, insertSheet: () => (sheet = mk()), getSheets: () => [1] };
+  const s = sb(['noda_common_cache.js', 'noda_keep.js'], { LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) } });
+  s.shipact_getSheet_ = () => ({ getParent: () => ss });
+  const next = () => { s.KEEP_MEMO_ = {}; s.KEEP_QUEUE_ = {}; Object.keys(s.__store).forEach((k) => delete s.__store[k]); };   // 6時間後の別の実行
+  chk('まだ無ければ null（タブも作らない）', s.keep_get_('一覧表', 'k1') === null && !sheet);
+  const big = { rows: Array.from({ length: 4000 }, (_, i) => ({ no: '26-' + i, 名: 'あ"\n' + i })) };
+  s.keep_put_('一覧表', 'k1', { rows: [1] }); s.keep_put_('一覧表', 'k2', big); chk('まとめて書く・タブは隠す', s.keep_flush_('一覧表') === 2 && hidden === 1 && s.keep_flush_('一覧表') === 0);
+  next(); chk('★キャッシュが消えてもシートから戻る・長い中身も元どおり', JSON.stringify(s.keep_get_('一覧表', 'k2')) === JSON.stringify(big) && s.keep_get_('一覧表', 'k1').rows[0] === 1);
+  chk('タブを読むのは1回の実行で1度', reads === 1, reads);
+  s.keep_put_('一覧表', 'k1', { rows: [2] }); s.keep_flush_('一覧表'); next(); chk('同じ鍵は新しいほう', s.keep_get_('一覧表', 'k1').rows[0] === 2);
+  for (let i = 0; i < 13; i++) { s.keep_put_('計画表', 'p' + i, { orders: [i] }); s.keep_flush_('計画表'); }
+  next(); chk('★増えすぎたら古いものから捨てる', grid.length <= 13 && s.keep_get_('計画表', 'p12').orders[0] === 12 && s.keep_get_('計画表', 'p0') === null, grid.length);
+  chk('切れ目が = や \' で始まっても字が落ちない', s.keep_cells_("'=a")[0] === "|'=a" && s.keep_index_([['k', 't'].concat(s.keep_cells_("'=a"))]).k === "'=a");
+  chk('大きすぎるものはシートに残さない（キャッシュだけ）', s.keep_put_('廃却', 'x', { t: 'a'.repeat(500000) }) === false);
+  s.shipact_getSheet_ = () => { throw new Error('x'); }; next(); s.keep_put_('一覧表', 'k9', { rows: [9] });
+  chk('シートが使えなくても止まらない', s.keep_flush_('一覧表') === 0 && s.keep_get_('一覧表', 'k9').rows[0] === 9);
 }
 
 console.log('■ ヤードマップは一覧もマスタも1度だけ読む');

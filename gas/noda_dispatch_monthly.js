@@ -64,12 +64,12 @@ function getDispatchMonthlyTotals_uncached_() {
 
   try {
     // 移行済みならGoogleスプレッドシート、まだならExcel（切り替えは1か所）
-    var src = dgrid_getSourceSheet_();
+    var read = dgrid_read_(), src = read.src;   // ★ 12/30 1回の実行で1度だけ読む
     data.file = src.editable ? DISP_GRID_CONFIG.SPREADSHEET_TITLE : src.name;
     data.source = src.source;
     var sheet = src.sheet;
     if (!sheet) throw new Error('シート「' + DISPATCH_CONFIG.SHEET_NAME + '」が見つかりません');
-    var values = sheet.getDataRange().getValues();
+    var values = read.values;
 
     // 実績と予定の境目。今日ぶんまでを実績として数える。
     var today = new Date();

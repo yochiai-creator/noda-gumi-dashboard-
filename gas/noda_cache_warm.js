@@ -121,15 +121,16 @@ function warm_run_(all) {
       return;
     }
     var t0 = Date.now();
+    NC_LAPS_ = {};
     try {
       var d = job.run();
       var err = d && typeof d === 'object' ? d.error : null;
       var size = 0;
       try { size = JSON.stringify(d).length; } catch (e2) { size = -1; }
-      report.push({ name: job.name, ms: Date.now() - t0, size: size, error: err || null });
+      report.push({ name: job.name, ms: Date.now() - t0, size: size, error: err || null, parts: warm_parts_(NC_LAPS_) });
       if (!err) builtAt[job.name] = Date.now();
     } catch (e) {
-      report.push({ name: job.name, ms: Date.now() - t0, error: String(e) });
+      report.push({ name: job.name, ms: Date.now() - t0, error: String(e), parts: warm_parts_(NC_LAPS_) });
     }
   });
 
@@ -141,28 +142,51 @@ function warm_run_(all) {
 /* ★ 12/22 落合さん「処理をもっと軽く」：どれが何秒かかっているかを、実績スプレッドシートの「処理時間」タブに残す。
      1行＝1つの処理の、いちばん新しい1回（増えていかない）。いちばん下に、その回の合計。 */
 var WARM_TIMING_SHEET = '処理時間';
-/* 前の表に今回ぶんを重ねる（純関数）。skipped は前の行を残す */
+var WARM_TIMING_HEAD = ['処理', '秒', '大きさ（千文字）', '測った時刻', 'メモ・内訳', 'その日の最長（秒）', '最長の時刻', '最長のときの内訳'];
+/* ★ 12/30 内訳（純関数）：1秒以上かかったところを長い順に4つまで。「配車表を読む 8.2秒・写しの一覧 5秒」 */
+function warm_parts_(laps) {
+  return Object.keys(laps || {}).filter(function (k) { return laps[k] >= 1000; })
+    .sort(function (a, b) { return laps[b] - laps[a]; }).slice(0, 4)
+    .map(function (k) { return k + ' ' + Math.round(laps[k] / 100) / 10 + '秒'; }).join('・');
+}
+/* 前の表に今回ぶんを重ねる（純関数）。skipped は前の行を残す。右の3列は、その日にいちばん遅かった回（日が変わったら数え直す） */
 function warm_mergeTiming_(old, report, totalMs, at) {
   var by = {}, order = [];
-  var put = function (r) { if (!by[r[0]]) order.push(r[0]); by[r[0]] = r; };
-  (old || []).forEach(function (r) { if (r[0] && r[0] !== '1回の合計') put(r); });
+  var day = function (t) { return String(t || '').slice(0, 10); };
+  var put = function (r) {
+    var o = by[r[0]];
+    if (!o) order.push(r[0]);
+    if (r.length < 8) {
+      var keepMax = o && o[6] && day(o[6]) === day(r[3]) && Number(o[5]) >= Number(r[1]);
+      r = r.slice(0, 5).concat(keepMax ? [o[5], o[6], o[7]] : [r[1], r[3], r[4]]);
+    }
+    by[r[0]] = r;
+  };
+  (old || []).forEach(function (r) { if (r[0]) put(r); });
+  var tot = by['1回の合計'];
+  if (tot) order.splice(order.indexOf('1回の合計'), 1);
   var n = 0;
   (report || []).forEach(function (x) {
     if (x.skipped) return;
     n++;
-    put([x.name, Math.round((x.ms || 0) / 100) / 10, Math.round((x.size || 0) / 1000), at, x.error || '']);
+    put([x.name, Math.round((x.ms || 0) / 100) / 10, Math.round((x.size || 0) / 1000), at, x.error || x.parts || '']);
   });
   put(['1回の合計', Math.round(totalMs / 100) / 10, n, at, '3列目はこの回に動いた処理の数']);
+  if (tot) order.push('1回の合計');
   return order.map(function (k) { return by[k]; });
 }
 function warm_saveTiming_(report, totalMs) {
   var ss = shipact_getSheet_().getParent();
   var sh = ss.getSheetByName(WARM_TIMING_SHEET) || ss.insertSheet(WARM_TIMING_SHEET, ss.getSheets().length);
   var last = sh.getLastRow();
-  var old = last > 1 ? sh.getRange(2, 1, last - 1, 5).getValues() : [];
-  var rows = [['処理', '秒', '大きさ（千文字）', '測った時刻', 'メモ']]
+  var old = last > 1 ? sh.getRange(2, 1, last - 1, WARM_TIMING_HEAD.length).getValues().map(warm_timeText_) : [];
+  var rows = [WARM_TIMING_HEAD]
     .concat(warm_mergeTiming_(old, report, totalMs, Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm:ss')));
-  sh.getRange(1, 1, rows.length, 5).setValues(rows);
+  sh.getRange(1, 1, rows.length, WARM_TIMING_HEAD.length).setValues(rows);
+}
+/* シートが時刻を日付に変えていても、文字にそろえる */
+function warm_timeText_(r) {
+  return r.map(function (v, i) { return (i === 3 || i === 6) && v ? nc_dateText_(v, 'yyyy-MM-dd HH:mm:ss') : v; });
 }
 
 /* トリガーが無ければ張る。harvestDailyData の頭で毎時呼ばれる。 */

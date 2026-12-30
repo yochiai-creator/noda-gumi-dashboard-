@@ -282,7 +282,7 @@ function ychk_entriesUsed_(sizeKey) {
      中の entries は共有なので書き換えないこと（配列は毎回新しく渡す）。 */
 var YCHK_MEMO_ = {};
 function ychk_collect_(sizeKey) {
-  var c = YCHK_MEMO_[sizeKey] || (YCHK_MEMO_[sizeKey] = ychk_collect_uncached_(sizeKey));
+  var c = YCHK_MEMO_[sizeKey] || (YCHK_MEMO_[sizeKey] = nc_lap_('写しの一覧', function () { return ychk_collect_uncached_(sizeKey); }));
   return { entries: c.entries.slice(), used: c.used };
 }
 function ychk_collect_uncached_(sizeKey) {

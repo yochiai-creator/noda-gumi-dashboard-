@@ -177,7 +177,7 @@ function scrap_summary_(docs, ranges) {
 /* 1ファイルを文字にする（ファイルごとにキャッシュ）。PDF は文書に、Excel は表に変えて読む */
 function scrap_readFile_(file) {
   var key = 'scrapF1_' + file.getId() + '_' + file.getLastUpdated().getTime();
-  var hit = nc_peek_(key);
+  var hit = keep_get_('廃却', key);   // ★ 12/30 6時間で消えないよう、シートにも残す（noda_keep.js）
   if (hit && hit.nums) return hit.nums;
   var mime = file.getMimeType(), tmp = null, text = '';
   try {
@@ -194,7 +194,8 @@ function scrap_readFile_(file) {
     if (tmp) { try { Drive.Files.remove(tmp); } catch (e) { /* 消せなくても続ける */ } }
   }
   var nums = scrap_parseText_(text);
-  nc_put_(key, { nums: nums }, SCRAP_CONFIG.FILE_TTL);
+  // 1つも読めなかった答えは、シートには残さない（変換の失敗をずっと引きずらないため）
+  if (nums.length) keep_put_('廃却', key, { nums: nums }); else nc_put_(key, { nums: nums }, SCRAP_CONFIG.FILE_TTL);
   return nums;
 }
 
@@ -234,6 +235,7 @@ function getScrapStats(force) {
           catch (e1) { out.notes.push(f.getName() + ' が読めませんでした'); }
         }
       } catch (eD) { out.notes.push('「永久欠番・廃却」フォルダが読めませんでした'); }
+      keep_flush_('廃却');
       out.docs = docs.length;
       var ranges = [];
       if (docs.length) { try { ranges = shipact_index_().ranges || []; } catch (e2) { out.notes.push('指図書が読めませんでした（書類の 50kg の型を決められません）'); } }

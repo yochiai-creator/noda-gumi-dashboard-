@@ -168,10 +168,8 @@ function ordw_instructed_(sz, cur, disp, shipIdx, fromDate, prev) {
 
 /* 配車表を読む（今週の2週前〜5週先）。行き先の欄だけ要るので、トラックの行（34行目）まで */
 function ordw_readDispatch_() {
-  var src = dgrid_getSourceSheet_();
-  if (!src.sheet) throw new Error('配車表のシートが読めません');
-  var sh = src.sheet;
-  var values = sh.getRange(1, 1, DISP_GRID_CONFIG.ROW_TRUCK_LAST + 1, sh.getLastColumn()).getValues();
+  var read = dgrid_read_(), values = read.values;   // ★ 12/30 1回の実行で1度だけ読む
+  if (!read.src.sheet) throw new Error('配車表のシートが読めません');
   var blocks = dgrid_findBlocks_(values);
   if (!blocks.length) throw new Error('配車表の週が見つかりません');
   var at = dgrid_todayBlockIndex_(blocks);
@@ -246,7 +244,7 @@ function getOrderWatch(force) {
     var out = { error: null, today: today, at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'),
                 file: '', prevFile: '', all: [], dispatchOk: false, shipDoneOk: false, shipDoneLast: '', counts: {}, notes: [] };
     try {
-      var files = ord_getSortedFiles_(ORDER_CONFIG.FOLDER_ID);
+      var files = nc_lap_('計画表の一覧', function () { return ord_getSortedFiles_(ORDER_CONFIG.FOLDER_ID); });
       if (!files.length) throw new Error('受注出荷計画表が見つかりません');
       out.file = files[0].file.getName();
       var cur = ord_getLpOrdersForFile_(files[0].file);
@@ -263,13 +261,13 @@ function getOrderWatch(force) {
       }
       var stock = {};
       try {
-        recon_kikanRows_(inv_readCsv_(inv_getLatestCsv_(INV_CONFIG.FOLDER_ID))).forEach(function (k) {
+        recon_kikanRows_(nc_lap_('在庫CSV', function () { return inv_readCsv_(inv_getLatestCsv_(INV_CONFIG.FOLDER_ID)); })).forEach(function (k) {
           if (!k.仕様) stock[k.size] = (stock[k.size] || 0) + (k.本数 || 0);
         });
       } catch (e1) { stock = null; out.notes.push('在庫照会CSVが読めませんでした'); }
       var ready = {}, lotsAll = null;
       try {
-        lotsAll = lot_readAll_();
+        lotsAll = nc_lap_('生産ロット', lot_readAll_);
         srdy_orderCheck_(idx.ranges || [], lotsAll, '0000-00-00', '9999-12-31').forEach(function (g) {
           var r = ready[g.依頼No] = ready[g.依頼No] || { 保留: 0, 未受検: 0 };
           r.保留 += g.保留; r.未受検 += g.未受検;
@@ -282,7 +280,7 @@ function getOrderWatch(force) {
       var shipDone = null, szAll = null;
       try {
         // ★ 12/29 「読み直す」では出荷済みも読み直す（前は最大30分前の控えのままだった）。先読みで作ったばかりなら使う
-        shipDone = getShipDone(!!force && !shpd_isNew_());
+        shipDone = nc_lap_('出荷の一覧表', function () { return getShipDone(!!force && !shpd_isNew_()); });
         if (shipDone.error) { out.notes.push('作業指示一覧表が読めませんでした（出荷済みは出せません）'); shipDone = null; }
         else { out.shipDoneOk = true; out.shipPartial = !!shipDone.partial; out.shipDoneLast = shipDone.files.length ? shipDone.files[0].date : ''; (shipDone.notes || []).forEach(function (n) { out.notes.push(n); }); }
       } catch (e5) { out.notes.push('作業指示一覧表が読めませんでした（出荷済みは出せません）'); }
@@ -303,7 +301,7 @@ function getOrderWatch(force) {
       try { if (lotsAll) out.引当案 = alp_attach_(out.all, lotsAll); }
       catch (e7) { out.notes.push('引当の案を作れませんでした'); }
       // ★ 12/14 案を記録し、あとで出た指図書の番号とどれだけ合うか（noda_alloc_check.js）
-      try { if (out.引当案 && szAll) out.引当案.当たり = alc_run_(out.all, szAll, today); }
+      try { if (out.引当案 && szAll) out.引当案.当たり = nc_lap_('引当の案の記録', function () { return alc_run_(out.all, szAll, today); }); }
       catch (e8) { out.notes.push('引当の案の当たり具合を出せませんでした'); }
       out.allNew = !!prevOrders;   // 新しい注文の印を付けた版
       out.counts.全部 = out.all.length;

@@ -96,12 +96,12 @@ function getDispatchTodayData_uncached_() {
   try {
     // ★ 移行済みならGoogleスプレッドシート、まだならExcel。
     //   移行しても今までの画面がそのまま動くよう、読む先をここ1か所で切り替える。
-    var src = dgrid_getSourceSheet_();
+    var read = dgrid_read_(), src = read.src;   // ★ 12/30 1回の実行で1度だけ読む
     data.file = src.editable ? DISP_GRID_CONFIG.SPREADSHEET_TITLE : src.name;
     data.source = src.source;
     var sheet = src.sheet;
     if (!sheet) throw new Error('シート「' + DISPATCH_CONFIG.SHEET_NAME + '」が読めません');
-    var values = sheet.getDataRange().getValues();
+    var values = read.values;
 
     var today = new Date();
     data.dateLabel = Utilities.formatDate(today, 'Asia/Tokyo', 'M/d');

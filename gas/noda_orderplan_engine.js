@@ -138,15 +138,18 @@ function ord_getLpOrdersForFile_(file) {
      注文が1件も読めなかった答えは覚えない（変換の失敗を6時間引きずらないため）。 */
 function ord_readPlan_(file) {
   var key = 'ordPlan1_' + file.getId() + '_' + file.getLastUpdated().getTime();
-  var hit = nc_peek_(key);
+  var hit = keep_get_('計画表', key);   // ★ 12/30 6時間で消えないよう、シートにも残す（noda_keep.js）
   if (hit && hit.orders) return hit;
+  return nc_lap_('計画表PDFを読む', function () { return ord_convertPlan_(file, key); });
+}
+function ord_convertPlan_(file, key) {
   var tempFileId = null;
   try {
     var conv = ord_convertToDoc_(file);
     tempFileId = conv.id;
     var paragraphs = DocumentApp.openById(conv.id).getBody().getParagraphs(); // PDFの表構造はテーブル化されず、1行=1段落になる
     var out = { orders: ord_parseOrdersFromParagraphs_(paragraphs), bySize: ord_parseSummaryFromParagraphs_(paragraphs) };
-    if (out.orders.length) nc_put_(key, out, 21600);
+    if (out.orders.length) { keep_put_('計画表', key, out); keep_flush_('計画表'); }
     return out;
   } finally {
     if (tempFileId) {

@@ -56,8 +56,15 @@ chk('ページの最後の行（ふつうの並び）', q85(LAST + NEXT));
 chk('★最後の行のあとに「出荷日：」「作業担当：」が先に来ても読む', q85(LAST + '\n出荷日： 26/12/16\n作業担当： 2' + NEXT));
 chk('★チェックの印が字になって行の終わりに付いても読む', q85(LAST + ' レ' + NEXT) && q85(LAST + ' ✓ ノ' + NEXT));
 chk('次のページの行はそのまま（26-30744 200本）', sb.shpd_parseText_(LAST + '\n出荷日： 26/12/16' + NEXT).some((x) => x.no === '26-30744' && x.qty === 200));
-chk('キャッシュの鍵：出荷日が最近の一覧表だけ読み直す', sb.shpd_fileKey_({ id: 'F', modifiedTime: '2026-12-16T03:19:00Z' }, '2026-12-16', '2026-12-12') === 'shpdF3_F_20261216031900' &&
-  sb.shpd_fileKey_({ id: 'F', modifiedTime: '' }, '2026-12-01', '2026-12-12') === 'shpdF2_F_');
+chk('控えの鍵：ファイルと更新日時ごと', sb.shpd_fileKey_({ id: 'F', modifiedTime: '2026-12-16T03:19:00Z' }) === 'shpdF3_F_20261216031900' && sb.shpd_fileKey_({ id: 'F' }, 'shpdF2_') === 'shpdF2_F_');
+{
+  const keep = {}, cache = { shpdF2_F_1: { rows: [{ no: 'a' }] } };
+  const old = [sb.keep_get_, sb.keep_put_, sb.nc_peek_, sb.nc_put_];
+  sb.keep_get_ = (k, key) => keep[key] || cache[key] || null; sb.keep_put_ = (k, key, v) => { keep[key] = v; }; sb.nc_peek_ = (key) => cache[key] || null; sb.nc_put_ = (key, v) => { cache[key] = v; };
+  chk('★12/30 までの控えは読み直さずに引き継ぎ、シートにも残す', sb.shpd_readFile_({ id: 'F', modifiedTime: '1' }).length === 1 && !!keep.shpdF3_F_1);
+  sb.shpd_keepFile_({ id: 'G', modifiedTime: '1' }, []); chk('1行も読めなかった答えはシートに残さない', !keep.shpdF3_G_1 && !!cache.shpdF3_G_1);
+  [sb.keep_get_, sb.keep_put_, sb.nc_peek_, sb.nc_put_] = old;
+}
 
 console.log('■ 依頼No-枝番ごと');
 const idx = sb.shpd_index_([{ date: '2026-12-08', name: '26.12.08_作業指示一覧表.pdf', rows },

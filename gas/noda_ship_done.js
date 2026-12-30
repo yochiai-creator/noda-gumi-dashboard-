@@ -305,19 +305,28 @@ function shpd_pickFiles_(groups, oldest, today) {
   return files.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
 }
 
-/* ファイルごとのキャッシュの鍵（純関数）。★ 12/16 ページの最後の行の読み落としを直したので、
-   出荷日が recentFrom 以降の一覧表だけ鍵を変えて読み直す（全部を一度に読み直すと時間切れで出荷済みが一時的に減る。
-   古いものは6時間の期限で順に読み直される） */
-function shpd_fileKey_(f, date, recentFrom) {
-  var v = recentFrom && date && date >= recentFrom ? 'shpdF3_' : 'shpdF2_';
-  return v + f.id + '_' + String(f.modifiedTime || '').replace(/\D/g, '');
+/* ファイルごとの控えの鍵（純関数）。読み取り方を直したら頭（shpdF3_）を変える（全部読み直す）。
+   ★ 12/30 前は6時間で消えるキャッシュだけで、変わっていない約50枚を6時間おきに読み直していた（最大90秒）。
+     いまはシートにも残す（noda_keep.js）。shpdF2_ は 12/30 までの古い鍵（同じ読み取り方）で、残っていれば引き継ぐ */
+function shpd_fileKey_(f, head) { return (head || 'shpdF3_') + f.id + '_' + String(f.modifiedTime || '').replace(/\D/g, ''); }
+function shpd_peekFile_(f) {
+  var hit = keep_get_('一覧表', shpd_fileKey_(f));
+  if (hit && hit.rows) return hit.rows;
+  var old = nc_peek_(shpd_fileKey_(f, 'shpdF2_'));
+  if (!old || !old.rows) return null;
+  shpd_keepFile_(f, old.rows);
+  return old.rows;
+}
+/* 1行も読めなかった答えは、シートには残さない（変換の失敗をずっと引きずらないため） */
+function shpd_keepFile_(f, rows) {
+  if (rows.length) keep_put_('一覧表', shpd_fileKey_(f), { rows: rows });
+  else nc_put_(shpd_fileKey_(f), { rows: rows }, SHPD_CONFIG.FILE_TTL);
 }
 
-/* 1ファイルを文字にして行を読む（ファイルごとにキャッシュ） */
-function shpd_readFile_(f, key) {
-  key = key || shpd_fileKey_(f, null, null);
-  var hit = nc_peek_(key);
-  if (hit && hit.rows) return hit.rows;
+/* 1ファイルを文字にして行を読む（控えがあればそれを使う） */
+function shpd_readFile_(f) {
+  var hit = shpd_peekFile_(f);
+  if (hit) return hit;
   var file = DriveApp.getFileById(f.id), tmp = null, rows = [];
   try {
     var conv = ord_convertToDoc_(file);
@@ -326,7 +335,7 @@ function shpd_readFile_(f, key) {
   } finally {
     if (tmp) { try { Drive.Files.remove(tmp); } catch (e) { /* 削除失敗は無視 */ } }
   }
-  nc_put_(key, { rows: rows }, SHPD_CONFIG.FILE_TTL);
+  shpd_keepFile_(f, rows);
   return rows;
 }
 
@@ -353,7 +362,6 @@ function getShipDone(force) {
     folders.push({ id: SHPD_CONFIG.OVERDUE_FOLDER, src: '出荷日超過' });
     folders.push({ id: SHPD_CONFIG.PENDING_FOLDER, src: 'チェック前', pastOnly: true });
     var today = Utilities.formatDate(now, 'Asia/Tokyo', 'yyyy-MM-dd');
-    var recentFrom = Utilities.formatDate(new Date(now.getTime() - 4 * 864e5), 'Asia/Tokyo', 'yyyy-MM-dd');
     var files = shpd_pickFiles_(folders.map(function (fo) {
       return { src: fo.src, pastOnly: !!fo.pastOnly,
                files: ychk_list_("'" + fo.id + "' in parents and mimeType = 'application/pdf' and trashed = false", 'id, name, modifiedTime') };
@@ -361,16 +369,16 @@ function getShipDone(force) {
     files.forEach(function (x) {
       var fo = { src: x.src }, f = x.f, date = x.date;
       (function () {
-          var fkey = shpd_fileKey_(f, date, recentFrom);
-          var cached = nc_peek_(fkey);
+          var cached = shpd_peekFile_(f);
           if (!cached && Date.now() - start > SHPD_CONFIG.BUDGET_MS) { out.partial = true; return; }
           try {
-            var rows = cached && cached.rows ? cached.rows : shpd_readFile_(f, fkey);
+            var rows = cached || shpd_readFile_(f);
             lists.push({ date: date, name: f.name, rows: rows });
             out.files.push({ date: date, name: f.name, rows: rows.length, src: fo.src });
           } catch (e1) { out.notes.push(f.name + ' が読めませんでした'); }
       })();
     });
+    keep_flush_('一覧表');
     out.files.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
     out.index = shpd_index_(lists);
     // ★ 12/29 一覧表に載っていない出荷を入力シートから。読めなくても一覧表の分は出す

@@ -1268,7 +1268,9 @@ function yard_getCurrentMonthPdfFolderId_() {
 //   （メタデータだけを見るので高速。再発行された指図書は通常、最新のものが正しい版）。
 /* ★ 12/23 落合さん「処理をもっと軽く」：依頼No 1つにつき最大3回Driveを検索していた（指図書がまだの注文が多いと、配車表だけで100秒を超えた）。
      先に、まだ覚えていない番号を25個ずつまとめて1回で探し、答え（無かったことも）を覚えておく。
-     そのあと yard_findOrderPdf_ を呼べば、検索せずに返る。まとめ検索が失敗したら覚えないので、今までどおり1つずつ探す。 */
+     そのあと yard_findOrderPdf_ を呼べば、検索せずに返る。
+     ★ 12/30 まとめ検索が2度失敗したら、残りは「まだ見つからない」として15分だけ覚え、次の回でまた探す
+       （前は1つずつ探し直していて、1件3回・26件で300秒を超えることがあった） */
 function yard_prefetchOrderPdfs_(nos) {
   var uniq = {}, keyOf = function (no) { return 'yardPdf2_' + no; };
   (nos || []).forEach(function (n) { if (/^[\d\-]{4,}$/.test(String(n))) uniq[n] = true; });
@@ -1282,17 +1284,23 @@ function yard_prefetchOrderPdfs_(nos) {
   for (var i = 0; i < need.length; i += 25) {
     var part = need.slice(i, i + 25), put = {};
     try {
-      var files = ychk_list_('(' + part.map(function (n) { return "name contains '" + n + "'"; }).join(' or ') +
-        ") and mimeType = 'application/pdf' and trashed = false", 'id, name, webViewLink, modifiedTime, parents', 'allDrives');
+      var files = yard_tryTwice_(function () { return ychk_list_('(' + part.map(function (n) { return "name contains '" + n + "'"; }).join(' or ') +
+        ") and mimeType = 'application/pdf' and trashed = false", 'id, name, webViewLink, modifiedTime, parents', 'allDrives'); });
       part.forEach(function (n) {
         var f = yard_pickOrderPdf_(files, n, monthId);
         put[keyOf(n)] = f ? JSON.stringify({ url: f.webViewLink, date: yard_pdfDateFromName_(f.name) }) : '__NONE__';
       });
       cache.putAll(put, 21600);
-    } catch (e) { Logger.log('指図書のまとめ検索でエラー（1つずつ探します）: ' + String(e)); return need.length; }
+    } catch (e) {
+      Logger.log('指図書のまとめ検索でエラー（15分後にまた探します）: ' + String(e));
+      need.slice(i).forEach(function (n) { put[keyOf(n)] = '__NONE__'; });
+      cache.putAll(put, 900);
+      return need.length;
+    }
   }
   return need.length;
 }
+function yard_tryTwice_(fn) { try { return fn(); } catch (e) { return fn(); } }
 /* 見つかったPDFから1つ選ぶ（純関数）。選び方は yard_findOrderPdf_uncached_ と同じ：
    今月フォルダの指図書 → 指図書 → 何でも、の順で、その中のいちばん新しい更新のもの */
 function yard_pickOrderPdf_(files, no, monthId) {
