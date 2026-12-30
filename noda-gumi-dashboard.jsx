@@ -7682,6 +7682,17 @@ export default function App() {
     const n = (armCur.台数 || 0) + ahead;
     return srv && srv.台数 > n ? srv : { 年月: ym, 台数: n, 区分別: {} };
   })();
+  /* ★ 12/30 落合さん「アームに翌月出荷数も出して」。日程表から貯めた月まるごとの予定（一覧は31日先までなので月の途中で切れる）。
+       一覧のほうが多ければそちら。予定が20日より前までしか入っていないうちは「◯日まで」と添える（ふだんの最終日は23日以降） */
+  const armNextMonth = (() => {
+    const srv = (live.armMonthly && !live.armMonthly.error && live.armMonthly.nextAll) || null;
+    if (!srv) return null;
+    const gs = ((live.armPlan && !live.armPlan.error && live.armPlan.days) || []).filter((g) => String(g.date).slice(0, 7) === srv.年月);
+    const n = gs.reduce((a, g) => a + (g.count || 0), 0);
+    const r = n > srv.台数 ? { 台数: n, 最終日: String(gs[gs.length - 1].date) } : srv;
+    const last = r.最終日 ? Number(r.最終日.slice(8, 10)) : 0;
+    return { 台数: r.台数, label: vizMonthLabel(srv.年月) + " 出荷予定" + (last && last < 20 ? "（" + last + "日まで）" : "") };
+  })();
   /* 「（13日まで）」。実績の数字にはこれを必ず付ける（月まるごとと読み違えるため）。 */
   const armCurUntil = armToday ? "（" + vizArmDayLabel(armToday).split("/")[1] + "日まで）" : "";
   /* 年度はじめからの範囲（「4月〜9月」）。実績・推移のKPIの見出しに使う。 */
@@ -7809,6 +7820,8 @@ export default function App() {
       /* ★ 13tonのKPIは外した（2列に並ぶので何の内訳か分からなかった）。
              機種別はカードの中に出している。 */
       { label: armCurLabel + " 予定こみ 合計", value: armCurAll ? String(armCurAll.台数) : "—",
+        unit: "台", icon: Package, tone: "neutral" },
+      { label: armNextMonth ? armNextMonth.label : "翌月 出荷予定", value: armNextMonth && armNextMonth.台数 ? String(armNextMonth.台数) : "—",
         unit: "台", icon: Package, tone: "neutral" },
     ],
     ship: (() => {

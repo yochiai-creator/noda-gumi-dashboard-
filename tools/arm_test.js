@@ -458,5 +458,28 @@ console.log('\n■ aming の段階（未塗装・塗装済・修正済・要処�
   chk('★amingが読めなくても予定は出る（印が無いだけ）', !d3.error && d3.days.length > 0 && d3.aming === false && /aming/.test(d3.amingError || ''), [d3.error, d3.aming, d3.amingError]);
 }
 
+console.log('■ 翌月の出荷数（12/30「アームに翌月出荷数も出して」）');
+{
+  // 「今日」を変えて、画面用の関数をそのまま動かす。表は [日付, 区分, 台数]
+  const at = (now, rows) => {
+    const vm2 = require('vm'), R = Date;
+    class D extends R { constructor(...a) { if (a.length) super(...a); else super(now); } static now() { return new R(now).getTime(); } }
+    const c = { Date: D, Logger: { log() {} }, Utilities: { formatDate: () => 'x' }, PropertiesService: { getScriptProperties: () => ({ getProperty: () => 'x' }) } };
+    vm2.createContext(c); vm2.runInContext(require('fs').readFileSync(__dirname + '/../gas/noda_arm_ship.js', 'utf8'), c);
+    c.arm_getMonthSheet_ = () => ({ getLastRow: () => rows.length + 1, getRange: () => ({ getValues: () => rows }) });
+    return c.getArmMonthlyData_uncached_();
+  };
+  const rows = [['2026-12-29', 'SK200', 21], ['2027-01-05', '13ton', 20], ['2027-01-29', 'SK200', 23], ['2027-02-01', '13ton', 24]];
+  let r = at('2026-12-30T15:00:00', rows);
+  chk('★12月に見ると翌月は年をまたいで1月。2月は混ぜない・最終日つき', !r.error && r.nextAll.年月 === '2027-01' && r.nextAll.台数 === 43 && r.nextAll.最終日 === '2027-01-29', r);
+  chk('今月と実績は今までどおり', r.currentAll.台数 === 21 && r.total === 21, r);
+  r = at('2027-01-31T09:00:00', rows);
+  chk('★1/31 でも翌月は2月（3月に飛ばない）', r.nextAll.年月 === '2027-02' && r.nextAll.台数 === 24, r.nextAll);
+  r = at('2027-02-10T09:00:00', rows);
+  chk('翌月の予定が無ければ0台', r.nextAll.年月 === '2027-03' && r.nextAll.台数 === 0, r.nextAll);
+  const real = process.env.ARM_REAL && JSON.parse(require('fs').readFileSync(process.env.ARM_REAL, 'utf8')).values.slice(1);
+  if (real) console.log('  本物の表：', JSON.stringify([at('2026-12-30T15:00:00', real)].map((x) => [x.nextAll, x.currentAll.台数, x.total])));
+}
+
 console.log('\n===== ' + pass + ' PASS / ' + fail + ' FAIL =====');
 process.exit(fail ? 1 : 0);

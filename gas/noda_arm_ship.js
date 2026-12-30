@@ -583,6 +583,8 @@ function getArmMonthlyData_uncached_() {
     /* ★ 今月ぶんだけは「予定こみ」も出す。グラフと表は実績だけだが、
          今月あと何台出るのかは現場が知りたいので、KPIに1つだけ出す。 */
     currentAll: null,  // { 年月, 台数, 区分別 } 今月まるごと（先の予定も入れた数）
+    // ★ 12/30 落合さん「アームに翌月出荷数も出して」
+    nextAll: null,     // { 年月, 台数, 区分別, 最終日 } 翌月まるごと（予定）
     sourceName: null,
     harvestedAt: null,
     error: null
@@ -615,6 +617,8 @@ function getArmMonthlyData_uncached_() {
     data.currentAll = all.months.length > 0 && all.months[0].年月 === ym
       ? all.months[0]
       : { 年月: ym, 台数: 0, 区分別: {} };
+    var nx = arm_dateKey_(new Date(now.getFullYear(), now.getMonth() + 1, 1)).substring(0, 7);
+    data.nextAll = all.months.filter(function (m) { return m.年月 === nx; })[0] || { 年月: nx, 台数: 0, 区分別: {} };
 
   } catch (err) {
     data.error = String(err);

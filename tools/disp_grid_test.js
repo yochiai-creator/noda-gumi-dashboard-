@@ -75,6 +75,7 @@ const REPLY = {
       { 年月: '2026-09', 台数: 95, 区分別: { SK200: 50, SK300: 20, '13ton': 25 }, 最終日: '2026-09-13' },
     ], kinds: ['SK200', 'SK300', '13ton'], total: 650, startMonth: '2026-04', today: '2026-09-13',
     currentAll: { 年月: '2026-09', 台数: 140, 区分別: { SK200: 70, SK300: 35, '13ton': 35 } },
+    nextAll: { 年月: '2026-10', 台数: 439, 区分別: { SK200: 439 }, 最終日: '2026-10-30' },
     sourceName: '出荷予定　日程表変更A(26年9月10日).xlsm', harvestedAt: '2026-09-13 03:10' }),
   getDispatchGridData: () => ({ ...E, source: 'スプレッドシート', editable: true,
     sheetUrl: 'https://x.test', weekOffset: 0, weekLabel: '9/7〜9/11', hasPrev: true, hasNext: true,
@@ -580,8 +581,8 @@ const REPLY = {
   chk('★13tonのKPIは出さない（機種別はカードの中）',
     !/13ton \| \d+ \| 台/.test(armHead.本文) && !/うち 13ton/.test(armHead.本文), armHead.本文);
   // KPIはタブの並び（受注・指図書…）より前。日の見出しの「台」と混ぜない
-  chk('KPIは3つ',
-    (armHead.本文.match(/\| 台/g) || []).length === 3,
+  chk('★KPIは4つ・翌月の出荷予定も出る（12/30「アームに翌月出荷数も出して」）',
+    (armHead.本文.match(/\| 台/g) || []).length === 4 && /10月 出荷予定 \| 439 \| 台/.test(armHead.本文),
     armHead.本文.slice(0, 200));
   chk('★前月（8月）の数字は出さない', !/8月 出荷/.test(armHead.本文), armHead.本文);
   chk('★「7日以内」は出さない', !/7日以内/.test(armHead.本文), armHead.本文);
