@@ -79,7 +79,7 @@ function work_table_(values) {
     hdr.forEach(function (h, j) {
       var v = r[j];
       o[h] = (v instanceof Date || (v && typeof v.getTime === 'function'))
-        ? Utilities.formatDate(v, 'Asia/Tokyo', 'yyyy-MM-dd HH:mm') : String(v == null ? '' : v).trim();
+        ? nc_jst_(v, 'yyyy-MM-dd HH:mm') : String(v == null ? '' : v).trim();
     });
     o.__row = i + 1;
     out.push(o);

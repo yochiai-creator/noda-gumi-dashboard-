@@ -144,6 +144,16 @@ var NC_TTL_FLOOR_SEC = 0;
 
 /* ★ 12/30 どこで時間がかかったか（1回の実行の中だけ）。fn を動かして、かかった時間を名前ごとに足す。
      先読み（noda_cache_warm.js）が「処理時間」タブの内訳に書く */
+/* ★ 12/30 日付 → 日本時間の文字（純関数）。Utilities.formatDate は1回1ミリ秒ほどの呼び出しで、実績シート（約4,300行×日付4列）を
+     文字にするたびに約19,000回呼んでいた（配車表・受注・進捗・コンテナ予定でそれぞれ20秒前後）。日本時間は夏時間が無いので9時間足せばよい。
+     数字だけの形（yyyy MM dd HH mm ss）でなければ、今までどおり Utilities.formatDate */
+function nc_jst_(d, fmt) {
+  if (/[A-Za-z]/.test(String(fmt).replace(/yyyy|MM|dd|HH|mm|ss/g, ''))) return Utilities.formatDate(d, 'Asia/Tokyo', fmt);
+  var x = new Date(d.getTime() + 324e5), p = function (n) { return n < 10 ? '0' + n : String(n); };
+  return fmt.replace('yyyy', String(x.getUTCFullYear())).replace('MM', p(x.getUTCMonth() + 1)).replace('dd', p(x.getUTCDate()))
+    .replace('HH', p(x.getUTCHours())).replace('mm', p(x.getUTCMinutes())).replace('ss', p(x.getUTCSeconds()));
+}
+
 var NC_LAPS_ = {};
 function nc_lap_(name, fn) {
   var t = Date.now();
@@ -323,7 +333,7 @@ function nc_dateText_(v, fmt) {
   if (v instanceof Date || (typeof v === 'object' && v && typeof v.getTime === 'function')) {
     var t = v.getTime();
     if (isNaN(t)) return '';
-    return Utilities.formatDate(v, 'Asia/Tokyo', fmt);
+    return nc_jst_(v, fmt);
   }
   return String(v);
 }

@@ -66,6 +66,17 @@ console.log('■ 指図書はまとめて探す');
   chk('★まとめ検索が2度失敗したら、1つずつ探しに行かない（12/30 300秒を超えた）', tries === 2 && s.yard_findOrderPdf_('55555').url === null && s.yard_findOrderPdf_('66666').url === null, tries);
 }
 
+console.log('■ 日付を文字にするのに Google の機能を呼ばない（12/30）');
+{
+  let n = 0;
+  const s = sb(['noda_common_cache.js'], { Utilities: { formatDate: () => { n++; return 'G'; } } });
+  const f = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo', dateStyle: 'short', timeStyle: 'medium' });
+  const ds = Array.from({ length: 2000 }, (_, i) => new Date(Date.UTC(2023, 0, 1) + i * 17 * 3600e3 + i * 61e3));
+  chk('★日本時間が正しい（2023〜2026年の2,000通り・月末も年末も）', ds.every((d) => s.nc_dateText_(d, 'yyyy-MM-dd HH:mm:ss') === f.format(d)) && n === 0, n);
+  chk('年をまたぐ', s.nc_jst_(new Date('2026-12-31T15:00:00Z'), 'yyyy-MM-dd') === '2027-01-01' && s.nc_jst_(new Date('2026-12-31T14:59:59Z'), 'yyyy-MM') === '2026-12');
+  chk('ほかの形は今までどおり', s.nc_jst_(new Date(), 'M/d') === 'G' && n === 1);
+}
+
 console.log('■ 配車表は1回の実行で1度だけ・合計の行まで（12/30）');
 {
   let reads = 0, rows = 0, lists = [];
