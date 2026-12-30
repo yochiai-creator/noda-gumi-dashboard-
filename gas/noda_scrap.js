@@ -16,6 +16,7 @@ var SCRAP_CONFIG = {
   FOLDER_ID: '1JZYG3GqIbotL3su95C_0DRbzPCZNEBlx',   // 永久欠番・廃却（読むだけ）
   CACHE: 'scrap2',
   MAIL_QUERY: 'subject:永久欠番処理のお願い newer_than:400d',
+  MAIL_RECENT: 'subject:永久欠番処理のお願い newer_than:7d',
   MAIL_MAX: 300,
   MAIL_KEY: 'scrapM1',
   // O.No.（品目コード）→ 表の列
@@ -208,8 +209,11 @@ function scrap_readFile_(f) {
      （前は30分おきに400日分を1通ずつ開いて本文を読んでいた。約30秒）。残すのは日付・件名・番号だけで、本文は残さない。
      scrap_parseMail_ を直したら MAIL_KEY を上げること */
 function scrap_readMails_() {
-  var known = keep_get_('廃却', SCRAP_CONFIG.MAIL_KEY) || {}, kept = {}, added = 0, out = [];
-  var threads = GmailApp.search(SCRAP_CONFIG.MAIL_QUERY, 0, SCRAP_CONFIG.MAIL_MAX);
+  var KEY = SCRAP_CONFIG.MAIL_KEY, known = keep_get_('廃却', KEY) || {}, kept = {}, added = 0, out = [];
+  // ★ 12/30 開かなくても、400日分のメールの束を取り寄せるだけで約16秒かかる。ふだんは直近1週間だけ探し、
+  //   1日1回だけ全部を見直す（消したメール・400日を過ぎたメールはここで外れる）。_full＝全部を見た日
+  var today = nc_jst_(new Date(), 'yyyy-MM-dd'), full = known._full !== today;
+  var threads = GmailApp.search(full ? SCRAP_CONFIG.MAIL_QUERY : SCRAP_CONFIG.MAIL_RECENT, 0, SCRAP_CONFIG.MAIL_MAX);
   for (var i = 0; i < threads.length; i += 100) {
     GmailApp.getMessagesForThreads(threads.slice(i, i + 100)).forEach(function (msgs) {
       msgs.forEach(function (m) {
@@ -219,7 +223,10 @@ function scrap_readMails_() {
       });
     });
   }
-  if (added) keep_put_('廃却', SCRAP_CONFIG.MAIL_KEY, kept);
+  // 控えの分は後ろに足す（検索と同じ、新しいものが先の並びにする）
+  if (!full) Object.keys(known).forEach(function (id) { if (!kept[id]) kept[id] = known[id]; });
+  kept._full = today;
+  if (added || full) keep_put_('廃却', KEY, kept);
   Object.keys(kept).forEach(function (id) {
     var v = kept[id];
     if (v.date) out.push({ id: id, date: v.date, subject: v.subject, r: v.r, url: 'https://mail.google.com/mail/u/0/#all/' + id });

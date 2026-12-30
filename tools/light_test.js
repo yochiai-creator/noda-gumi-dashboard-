@@ -74,7 +74,8 @@ console.log('■ 廃却・欠番：読んだメールと書類は開き直さな
   const M = (id, day, subj, body) => ({ getId: () => id, getSubject: () => subj, getDate: () => new Date(day + 'T01:00:00Z'), getPlainBody: () => { opened.push(id); return body; } });
   const sj = '永久欠番処理のお願い(50k 工場内廃却)', B = (n) => 'Ｏ．Ｎｏ．－１６８ ５０ｋｇＬＰＧ ' + n.length + '本\nHEP ' + n.join('、');
   const threads = [[M('a', '2026-11-28', sj, B([87433, 87700])), M('r', '2026-11-29', 'RE: ' + sj, B([87433]))], [M('b', '2026-11-30', sj + '【訂正】', '誤：８７７００\n正：８８７００')], [M('z', '2026-11-30', '別の話', B([11111]))]];
-  s.GmailApp = { search: () => threads, getMessagesForThreads: (t) => { batch++; return t; } };
+  const qs = []; let recent = null;
+  s.GmailApp = { search: (q) => { qs.push(q); return recent && /newer_than:7d/.test(q) ? recent : threads; }, getMessagesForThreads: (t) => { batch++; return t; } };
   s.ychk_list_ = () => { list++; return [{ id: 'D', name: '261214_50k 欠番.pdf', webViewLink: 'u', modifiedTime: '2026-12-14T00:00:00.123Z', mimeType: 'application/pdf' }, { id: 'N', name: 'メモ.txt', modifiedTime: '2026-12-14T00:00:00Z' }]; };
   s.DriveApp = { getFileById: (id) => ({ id }) };
   s.ord_convertToDoc_ = (f) => { conv.push(f.id); return { id: 'T' }; };
@@ -85,10 +86,16 @@ console.log('■ 廃却・欠番：読んだメールと書類は開き直さな
   const r1 = s.getScrapStats(true);
   chk('★返信とほかの件名は本文を開かない', opened.join() === 'a,b' && batch === 1, opened);
   chk('訂正は前の番号を直す・書類と同じ番号は1本', r1.list.find((x) => x.src === 'メール').nums.join() === 'HEP87433,HEP88700' && r1.list.find((x) => x.src === '書類').nums.join() === 'HER9300' && r1.mails === 3 && r1.docs === 1 && r1.error === null, r1);
-  s.KEEP_MEMO_ = {}; const r2 = s.getScrapStats(true);
+  recent = []; s.KEEP_MEMO_ = {}; const r2 = s.getScrapStats(true);
   chk('★2回目は1通も開かず・書類も変換しない・答えは同じ', opened.length === 2 && conv.length === 1 && view(r1) === view(r2), [opened, conv]);
-  threads.push([M('c', '2026-12-20', sj, B([90001]))]); const r3 = s.getScrapStats(true);
+  chk('★全部を探すのは1日1回・あとは直近1週間だけ', /400d/.test(qs[0]) && /7d/.test(qs[1]) && qs.length === 2, qs);
+  recent = [[M('c', '2026-12-20', sj, B([90001]))]]; threads.unshift(recent[0]); const r3 = s.getScrapStats(true);
   chk('★新しく届いた1通だけ開く', opened.join() === 'a,b,c' && r3.months.find((x) => x.月 === '2026-12')['50kg 2型'] === 2, [opened, r3.months]);
+  const k = JSON.parse(JSON.stringify(s.keep_get_('廃却', 'scrapM1'))); k._full = '2026-01-01'; s.keep_put_('廃却', 'scrapM1', k);
+  const r4 = s.getScrapStats(true);
+  chk('★次の日は全部を見直す・開き直さない・答えも並びも同じ', /400d/.test(qs[3]) && opened.length === 3 && view(r3) === view(r4), [qs, opened]);
+  k._full = '2026-01-01'; s.keep_put_('廃却', 'scrapM1', k); threads.shift();
+  chk('消したメールは見直しで外れる', s.getScrapStats(true).mails === r3.mails - 1);
   chk('本文は控えに残さない', !Object.values(s.__store).some((v) => /Ｏ．Ｎｏ/.test(v)));
 }
 
