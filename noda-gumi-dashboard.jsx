@@ -2062,7 +2062,7 @@ function HomeTab({ data, onGo, onRefresh }) {
    細かいこと（引当案・容器番号・説明）は、注文を押したときと一番下のたたみに。
    ★ 本数は「まだ出していない本数」（一部出荷の注文は残りだけ）。出荷済みは出した本数を、出荷した日ごとに新しい順で。 */
 const AO_FORM = 17;   // サーバ（getOrderWatch の form）とそろえる。前の形を覚えていたら読み直す
-// ★ 12/29 落合さん「新しい注文を1番左にして」（開いたときに選ばれているのは未出荷のまま）
+// ★ 12/29 落合さん「新しい注文を1番左にして」。12/30「開いたらこの形をデフォルトにして」：新しい注文を選び、月はたたんでおく
 const AO_VIEWS = [["new", "新しい注文"], ["open", "未出荷"], ["shipped", "出荷済み"]];
 const aoShipped_ = (o) => !!(o.出荷 && o.出荷.済);
 const aoLeft_ = (o) => Math.max(0, o.本数 - (o.出荷 ? o.出荷.本数 : 0));
@@ -2158,9 +2158,9 @@ function AoRow({ o, view, data, late }) {
   );
 }
 
-function AllOrders({ ow }) {
+function AllOrders({ ow, first }) {
   const { data, busy, err, load } = ow;
-  const [view, setView] = useState("open");
+  const [picked, setView] = useState(first || "");
   const [size, setSize] = useState("");
   const [need, setNeed] = useState("");
   const [open, setOpen] = useState({});
@@ -2171,6 +2171,8 @@ function AllOrders({ ow }) {
   const ymd = (d) => d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate());
   const today = ymd(now), tomorrow = ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
   const all = (data && !data.error && data.form === AO_FORM && data.all) || null;
+  // 押すまでは「新しい注文」。前の計画表が無くて出せないときだけ「未出荷」
+  const view = picked || (all && !data.allNew ? "open" : "new");
   const fmt = aoFmt_, md = aoMd_;
   const base = aoView_(all, view), isShip = view === "shipped";
   const list = aoNarrow_(base, size, isShip ? "" : need);
@@ -2178,11 +2180,11 @@ function AllOrders({ ow }) {
   const lateList = view === "open" ? list.filter((o) => o.遅れ) : [];
   const days = aoDays_(view === "open" ? list.filter((o) => !o.遅れ) : list, view);
   const months = aoMonths_(days), thisMonth = today.slice(0, 7);
-  // 最初に開く日：未出荷は今日から先の3日、出荷済みは新しい3日。新しい注文は全部
+  // 最初に開く日：未出荷は今日から先の3日、出荷済みは新しい3日。新しい注文は月をたたんでおき、月を押すと中は全部見える
   const firstOpen = {};
   (isShip ? days : days.filter((d) => d.date >= today)).slice(0, 3).forEach((d) => { firstOpen[d.date] = true; });
   const isOpen = (d) => (view + d in open ? open[view + d] : view === "new" || !!firstOpen[d]);
-  const isMOpen = (m) => (view + m.month in mOpen ? mOpen[view + m.month] : view === "new" || m.days.some((d) => firstOpen[d.date]) || (!isShip && m.month <= thisMonth));
+  const isMOpen = (m) => (view + m.month in mOpen ? mOpen[view + m.month] : view === "new" ? months.length === 1 : m.days.some((d) => firstOpen[d.date]) || (!isShip && m.month <= thisMonth));
   const allOpen = days.length > 0 && months.every(isMOpen) && days.every((d) => isOpen(d.date));
   const openAll = () => { const o = Object.assign({}, open), mo = Object.assign({}, mOpen); days.forEach((d) => { o[view + d.date] = !allOpen; }); months.forEach((m) => { mo[view + m.month] = !allOpen; }); setOpen(o); setMOpen(mo); };
   const sizes = ["50kg", "20kg", "ほか"].filter((z) => base.some((o) => aoSize_(o) === z));
@@ -2248,7 +2250,7 @@ function AllOrders({ ow }) {
           {days.length > 0 && (
             <div className="flex items-baseline gap-2" style={{ marginTop: 12 }}>
               <span className="text-[12px] text-slate-500">{isShip ? "出荷した日ごと（新しい順）" : view === "new" ? (data.prevFile ? "前の計画表（" + data.prevFile.replace(/^受注出荷計画表\(?/, "").replace(/\)?\.pdf$/i, "") + "）に無かった注文" : "") : "出荷希望日ごと"}</span>
-              <button type="button" data-ao-all="1" className="text-[12px]" style={{ marginLeft: "auto", background: "none", color: NAVY, border: "none", padding: "4px 0" }} onClick={openAll}>{allOpen ? "全部たたむ ▲" : "全部ひらく ▼"}</button>
+              <button type="button" data-ao-all="1" className="text-[12px] shrink-0" style={{ marginLeft: "auto", whiteSpace: "nowrap", background: "none", color: NAVY, border: "none", padding: "4px 0" }} onClick={openAll}>{allOpen ? "全部たたむ ▲" : "全部ひらく ▼"}</button>
             </div>
           )}
           {days.length === 0 && lateList.length === 0 && <p className="text-[13px] text-slate-500" style={{ marginTop: 12 }}>{size || need ? "当てはまる注文はありません" : view === "new" ? (data.allNew ? "前の計画表から増えた注文はありません" : "前の計画表が無いので、新しい注文は出せません") : isShip ? (data.shipDoneOk ? "出荷済みの注文はありません" : "作業指示一覧表が読めていません") : "未出荷の注文はありません"}</p>}
@@ -2662,7 +2664,7 @@ function OrderBacklogCard() {
   );
 }
 
-function OrdersTab({ orders, total, today, planBySize, planRecent, monthLabel, planStale }) {
+function OrdersTab({ orders, total, today, planBySize, planRecent, monthLabel, planStale, first }) {
   const ow = useOrderWatch_();
   // サイズ別が読めていなければ「—」（0本と見分ける）
   const planLpTotal = planBySize.length ? planBySize.reduce((sum, s) => sum + s.count, 0) : null;
@@ -2679,7 +2681,7 @@ function OrdersTab({ orders, total, today, planBySize, planRecent, monthLabel, p
         </div>
       )}
       <div className="nd-full" style={{ marginBottom: 12 }}>
-        <AllOrders ow={ow} />
+        <AllOrders ow={ow} first={first} />
       </div>
       <div className="nd-full" style={{ marginBottom: 12 }}>
         <OrderBacklogCard />
@@ -6996,8 +6998,11 @@ export default function App() {
     try { localStorage.setItem("nodaSubTab", JSON.stringify(n)); } catch (e) { /* 覚えられなくても動く */ }
     return n;
   });
+  // 「今日」の「希望日を過ぎて、まだ出ていない注文」から来たときは、その赤い枠がある「未出荷」で開く
+  const [ordFirst, setOrdFirst] = useState("");
   const goTab = (t) => {
     const main = TAB_ALIAS[t] || t;
+    setOrdFirst(t === "orders" ? "open" : "");
     if (SUB_ALIAS[t]) setSub(main, SUB_ALIAS[t]);
     setTab(main);
   };
@@ -7921,7 +7926,7 @@ export default function App() {
                   key={tb.id}
                   data-tab={tb.id}
                   onClick={(ev) => {
-                    setTab(tb.id);
+                    setOrdFirst(""); setTab(tb.id);
                     // 下まで見ていたら、新しいタブは頭から（タブの並びが上に来る所まで戻す）
                     try {
                       const box = ev.currentTarget.parentElement.parentElement.getBoundingClientRect();
@@ -7980,7 +7985,7 @@ export default function App() {
               <YardTab inventory={inventory} invTotal={invTotal} byYear={invByYear} oldest={invOldest} yardLive={yardLive} onRefresh={() => fetchLiveData(true)} bySize={invBySize} /></div>}
             </div>
           )}
-          {tab === "orders" && <OrdersTab orders={shippingOrders} total={shippingTotal} today={shippingToday} planBySize={planBySize} planRecent={planRecent} monthLabel={shippingMonthLabel}  planStale={planStale} />}
+          {tab === "orders" && <OrdersTab orders={shippingOrders} total={shippingTotal} today={shippingToday} planBySize={planBySize} planRecent={planRecent} monthLabel={shippingMonthLabel}  planStale={planStale} first={ordFirst} />}
           {/* ★ 生産・実績：生産計画 → 生産の推移・月別 → 在庫の推移（置場・日ごと） */}
           {tab === "prod" && (
             <div data-tab-prod="1">

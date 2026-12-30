@@ -111,8 +111,8 @@ console.log('■ 「読み直す」は出荷済みも読み直す（12/29）');
   await page.clock.setFixedTime(new Date('2026-12-12T09:00:00+09:00'));
   const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
   await page.addInitScript(({ d, reply }) => {
-    window.__calls = [];
-    const H = { getOrderWatch: (f) => { window.__calls.push(f); return reply; } };
+    window.__calls = []; window.__reply = reply;
+    const H = { getHomeSummary: () => ({ error: null, at: '2026-12-12 09:00', ship: {}, alerts: [{ level: 'red', go: 'orders', key: 'late', text: '希望日を過ぎて、まだ出ていない注文 1件（70本）' }], notes: [] }), getOrderWatch: (f) => { window.__calls.push(f); return reply; } };
     function mk() { let ok = null; const px = new Proxy({}, { get(t, fn) {
       if (fn === 'withSuccessHandler') return (f) => { ok = f; return px; }; if (fn === 'withFailureHandler') return () => px;
       if (H[fn]) return (...a) => { const res = JSON.parse(JSON.stringify(H[fn](...a))); setTimeout(() => { if (ok) ok(res); }, 20); return px; };
@@ -135,7 +135,9 @@ console.log('■ 「読み直す」は出荷済みも読み直す（12/29）');
   const ROWS = () => page.evaluate(() => [...document.querySelectorAll('[data-ao-row]')].map((e) => e.dataset.aoRow).join());
   const press = async (sel) => { await page.$eval(sel, (e) => e.click()); await page.waitForTimeout(100); };
   chk('★切り替えは3つ：件数と本数（未出荷は残りの本数・出荷済みは出した本数）', /未出荷\s+4件\s+540本/.test(t) && /出荷済み\s+3件\s+450本/.test(t) && /新しい注文\s+1件\s+100本/.test(t) && !/花川エネルギーセンタ/.test(t), t);
-  chk('★並びは 新しい注文・未出荷・出荷済み。開いたときは未出荷（12/29）', await page.evaluate(() => [...document.querySelectorAll('[data-ao-view]')].map((e) => e.dataset.aoView + ':' + e.getAttribute('aria-pressed')).join()) === 'new:false,open:true,shipped:false');
+  chk('★並びは 新しい注文・未出荷・出荷済み。開いたときは新しい注文（12/30）', await page.evaluate(() => [...document.querySelectorAll('[data-ao-view]')].map((e) => e.dataset.aoView + ':' + e.getAttribute('aria-pressed')).join()) === 'new:true,open:false,shipped:false');
+  chk('月が1つだけなら、たたまずに出す', await ROWS() === '26-30900' && !(await page.$('[data-ao-month-btn]')), await ROWS());
+  await press('[data-ao-view="open"]');
   chk('★読めない資料があれば画面に出す（12/29。前は出ていなかった）', /入力シートが読めませんでした/.test(await page.evaluate(() => (document.querySelector('[data-ao-notes]') || {}).innerText || '')));
   t = await page.evaluate(() => (document.querySelector('[data-ao-late]') || {}).innerText || '');
   chk('★希望日を過ぎた注文は上の枠に、理由つきで', /希望日を過ぎて、まだ出ていない\s+1件・70本/.test(t) && /過ぎた商店[\s\S]*希望日 12\/10[\s\S]*未引当 70本/.test(t), t);
@@ -186,6 +188,29 @@ console.log('■ 「読み直す」は出荷済みも読み直す（12/29）');
   chk('読み直すは force', JSON.stringify(await page.evaluate(() => window.__calls)) === '[false,true]');
   const w = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
   chk('390pxからはみ出さない', w.doc <= w.win, w);
+
+  console.log('■ 開いたときの形（12/30「開いたらこの形をデフォルトにして」）');
+  const PRESSED = () => page.evaluate(() => (document.querySelector('[data-ao-view][aria-pressed="true"]') || { dataset: {} }).dataset.aoView);
+  const reopen = async () => { await page.click('[data-tab="orders"]'); await page.waitForTimeout(150); };
+  await page.evaluate(() => { const o = window.__reply.all.find((x) => x.依頼No === '26-30900'); window.__reply.all.push(Object.assign({}, o, { 依頼No: '26-30999', 希望日: '2027-02-03' })); });
+  await page.click('[data-ao-reload]'); await page.waitForTimeout(200);
+  await page.click('[data-tab="home"]'); await page.waitForTimeout(150); await reopen();
+  t = await T();
+  chk('★新しい注文が選ばれ、月は全部たたんである', await PRESSED() === 'new' && await ROWS() === '' && /2027年2月\s+1件・\d+本 ▼/.test(t) && /全部ひらく/.test(t), t);
+  await page.screenshot({ path: SP + '/all_orders_first.png' });
+  await press('[data-ao-month-btn="2027-02"]');
+  chk('★月を押すと、中の注文まで見える', await ROWS() === '26-30999', await ROWS());
+  await page.click('[data-tab="home"]'); await page.waitForTimeout(150);
+  const late = await page.$('[data-home-go="orders"]');
+  if (late) {
+    await late.click(); await page.waitForTimeout(200);
+    chk('★「今日」の過ぎた注文から来たら、赤い枠のある未出荷', await PRESSED() === 'open' && !!(await page.$('[data-ao-late]')), await PRESSED());
+    await page.click('[data-tab="home"]'); await page.waitForTimeout(150); await reopen();
+    chk('そのあとタブから開けば新しい注文に戻る', await PRESSED() === 'new', await PRESSED());
+  } else chk('「今日」に過ぎた注文の行がある（見本）', false);
+  await reopen(); await page.evaluate(() => { window.__reply.allNew = false; });
+  await page.click('[data-ao-reload]'); await page.waitForTimeout(200);
+  chk('前の計画表が無ければ未出荷で開く', await PRESSED() === 'open', await PRESSED());
 
   chk('画面のエラーなし', errs.length === 0, errs);
   await b.close();
