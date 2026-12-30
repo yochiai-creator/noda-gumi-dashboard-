@@ -66,6 +66,32 @@ console.log('■ 指図書はまとめて探す');
   chk('★まとめ検索が2度失敗したら、1つずつ探しに行かない（12/30 300秒を超えた）', tries === 2 && s.yard_findOrderPdf_('55555').url === null && s.yard_findOrderPdf_('66666').url === null, tries);
 }
 
+console.log('■ 廃却・欠番：読んだメールと書類は開き直さない（12/30）');
+{
+  const opened = [], conv = [];
+  let list = 0, batch = 0, boom = false;
+  const s = sb(['noda_common_cache.js', 'noda_keep.js', 'noda_yard_check.js', 'noda_scrap.js']);
+  const M = (id, day, subj, body) => ({ getId: () => id, getSubject: () => subj, getDate: () => new Date(day + 'T01:00:00Z'), getPlainBody: () => { opened.push(id); return body; } });
+  const sj = '永久欠番処理のお願い(50k 工場内廃却)', B = (n) => 'Ｏ．Ｎｏ．－１６８ ５０ｋｇＬＰＧ ' + n.length + '本\nHEP ' + n.join('、');
+  const threads = [[M('a', '2026-11-28', sj, B([87433, 87700])), M('r', '2026-11-29', 'RE: ' + sj, B([87433]))], [M('b', '2026-11-30', sj + '【訂正】', '誤：８７７００\n正：８８７００')], [M('z', '2026-11-30', '別の話', B([11111]))]];
+  s.GmailApp = { search: () => threads, getMessagesForThreads: (t) => { batch++; return t; } };
+  s.ychk_list_ = () => { list++; return [{ id: 'D', name: '261214_50k 欠番.pdf', webViewLink: 'u', modifiedTime: '2026-12-14T00:00:00.123Z', mimeType: 'application/pdf' }, { id: 'N', name: 'メモ.txt', modifiedTime: '2026-12-14T00:00:00Z' }]; };
+  s.DriveApp = { getFileById: (id) => ({ id }) };
+  s.ord_convertToDoc_ = (f) => { conv.push(f.id); return { id: 'T' }; };
+  s.DocumentApp = { openById: () => ({ getBody: () => ({ getText: () => '1 HER 9300 傷 2 HEP 87433 傷' }) }) }; s.Drive = { Files: { remove() {} } };
+  s.shipact_index_ = () => ({ ranges: [{ prefix: 'HER', a: 9101, b: 9253, item: '新軽量2型' }] });
+  s.shipact_getSheet_ = () => { throw new Error('シート無し'); };
+  const view = (r) => JSON.stringify([r.months, r.list, r.notes, r.mails, r.docs, r.error]);
+  const r1 = s.getScrapStats(true);
+  chk('★返信とほかの件名は本文を開かない', opened.join() === 'a,b' && batch === 1, opened);
+  chk('訂正は前の番号を直す・書類と同じ番号は1本', r1.list.find((x) => x.src === 'メール').nums.join() === 'HEP87433,HEP88700' && r1.list.find((x) => x.src === '書類').nums.join() === 'HER9300' && r1.mails === 3 && r1.docs === 1 && r1.error === null, r1);
+  s.KEEP_MEMO_ = {}; const r2 = s.getScrapStats(true);
+  chk('★2回目は1通も開かず・書類も変換しない・答えは同じ', opened.length === 2 && conv.length === 1 && view(r1) === view(r2), [opened, conv]);
+  threads.push([M('c', '2026-12-20', sj, B([90001]))]); const r3 = s.getScrapStats(true);
+  chk('★新しく届いた1通だけ開く', opened.join() === 'a,b,c' && r3.months.find((x) => x.月 === '2026-12')['50kg 2型'] === 2, [opened, r3.months]);
+  chk('本文は控えに残さない', !Object.values(s.__store).some((v) => /Ｏ．Ｎｏ/.test(v)));
+}
+
 console.log('■ 日付を文字にするのに Google の機能を呼ばない（12/30）');
 {
   let n = 0;

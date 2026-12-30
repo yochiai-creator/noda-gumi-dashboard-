@@ -17,6 +17,7 @@ var SCRAP_CONFIG = {
   CACHE: 'scrap2',
   MAIL_QUERY: 'subject:永久欠番処理のお願い newer_than:400d',
   MAIL_MAX: 300,
+  MAIL_KEY: 'scrapM1',
   // O.No.（品目コード）→ 表の列
   CODE: { '168': '50kg 2型', '123': '50kg 1型', '165': '20kg', '166': '20kg', '163': 'ほか', '113': 'ほか' },
   TTL: 21600,
@@ -82,12 +83,15 @@ function scrap_parseMail_(body) {
   return out;
 }
 
-/* メール（[{ id, date, subject, body, url }] 古い順）→ 1通ずつの知らせ（純関数）。訂正は前の知らせの番号を直す */
+/* 返信・転送か（純関数）。同じ番号が二重になるので数えない */
+function scrap_isReply_(subject) { return /^\s*(RE|FW|Fwd)\s*[:：]/i.test(subject || ''); }
+
+/* メール（[{ id, date, subject, body または r（読み取り済み）, url }] 古い順）→ 1通ずつの知らせ（純関数）。訂正は前の知らせの番号を直す */
 function scrap_mailNotices_(msgs) {
   var notices = [], where = {};
   (msgs || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }).forEach(function (m) {
-    if (/^\s*(RE|FW|Fwd)\s*[:：]/i.test(m.subject || '')) return;
-    var r = scrap_parseMail_(m.body);
+    if (scrap_isReply_(m.subject)) return;
+    var r = m.r || scrap_parseMail_(m.body);
     if (/訂正/.test(m.subject || '') && r.fix.length) {
       r.fix.forEach(function (f) {
         var hit = where[f.from];
@@ -174,18 +178,18 @@ function scrap_summary_(docs, ranges) {
   return { files: files, months: Object.keys(months).sort().map(function (k) { return months[k]; }) };
 }
 
-/* 1ファイルを文字にする（ファイルごとにキャッシュ）。PDF は文書に、Excel は表に変えて読む */
-function scrap_readFile_(file) {
-  var key = 'scrapF1_' + file.getId() + '_' + file.getLastUpdated().getTime();
+/* 1ファイルを文字にする（控えがあればそれを使う）。PDF は文書に、Excel は表に変えて読む。f: Drive の一覧の1件 { id, name, modifiedTime, mimeType } */
+function scrap_readFile_(f) {
+  var key = 'scrapF1_' + f.id + '_' + Date.parse(f.modifiedTime);
   var hit = keep_get_('廃却', key);   // ★ 12/30 6時間で消えないよう、シートにも残す（noda_keep.js）
   if (hit && hit.nums) return hit.nums;
-  var mime = file.getMimeType(), tmp = null, text = '';
+  var file = DriveApp.getFileById(f.id), mime = f.mimeType, tmp = null, text = '';
   try {
     if (/pdf/i.test(mime)) {
       tmp = ord_convertToDoc_(file).id;
       text = DocumentApp.openById(tmp).getBody().getText();
     } else if (/sheet|excel/i.test(mime)) {
-      tmp = Drive.Files.create({ name: file.getName() + '_tmp_text', mimeType: 'application/vnd.google-apps.spreadsheet' }, file.getBlob()).id;
+      tmp = Drive.Files.create({ name: f.name + '_tmp_text', mimeType: 'application/vnd.google-apps.spreadsheet' }, file.getBlob()).id;
       text = SpreadsheetApp.openById(tmp).getSheets().map(function (sh) {
         return sh.getDataRange().getDisplayValues().map(function (r) { return r.join(' '); }).join('\n');
       }).join('\n');
@@ -199,18 +203,35 @@ function scrap_readFile_(file) {
   return nums;
 }
 
-/* メールを読む（[{ id, date, subject, body, url }]） */
+/* メールを読む（[{ id, date, subject, r（読み取り）, url }]）。
+   ★ 12/30 落合さん「廃却・欠番も軽くして」：届いたメールは変わらないので、読み取った番号を控えに残し、初めてのメールだけ開く
+     （前は30分おきに400日分を1通ずつ開いて本文を読んでいた。約30秒）。残すのは日付・件名・番号だけで、本文は残さない。
+     scrap_parseMail_ を直したら MAIL_KEY を上げること */
 function scrap_readMails_() {
-  var out = [];
-  GmailApp.search(SCRAP_CONFIG.MAIL_QUERY, 0, SCRAP_CONFIG.MAIL_MAX).forEach(function (th) {
-    th.getMessages().forEach(function (m) {
-      var subj = m.getSubject() || '';
-      if (subj.indexOf('永久欠番処理のお願い') < 0) return;
-      out.push({ id: m.getId(), date: Utilities.formatDate(m.getDate(), 'Asia/Tokyo', 'yyyy-MM-dd'), subject: subj,
-                 body: m.getPlainBody(), url: 'https://mail.google.com/mail/u/0/#all/' + m.getId() });
+  var known = keep_get_('廃却', SCRAP_CONFIG.MAIL_KEY) || {}, kept = {}, added = 0, out = [];
+  var threads = GmailApp.search(SCRAP_CONFIG.MAIL_QUERY, 0, SCRAP_CONFIG.MAIL_MAX);
+  for (var i = 0; i < threads.length; i += 100) {
+    GmailApp.getMessagesForThreads(threads.slice(i, i + 100)).forEach(function (msgs) {
+      msgs.forEach(function (m) {
+        var id = m.getId(), v = known[id];
+        if (!v) { v = scrap_mailEntry_(m); added++; }
+        kept[id] = v;
+      });
     });
+  }
+  if (added) keep_put_('廃却', SCRAP_CONFIG.MAIL_KEY, kept);
+  Object.keys(kept).forEach(function (id) {
+    var v = kept[id];
+    if (v.date) out.push({ id: id, date: v.date, subject: v.subject, r: v.r, url: 'https://mail.google.com/mail/u/0/#all/' + id });
   });
   return out;
+}
+/* メール1通 → 控えに残す形。ほかの件名は {}（次から開かない）、返信・転送は本文を読まない（数えないため） */
+function scrap_mailEntry_(m) {
+  var subj = m.getSubject() || '';
+  if (subj.indexOf('永久欠番処理のお願い') < 0) return {};
+  return { date: nc_jst_(m.getDate(), 'yyyy-MM-dd'), subject: subj,
+           r: scrap_isReply_(subj) ? { blocks: [], fix: [] } : scrap_parseMail_(m.getPlainBody()) };
 }
 
 /* 画面用：廃却・欠番を月ごとに（メール＋書類） */
@@ -221,19 +242,19 @@ function getScrapStats(force) {
     try {
       var notices = [];
       try {
-        var mails = scrap_readMails_();
+        var mails = nc_lap_('メール', scrap_readMails_);
         out.mails = mails.length;
         notices = notices.concat(scrap_mailNotices_(mails));
       } catch (eM) { out.notes.push('メールが読めませんでした（' + String(eM && eM.message || eM) + '）'); }
       var docs = [];
       try {
-        var it = DriveApp.getFolderById(SCRAP_CONFIG.FOLDER_ID).getFiles();
-        while (it.hasNext()) {
-          var f = it.next();
-          if (!scrap_fileMeta_(f.getName())) continue;
-          try { docs.push({ name: f.getName(), url: f.getUrl(), nums: scrap_readFile_(f) }); }
-          catch (e1) { out.notes.push(f.getName() + ' が読めませんでした'); }
-        }
+        nc_lap_('書類', function () {
+          ychk_list_("'" + SCRAP_CONFIG.FOLDER_ID + "' in parents and trashed = false", 'id, name, webViewLink, modifiedTime, mimeType').forEach(function (f) {
+            if (!scrap_fileMeta_(f.name)) return;
+            try { docs.push({ name: f.name, url: f.webViewLink, nums: scrap_readFile_(f) }); }
+            catch (e1) { out.notes.push(f.name + ' が読めませんでした'); }
+          });
+        });
       } catch (eD) { out.notes.push('「永久欠番・廃却」フォルダが読めませんでした'); }
       keep_flush_('廃却');
       out.docs = docs.length;
