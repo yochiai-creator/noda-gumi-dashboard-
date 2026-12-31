@@ -41,6 +41,10 @@ function markFigure(){
   return cv;
 }
 window.__markFigure=markFigure;
+/* 保存した内容は、次に新しく書くときに残さない（前のお客さんの名前や番号が混ざるため）。保存のあとに直した分は下書きとして残す */
+const FLAG=KEY+"saved",flag=on=>{try{if(on)localStorage.setItem(FLAG,"1");else localStorage.removeItem(FLAG);}catch(e){}},fresh=()=>{st=Object.assign({},DEF,{parts:[],opts:[],items:[...DEF.items]});for(const id of TEXT){const el=$(id);if(el.tagName==="SELECT")el.selectedIndex=0;else el.value=el.defaultValue;}};
+$("f").addEventListener("input",()=>flag(false));$("f").addEventListener("click",e=>{if(e.target.closest("button"))flag(false);});
+try{if(localStorage.getItem(FLAG)){flag(false);fresh();renderAll();}}catch(e){}
 const say=(t,ng)=>{$("msg").textContent=t;$("msg").style.color=ng?"#ffb4a2":"";};
 const src=im=>im&&/^data:image\//.test(im.src)?im.src:"";
 $("orderSave").onclick=async()=>{
@@ -50,7 +54,7 @@ $("orderSave").onclick=async()=>{
   try{if(document.fonts)await document.fonts.ready;const t={};for(const id of TEXT)t[id]=$(id).value;
     const r=await CALL("saveFlowMark",{id:BR.id,forNo:BR.forNo,kind:(KINDS.find(o=>o.k===st.kind)||{}).l,name:has("name")?v("tName"):"マークなし",co:v("cCo"),size:(SIZES.find(o=>o.k===st.size).l.match(/（(\S+?)）/)||["",""])[1],qty:v("cQty"),plate:v("tPlate"),seiri:v("tSeiri"),count:v("kCount"),
       text:summary().map(([k,x])=>k+"："+x).join("\n"),data:JSON.stringify({st,t,logo,sl:[src(slImg[1]),src(slImg[2])]}),fig:markFigure().toDataURL("image/jpeg",.86).split(",")[1]});
-    if(!r.ok)throw new Error(r.error);BR.id=r.id;BR.ver=r.ver;label();say("保存しました。注文番号は "+r.id+"（"+r.ver+"版）です。"+(BR.forNo?"指図書の画面にもどって「注文書を読み直す」を押してください。":""));
+    if(!r.ok)throw new Error(r.error);BR.id=r.id;BR.ver=r.ver;label();flag(true);say("保存しました。注文番号は "+r.id+"（"+r.ver+"版）です。"+(BR.forNo?"指図書の画面にもどって「注文書を読み直す」を押してください。":""));
   }catch(e){say("保存できませんでした："+String(e.message||e).replace(/^\w*Error:\s*/,""),true);}
   BR.busy=false;$("orderSave").disabled=false;
 };

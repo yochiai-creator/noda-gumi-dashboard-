@@ -24,6 +24,8 @@ var FLOW_CONFIG = {
   // ★ 12/31 落合さんの「容器マーク注文書」（claude.ai のページ）を写して、番号を付けて残す（?page=mark。gas/mark_page.html は tools/mark_import.js で作る）
   MARK_SHEET: 'マーク注文',
   MARK_HEADERS: ['注文番号', '版', '日時', '記録した人', '区分', '名称', '得意先', '容器', '本数', 'マーク板No', '整理番号', '保有枚数', '依頼No', '内容', '図のファイル', 'データのファイル'],
+  // 入口のURL。ScriptApp.getService().getUrl() は、配備がいくつもあると別の（古い）配備を返すことがあるので決めておく
+  URL: 'https://script.google.com/a/macros/nodagumi40.com/s/AKfycbwxqaHutswueMr_P_FEKqcIl9i0ffPGv_AMxTFRIMFFuLJKgYeawNDa-GNsfDns1kM9/exec',
   MAX_PDF: 20 * 1024 * 1024, MAX_QTY: 2000, MARK_SHOW: 4
 };
 
@@ -159,12 +161,11 @@ function flow_stock_() {
 /* 開いたとき：在庫・記録・配車など（計画表のPDFは getFlowPlanPdf） */
 function getFlowBase() {
   var out = { error: null, me: flow_who_(), today: nc_jst_(new Date(), 'yyyy-MM-dd'), at: nc_jst_(new Date(), 'yyyy-MM-dd HH:mm'),
-              stock: null, recs: [], marks: [], places: [], extra: {}, notes: [], url: '' };
+              stock: null, recs: [], marks: [], places: [], extra: {}, notes: [], url: FLOW_CONFIG.URL };
   try {
     out.stock = flow_stock_();
     out.recs = flow_readRecs_();
     try { out.marks = flow_marks_(flow_markRows_()); } catch (eM) { out.notes.push('マーク注文が読めませんでした'); }
-    try { out.url = ScriptApp.getService().getUrl() || ''; } catch (eU) { /* 注文書へのリンクが出ないだけ */ }
     try {
       lot_readAll_().forEach(function (l) {
         if ((l.状態 === '受検済' || l.状態 === '入庫済') && l.置場名) out.places.push([String(l.容器接頭辞).toUpperCase(), Number(l.容器No開始), Number(l.容器No終了), l.置場名]);

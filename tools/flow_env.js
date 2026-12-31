@@ -18,7 +18,6 @@ module.exports = function (opt) {
     Utilities: { base64Encode: (b) => Buffer.from(b).toString('base64'), base64Decode: (b) => Buffer.from(b, 'base64'), newBlob: (b, t, n) => ({ b, t, n }), formatDate: () => { throw new Error('formatDate'); } },
     DriveApp: { createFolder: (n) => { st.folder = n; return { getId: () => 'DIR' }; }, getFolderById: () => ({ createFile: (b) => { const n = saved.push(b); return { getId: () => 'FILE' + n, getUrl: () => 'https://drive.google.com/file/d/SAVED' + n + '/view' }; } }),
       getFileById: (id) => ({ getBlob: () => { const b = saved[Number(id.slice(4)) - 1].b; return { getBytes: () => b, getDataAsString: () => String(b) }; } }) },
-    ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/x/exec' }) },
     HtmlService: {}, INV_CONFIG: { FOLDER_ID: 'inv' }, ORDER_CONFIG: { FOLDER_ID: 'ord' }, ORDW_CACHE_KEY: 'ow',
     inv_getLatestCsv_: () => ({ getName: () => opt.csvName || '容器在庫照会(26.12.28E)分.csv' }), inv_fileDateKey_: (n) => { const m = n.match(/\((\d+)\.(\d+)\.(\d+)/); return (2000 + +m[1]) * 10000 + +m[2] * 100 + +m[3]; }, inv_readCsv_: () => { if (opt.csvErr) throw new Error(opt.csvErr); return opt.csv; },
     ord_getLatestFile_: () => ({ getName: () => '受注出荷計画表(26.12.28受注終了分).PDF', getBlob: () => ({ getBytes: () => opt.plan }) }),

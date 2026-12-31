@@ -254,11 +254,33 @@ var FLOW = (function () {
     Promise.all([call('getFlowBase'), call('getFlowPlanPdf')]).then(function (r) {
       if (r[0].error) throw new Error(r[0].error); if (!r[1].ok) throw new Error(r[1].error);
       S.base = r[0]; S.plan = r[1].name;
-      return openPdf(r[1].b64).then(planItems).then(function (p) { S.orders = FLOW.parsePlan(p).filter(function (o) { var x = S.base.extra[o.key]; return !(x && x.済); }); if (!S.orders.length) throw new Error('計画表から注文を読めませんでした'); });
+      return openPdf(r[1].b64).then(planItems).then(function (p) { S.orders = FLOW.parsePlan(p).filter(function (o) { var x = S.base.extra[o.key]; return !(x && x.済); }); if (!S.orders.length) throw new Error('計画表から注文を読めませんでした'); addGone(); });
     }).catch(function (e) { S.err = errText(e); }).then(draw);
   }
 
+  /* ★ 引き当てたあとに計画表から消えた注文（指図書が出た・取り消しなど）も出す。出さないと、押さえた番号を取り消せない */
+  function addGone() {
+    var have = {}; S.orders.forEach(function (o) { have[o.key] = 1; });
+    S.base.recs.forEach(function (r) { var k = r.no + '-' + (Number(r.eda) || 0); if (have[k]) return; have[k] = 1; var x = S.base.extra[k] || {};
+      S.orders.push({ no: r.no, eda: Number(r.eda) || 0, key: k, date: r.date, ono: r.type, type: r.type, name: '', size: '—', qty: r.qty, asg: 0, dest: r.dest, addr: '', note: '', annex: false, mark: '', km: '', spec: '', law: '', valve: '', truck: '', time: '', unload: '', stampNo: '', seiri: '', arrive: '', gone: x.済 ? '基幹の指図書が出ました' : '計画表から消えました' }); });
+  }
+  /* 引き当てたあとに変わったこと */
+  function changes(o, r) {
+    var out = [];
+    if (o.gone) out.push(o.gone + '。いらなければ引当を取り消してください。');
+    else { if (r.qty !== o.qty) out.push('注文の本数が ' + r.qty + '本 から ' + o.qty + '本 に変わりました。引当をやり直してください。'); if (r.date !== o.date) out.push('出荷希望日が ' + md(r.date) + ' から ' + md(o.date) + ' に変わりました。'); }
+    var other = '', lost = 0;
+    r.spans.forEach(function (s) {
+      S.base.stock.issued.forEach(function (x) { if (x[0] === s.p && x[1] <= s.b && x[2] >= s.a && x[3] !== r.no) other = x[3]; });
+      for (var i = s.a; i <= s.b; i++) if (!S.base.stock.rows.some(function (x) { return x[1] === s.p && x[2] <= i && i <= x[3]; })) lost++;
+    });
+    if (other) out.push('この番号の一部は、基幹で別の指図書（' + other + '）に使われました。引当をやり直してください。');
+    else if (lost && !o.gone) out.push('この番号のうち ' + lost + '本 は、基幹の在庫に無くなりました。引当をやり直してください。');
+    return out;
+  }
+
   function draw() {
+    app.querySelectorAll('canvas').forEach(function (c) { c.width = c.height = 0; });   // iPhone は使い終わった絵のメモリをなかなか手放さない
     var y = window.scrollY; app.textContent = '';
     if (S.err) { app.appendChild(h('div', { cls: 'msg err', role: 'alert' }, '読めませんでした：' + S.err)); app.appendChild(h('button', { cls: 'sub', onclick: load }, 'もう一度読む')); headP.textContent = ''; return; }
     if (!S.orders) { headP.textContent = '計画表と在庫を読んでいます…'; app.appendChild(h('p', { cls: 'muted', role: 'status' }, '計画表と在庫を読んでいます。30秒ほどかかることがあります。')); return; }
@@ -270,6 +292,7 @@ var FLOW = (function () {
   /* ---- 1 注文を選ぶ ---- */
   function drawList() {
     var n = { todo: [], alloc: [], done: [] }; S.orders.forEach(function (o) { n[state(o)].push(o); });
+    if (S.msg) { app.appendChild(h('div', { cls: 'msg ' + S.msg[0], role: 'status' }, S.msg[1])); S.msg = null; }
     app.appendChild(h('div', { cls: 'msg' }, '試作です。ここで引き当てても、基幹や今の仕事には何も起きません。'));
     app.appendChild(h('div', { cls: 'tabs' }, [['todo', 'これから'], ['alloc', '引当済み'], ['done', '指図書できた']].map(function (t) {
       return h('button', { cls: 'tab', type: 'button', 'data-tab': t[0], 'aria-pressed': String(S.tab === t[0]), onclick: function () { S.tab = t[0]; draw(); } }, t[1], h('b', {}, fmt(n[t[0]].length) + '件')); })));
@@ -291,6 +314,7 @@ var FLOW = (function () {
             h('span', { cls: 'sz ' + (o.size === '50kg' ? 's50' : o.size === '20kg' ? 's20' : '') }, o.size),
             h('span', { cls: 'mid' }, h('span', { cls: 'nm' }, o.dest), h('br'), h('span', { cls: 'sb' }, o.no + '・' + o.addr), h('br'),
               x.新しい ? h('span', { cls: 'tag warn' }, '新しい') : null, x.配車 ? h('span', { cls: 'tag ok' }, '配車 ' + md(x.配車.日) + ' ' + x.配車.車) : null,
+              r && changes(o, r).length ? h('span', { cls: 'tag ng', 'data-changed': 1 }, o.gone || '要確認') : null,
               r ? h('span', { cls: 'tag ok' }, '引当 ' + FLOW.text(r.spans)) : o.asg >= o.qty ? h('span', { cls: 'tag ok' }, '基幹で引当済み') : o.asg ? h('span', { cls: 'tag warn' }, '基幹で ' + o.asg + '本 引当') : null,
               o.spec ? h('span', { cls: 'tag' }, o.spec) : null, o.time ? h('span', { cls: 'tag' }, o.time) : null),
             h('span', { cls: 'q' }, fmt(o.qty), h('small', {}, '本'))));
@@ -346,12 +370,12 @@ var FLOW = (function () {
     }).catch(function (e) { S.busy = ''; S.msg = ['err', '書けませんでした：' + errText(e)]; S.jump = 0; draw(); });
   }
   function allocDone(o, r) {
-    return h('section', { cls: 'card', 'data-alloc': 'done' }, h('h2', {}, h('span', { cls: 'step done' }, '2'), '引当'),
+    return h('section', { cls: 'card', 'data-alloc': 'done' }, h('h2', {}, h('span', { cls: 'step done' }, '2'), '引当'), changes(o, r).map(function (t) { return h('div', { cls: 'msg err', 'data-change': 1 }, t); }),
       h('div', { cls: 'cand', style: 'margin-top:0' }, h('span', { cls: 'no' }, FLOW.text(r.spans).replace(/,/g, '、')), h('br'), h('span', { cls: 'why' }, fmt(r.n) + '本' + (r.n < o.qty ? '（' + (o.qty - r.n) + '本 不足）' : '') + '・' + r.at + (r.by ? '・' + r.by.split('@')[0] : ''))),
       h('p', { style: 'margin:10px 0 0' }, h('button', { cls: 'sub', type: 'button', 'data-cancel': 1, disabled: !!S.busy, onclick: function () {
         if (S.sure !== r.id) { S.sure = r.id; draw(); return; }
         S.sure = null; S.busy = 'cancel'; draw();
-        call('cancelFlowAlloc', r.id).then(function (x) { if (x.recs) S.base.recs = x.recs; S.busy = ''; S.pages = null; S.form = null; S.msg = x.ok ? ['ok', '引当を取り消しました。'] : ['err', x.error]; S.jump = 0; draw(); })
+        call('cancelFlowAlloc', r.id).then(function (x) { if (x.recs) S.base.recs = x.recs; S.busy = ''; S.pages = null; S.form = null; if (x.ok && o.gone) { S.orders = S.orders.filter(function (z) { return z !== o; }); S.sel = null; } S.msg = x.ok ? ['ok', '引当を取り消しました。'] : ['err', x.error]; S.jump = 0; draw(); })
           .catch(function (e) { S.busy = ''; S.msg = ['err', '取り消せませんでした：' + errText(e)]; draw(); });
       } }, S.busy === 'cancel' ? '取り消しています…' : S.sure === r.id ? 'もう一度押すと取り消します' : '引当を取り消す')));
   }

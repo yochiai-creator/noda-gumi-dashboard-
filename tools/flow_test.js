@@ -141,6 +141,18 @@ console.log('■ マーク注文の記録（12/31 落合さんの「容器マー
   const m2 = await mk.open(ctx, env, TMP + '/mark2.html', 'mark_page.html', { id: 'M-0001' }); await m2.page.waitForFunction(() => document.getElementById('tName').value === '亀岡ガス'); await m2.page.fill('#tName', '亀岡ガス 本店'); await m2.page.click('#orderSave'); await W(m2.page, '2版'); chk('開き直して直せる', /M-0001（2版）/.test(await m2.page.textContent('#msg')));
   await m2.page.click('#reset'); await m2.page.click('#reset'); chk('★最初から書いたら別の注文になる', /新しいマーク注文/.test(await m2.page.textContent('#orderNo')));
   chk('注文書の画面のエラーなし', mo.errs.length === 0 && m2.errs.length === 0 && errs.length === 0, [mo.errs, m2.errs, errs]);
+  console.log('■ 点検で見つけた所（12/31「バグない？」）');
+  const m3 = await mk.open(ctx, env, TMP + '/mark2.html', 'mark_page.html'); await m3.page.waitForTimeout(300);
+  await m3.page.fill('#tName', '次のお客'); await m3.page.fill('#cCo', '次の得意先'); await m3.page.click('#orderSave'); await W(m3.page, '保存しました');
+  await m3.page.reload(); await m3.page.waitForTimeout(400); chk('★保存したあと新しく開くと、前のお客さんの内容は残っていない', await m3.page.inputValue('#cCo') === '' && await m3.page.inputValue('#tName') !== '次のお客' && /新しいマーク注文/.test(await m3.page.textContent('#orderNo')), await m3.page.inputValue('#cCo'));
+  await m3.page.fill('#tName', '書きかけ'); await m3.page.reload(); await m3.page.waitForTimeout(400); chk('★書きかけは残る', await m3.page.inputValue('#tName') === '書きかけ');
+  const e3 = mk({ csv: CSV, plan, ranges: [{ prefix: 'HER', a: 15401, b: 15410, no: '26-99999', proc: '2026-12-29', at: '2026-12-29 16:00' }] });
+  const put = (no, qty, spans, date) => e3.c.flow_sheet_(true).appendRow(['F' + no, '2026-12-28 10:00', 'a@b', no, '0', '168', 'ガス店', String(qty), date || '2027-01-05', spans, String(qty), '', '', '', '', '', '']);
+  put('26-11238', 50, 'HER15401〜15450'); put('26-88888', 5, 'HER15501〜15505');
+  const g = await mk.open(ctx, e3, TMP + '/gone.html'); await g.page.waitForSelector('[data-order]'); await g.page.click('[data-tab="alloc"]'); let gt = await g.page.evaluate(() => document.body.innerText);
+  chk('★計画表から消えた注文の引当も出る', /計画表から消えました/.test(gt) && /26-88888/.test(gt) && await g.page.locator('[data-changed]').count() === 2, gt);
+  await g.page.click('[data-order="26-11238-0"]'); gt = await g.page.evaluate(() => document.body.innerText); chk('★本数が変わった・番号が別の指図書に使われた、を知らせる', /50本 から 60本/.test(gt) && /別の指図書（26-99999）/.test(gt), gt.slice(0, 600)); await g.page.click('[data-back]');
+  await g.page.click('[data-order="26-88888-0"]'); await g.page.click('[data-cancel]'); await g.page.click('[data-cancel]'); await g.page.waitForSelector('[data-tab]'); gt = await g.page.evaluate(() => document.body.innerText); chk('★取り消すと番号が空き、一覧に戻る', /引当を取り消しました/.test(gt) && !/26-88888/.test(gt) && e3.c.flow_readRecs_().length === 1 && g.errs.length === 0, [gt.slice(0, 200), g.errs]);
   const bad = await mk.open(ctx, mk({ csvErr: 'CSVが見つかりません', plan }), TMP + '/bad.html'); await bad.page.waitForSelector('[role=alert]'); chk('読めないときは理由と「もう一度読む」', /CSVが見つかりません/.test(await bad.page.evaluate(() => document.body.innerText)) && await bad.page.locator('button').count() === 1);
   await b.close(); fs.rmSync(TMP, { recursive: true });
   console.log('\n===== ' + pass + ' PASS / ' + fail + ' FAIL ====='); process.exit(fail ? 1 : 0);
