@@ -21,11 +21,19 @@ var FLOW_CONFIG = {
   DIR_NAME: '指図書の下書き（試作）', DIR_PROP: 'FLOW_DIR_ID',
   HEADERS: ['記録ID', '日時', '記録した人', '依頼No', '枝番', '品目', '出荷先', '注文の本数', '出荷希望日', '容器番号', '引当の本数',
             '取消', '取消日時', '取消した人', '指図書', '指図書の日時', '入力した内容'],
+  // ★ 12/31 落合さんの「容器マーク注文書」（claude.ai のページ）を写して、番号を付けて残す（?page=mark。gas/mark_page.html は tools/mark_import.js で作る）
+  MARK_SHEET: 'マーク注文',
+  MARK_HEADERS: ['注文番号', '版', '日時', '記録した人', '区分', '名称', '得意先', '容器', '本数', 'マーク板No', '整理番号', '保有枚数', '依頼No', '内容', '図のファイル', 'データのファイル'],
   MAX_PDF: 20 * 1024 * 1024, MAX_QTY: 2000, MARK_SHOW: 4
 };
 
 function flow_page_() {
   return HtmlService.createHtmlOutputFromFile('flow_page').setTitle('受注〜指図書（試作）')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+function flow_markPage_() {
+  return HtmlService.createHtmlOutputFromFile('mark_page').setTitle('容器マーク注文書（試作）')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
@@ -90,19 +98,26 @@ function flow_check_(v, stock, issued, recs) {
 }
 
 // ===== 試作専用の記録 =====
-function flow_sheet_(make) {
+function flow_tab_(name, headers, make) {
   var props = PropertiesService.getScriptProperties(), id = props.getProperty(FLOW_CONFIG.SS_PROP), ss = null;
   if (id) ss = SpreadsheetApp.openById(id);
   else if (!make) return null;
   else { ss = SpreadsheetApp.create(FLOW_CONFIG.SS_NAME); props.setProperty(FLOW_CONFIG.SS_PROP, ss.getId()); }
-  var sh = ss.getSheetByName(FLOW_CONFIG.SHEET);
+  var sh = ss.getSheetByName(name);
   if (!sh && make) {
-    sh = ss.getSheets()[0].setName(FLOW_CONFIG.SHEET);
-    sh.getRange(1, 1, sh.getMaxRows(), FLOW_CONFIG.HEADERS.length).setNumberFormat('@');
-    sh.getRange(1, 1, 1, FLOW_CONFIG.HEADERS.length).setValues([FLOW_CONFIG.HEADERS]).setFontWeight('bold');
+    var first = ss.getSheets()[0];
+    sh = first.getLastRow() === 0 ? first.setName(name) : ss.insertSheet(name);
+    sh.getRange(1, 1, sh.getMaxRows(), headers.length).setNumberFormat('@');
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold');
     sh.setFrozenRows(1);
   }
   return sh;
+}
+function flow_sheet_(make) { return flow_tab_(FLOW_CONFIG.SHEET, FLOW_CONFIG.HEADERS, make); }
+function flow_dir_() {
+  var props = PropertiesService.getScriptProperties(), id = props.getProperty(FLOW_CONFIG.DIR_PROP);
+  if (id) return DriveApp.getFolderById(id);
+  var dir = DriveApp.createFolder(FLOW_CONFIG.DIR_NAME); props.setProperty(FLOW_CONFIG.DIR_PROP, dir.getId()); return dir;
 }
 function flow_readRecs_() {
   var sh = flow_sheet_(false);
@@ -144,10 +159,12 @@ function flow_stock_() {
 /* 開いたとき：在庫・記録・配車など（計画表のPDFは getFlowPlanPdf） */
 function getFlowBase() {
   var out = { error: null, me: flow_who_(), today: nc_jst_(new Date(), 'yyyy-MM-dd'), at: nc_jst_(new Date(), 'yyyy-MM-dd HH:mm'),
-              stock: null, recs: [], places: [], extra: {}, notes: [] };
+              stock: null, recs: [], marks: [], places: [], extra: {}, notes: [], url: '' };
   try {
     out.stock = flow_stock_();
     out.recs = flow_readRecs_();
+    try { out.marks = flow_marks_(flow_markRows_()); } catch (eM) { out.notes.push('マーク注文が読めませんでした'); }
+    try { out.url = ScriptApp.getService().getUrl() || ''; } catch (eU) { /* 注文書へのリンクが出ないだけ */ }
     try {
       lot_readAll_().forEach(function (l) {
         if ((l.状態 === '受検済' || l.状態 === '入庫済') && l.置場名) out.places.push([String(l.容器接頭辞).toUpperCase(), Number(l.容器No開始), Number(l.容器No終了), l.置場名]);
@@ -226,14 +243,64 @@ function saveFlowSheetPdf(v) {
     if (!r) return { ok: false, error: 'この引当は見つかりません' };
     var b64 = String(v.b64 || '');
     if (b64.slice(0, 5) !== 'JVBER' || b64.length > FLOW_CONFIG.MAX_PDF * 1.34) return { ok: false, error: 'PDFを受け取れませんでした' };
-    var props = PropertiesService.getScriptProperties(), dirId = props.getProperty(FLOW_CONFIG.DIR_PROP), dir;
-    if (dirId) dir = DriveApp.getFolderById(dirId);
-    else { dir = DriveApp.createFolder(FLOW_CONFIG.DIR_NAME); props.setProperty(FLOW_CONFIG.DIR_PROP, dir.getId()); }
     var name = '【下書き】出荷作業指図書_' + r.date.slice(2).replace(/-/g, '.') + '_' + r.no + '-' + r.eda + '.pdf';
-    var f = dir.createFile(Utilities.newBlob(Utilities.base64Decode(b64), 'application/pdf', name));
+    var f = flow_dir_().createFile(Utilities.newBlob(Utilities.base64Decode(b64), 'application/pdf', name));
     flow_sheet_(true).getRange(r.row, FLOW_CONFIG.HEADERS.indexOf('指図書') + 1, 1, 3)
       .setValues([[f.getUrl(), nc_jst_(new Date(), 'yyyy-MM-dd HH:mm'), String(v.input || '').slice(0, 5000)]]);
     SpreadsheetApp.flush();
     return { ok: true, url: f.getUrl(), name: name, recs: flow_readRecs_() };
   });
 }
+
+// ===== マーク注文（容器マーク注文書） =====
+function flow_markRows_() {
+  var sh = flow_tab_(FLOW_CONFIG.MARK_SHEET, FLOW_CONFIG.MARK_HEADERS, false);
+  return sh ? work_table_(sh.getDataRange().getValues()) : [];
+}
+/* 注文番号ごとに一番新しい版だけ・新しい順（純関数） */
+function flow_marks_(rows) {
+  var by = {};
+  (rows || []).forEach(function (r) { if (r.注文番号 && (!by[r.注文番号] || Number(by[r.注文番号].版) <= Number(r.版))) by[r.注文番号] = r; });
+  return Object.keys(by).map(function (k) { var r = by[k]; return { id: k, ver: Number(r.版) || 1, at: r.日時, kind: r.区分, name: r.名称, co: r.得意先, size: r.容器, qty: r.本数, plate: r.マーク板No, seiri: r.整理番号, count: r.保有枚数, no: r.依頼No }; })
+    .sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : a.id < b.id ? 1 : -1; });
+}
+function flow_markRow_(id) {
+  return flow_markRows_().filter(function (r) { return r.注文番号 === String(id); }).sort(function (a, b) { return Number(b.版) - Number(a.版); })[0] || null;
+}
+
+/* 保存する。v: { id（直すとき）, forNo, kind, name, co, size, qty, plate, seiri, count, text, data（JSON）, fig（JPEG の base64） }。直しても前の版は残る */
+function saveFlowMark(v) {
+  return flow_locked_(function () {
+    v = v || {};
+    var fig = String(v.fig || ''), data = String(v.data || '');
+    if (fig.slice(0, 4) !== '/9j/' || fig.length > 8e6) return { ok: false, error: '図を受け取れませんでした' };
+    if (data.length > 2e7) return { ok: false, error: 'ロゴの画像が大きすぎます。小さい画像にしてください' };
+    try { if (!JSON.parse(data).st) throw 0; } catch (e) { return { ok: false, error: '注文の内容を受け取れませんでした' }; }
+    var rows = flow_markRows_(), id = String(v.id || ''), ver = 1, old = null;
+    if (id) {
+      old = flow_markRow_(id); if (!old) return { ok: false, error: id + ' は見つかりません' }; ver = Number(old.版) + 1;
+    } else id = 'M-' + ('000' + (rows.reduce(function (m, r) { return Math.max(m, Number(String(r.注文番号).slice(2)) || 0); }, 0) + 1)).slice(-4);
+    var dir = flow_dir_(), cut = function (x, n) { return String(x == null ? '' : x).slice(0, n || 100); };
+    var f1 = dir.createFile(Utilities.newBlob(Utilities.base64Decode(fig), 'image/jpeg', id + '_' + ver + '版_図.jpg'));
+    var f2 = dir.createFile(Utilities.newBlob(data, 'application/json', id + '_' + ver + '版.json'));
+    flow_tab_(FLOW_CONFIG.MARK_SHEET, FLOW_CONFIG.MARK_HEADERS, true).appendRow([id, String(ver), nc_jst_(new Date(), 'yyyy-MM-dd HH:mm'), flow_who_(), cut(v.kind), cut(v.name), cut(v.co), cut(v.size), cut(v.qty), cut(v.plate), cut(v.seiri), cut(v.count),
+      old ? old.依頼No : cut(v.forNo, 20), cut(v.text, 8000), f1.getId(), f2.getId()].map(function (x) { return /^[=+@-]/.test(x) ? "'" + x : x; }));   // 「=」などで始まる名前を式にしない
+    SpreadsheetApp.flush();
+    return { ok: true, id: id, ver: ver };
+  });
+}
+/* 注文書を開き直すための中身 */
+function getFlowMark(id) {
+  try {
+    var r = flow_markRow_(id); if (!r) return { ok: false, error: id + ' は見つかりません' };
+    return { ok: true, id: r.注文番号, ver: Number(r.版), forNo: r.依頼No, data: DriveApp.getFileById(r.データのファイル).getBlob().getDataAsString('UTF-8') };
+  } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+}
+/* 指図書に入れる図 */
+function getFlowMarkFig(id) {
+  try {
+    var r = flow_markRow_(id); if (!r) return { ok: false, error: id + ' は見つかりません' };
+    return { ok: true, id: r.注文番号, ver: Number(r.版), text: r.内容, b64: Utilities.base64Encode(DriveApp.getFileById(r.図のファイル).getBlob().getBytes()) };
+  } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+}
+function getFlowMarkList() { try { return { ok: true, marks: flow_marks_(flow_markRows_()) }; } catch (e) { return { ok: false, error: String(e && e.message || e) }; } }

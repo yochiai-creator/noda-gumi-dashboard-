@@ -4,7 +4,7 @@ const G = __dirname + '/../gas/';
 function sheet() {
   const rows = [];
   const get = (r, c, n, w) => Array.from({ length: n }, (_, i) => Array.from({ length: w }, (_, j) => (rows[r - 1 + i] || [])[c - 1 + j] ?? ''));
-  const sh = { rows, setName: () => sh, setFrozenRows() {}, getMaxRows: () => 1000, appendRow: (r) => rows.push(r.slice()), getDataRange: () => ({ getValues: () => get(1, 1, rows.length, 17) }),
+  const sh = { rows, setName: (n) => { sh.nm = n; return sh; }, getLastRow: () => rows.length, setFrozenRows() {}, getMaxRows: () => 1000, appendRow: (r) => rows.push(r.slice()), getDataRange: () => ({ getValues: () => get(1, 1, rows.length, 17) }),
     getRange: (r, c, n = 1, w = 1) => { const R = { getValues: () => get(r, c, n, w), setNumberFormat: () => R, setFontWeight: () => R, setValues: (v) => { v.forEach((x, i) => { const q = rows[r - 1 + i] = rows[r - 1 + i] || []; x.forEach((y, j) => { q[c - 1 + j] = y; }); }); return R; } }; return R; } };
   return sh;
 }
@@ -14,9 +14,11 @@ module.exports = function (opt) {
   const c = { console, Logger: { log() {} }, Date: opt.now ? class extends Date { constructor(...a) { if (a.length) super(...a); else super(opt.now); } } : Date,
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => st.lock, releaseLock() {} }) }, Session: { getActiveUser: () => ({ getEmail: () => 'test@example.com' }) },
-    SpreadsheetApp: { flush() {}, create: (n) => { const id = 'SS' + (Object.keys(books).length + 1), s = sheet(); let named = false; s.setName = () => { named = true; return s; }; books[id] = { name: n, s, getId: () => id, getSheetByName: () => (named ? s : null), getSheets: () => [s] }; return books[id]; }, openById: (id) => books[id] },
+    SpreadsheetApp: { flush() {}, create: (n) => { const id = 'SS' + (Object.keys(books).length + 1), s = sheet(), all = [s]; books[id] = { name: n, s, all, getId: () => id, getSheetByName: (x) => all.find((q) => q.nm === x) || null, getSheets: () => all, insertSheet: (x) => { const q = sheet(); q.nm = x; all.push(q); return q; } }; return books[id]; }, openById: (id) => books[id] },
     Utilities: { base64Encode: (b) => Buffer.from(b).toString('base64'), base64Decode: (b) => Buffer.from(b, 'base64'), newBlob: (b, t, n) => ({ b, t, n }), formatDate: () => { throw new Error('formatDate'); } },
-    DriveApp: { createFolder: (n) => { st.folder = n; return { getId: () => 'DIR' }; }, getFolderById: () => ({ createFile: (b) => { saved.push(b); return { getUrl: () => 'https://drive.google.com/file/d/SAVED' + saved.length + '/view' }; } }) },
+    DriveApp: { createFolder: (n) => { st.folder = n; return { getId: () => 'DIR' }; }, getFolderById: () => ({ createFile: (b) => { const n = saved.push(b); return { getId: () => 'FILE' + n, getUrl: () => 'https://drive.google.com/file/d/SAVED' + n + '/view' }; } }),
+      getFileById: (id) => ({ getBlob: () => { const b = saved[Number(id.slice(4)) - 1].b; return { getBytes: () => b, getDataAsString: () => String(b) }; } }) },
+    ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/x/exec' }) },
     HtmlService: {}, INV_CONFIG: { FOLDER_ID: 'inv' }, ORDER_CONFIG: { FOLDER_ID: 'ord' }, ORDW_CACHE_KEY: 'ow',
     inv_getLatestCsv_: () => ({ getName: () => opt.csvName || '容器在庫照会(26.12.28E)分.csv' }), inv_fileDateKey_: (n) => { const m = n.match(/\((\d+)\.(\d+)\.(\d+)/); return (2000 + +m[1]) * 10000 + +m[2] * 100 + +m[3]; }, inv_readCsv_: () => { if (opt.csvErr) throw new Error(opt.csvErr); return opt.csv; },
     ord_getLatestFile_: () => ({ getName: () => '受注出荷計画表(26.12.28受注終了分).PDF', getBlob: () => ({ getBytes: () => opt.plan }) }),
@@ -33,10 +35,10 @@ module.exports = function (opt) {
   return { c, props, books, saved, st };
 };
 /* 画面を開く（サーバの代わりに env.c の関数を呼ぶ） */
-module.exports.open = async function (ctx, env, file) {
+module.exports.open = async function (ctx, env, file, html, param) {
   const page = await ctx.newPage(), errs = []; page.on('pageerror', (e) => errs.push(String(e)));
   await page.exposeFunction('__srv', (fn, a) => { env.st.calls = (env.st.calls || []).concat(fn); try { return { v: JSON.parse(JSON.stringify(env.c[fn](...a))) }; } catch (e) { return { e: String(e.message) }; } });
-  await page.addInitScript(() => { window.google = { script: { get run() { let ok, ng; const px = new Proxy({}, { get: (t, k) => k === 'withSuccessHandler' ? (f) => { ok = f; return px; } : k === 'withFailureHandler' ? (f) => { ng = f; return px; } : (...a) => { window.__srv(k, a).then((r) => { if (r.e) ng(new Error(r.e)); else ok(r.v); }); } }); return px; } } }; });
-  fs.writeFileSync(file, fs.readFileSync(G + 'flow_page.html', 'utf8')); await page.goto('file://' + file);
+  await page.addInitScript((prm) => { window.google = { script: { url: { getLocation: (f) => setTimeout(() => f({ parameter: prm || {} }), 0) }, get run() { let ok, ng; const px = new Proxy({}, { get: (t, k) => k === 'withSuccessHandler' ? (f) => { ok = f; return px; } : k === 'withFailureHandler' ? (f) => { ng = f; return px; } : (...a) => { window.__srv(k, a).then((r) => { if (r.e) ng(new Error(r.e)); else ok(r.v); }); } }); return px; } } }; }, param || null);
+  fs.writeFileSync(file, fs.readFileSync(G + (html || 'flow_page.html'), 'utf8')); await page.goto('file://' + file);
   return { page, errs };
 };

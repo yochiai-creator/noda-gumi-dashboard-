@@ -6,6 +6,7 @@ function doGet(e) {
   }
   // ?page=flow：受注 → 引当 → 指図書 の試作（noda_flow.js）
   if (e && e.parameter && e.parameter.page === 'flow') return flow_page_();
+  if (e && e.parameter && e.parameter.page === 'mark') return flow_markPage_();   // 容器マーク注文書（試作とつないだ写し）
   return HtmlService.createHtmlOutputFromFile('noda_dashboard')
     .setTitle('野田組 業務ダッシュボード')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')

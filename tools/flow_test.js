@@ -61,6 +61,22 @@ console.log('■ 引き当ての記録（試作専用のスプレッドシート
   c.getFlowMarks({ mark: "1' or name contains 'x", no: 'x' }); chk('★検索の言葉は数字だけ通す', env.st.queries.length === 0); c.getFlowMarks({ mark: '17192', no: '26-11238' }); chk('マーク板Noで全文を探す', /fullText contains '17192'/.test(env.st.queries[0]));
 }
 
+console.log('■ マーク注文の記録（12/31 落合さんの「容器マーク注文書」とつなぐ）');
+{
+  const env = mk({ csv: CSV }), c = env.c, J = JSON.stringify({ st: { size: '50' }, t: { tName: 'テスト' } }), v = (o) => Object.assign({ kind: '新規', name: 'テスト商店', co: 'テストガス', size: '50kg', forNo: '26-11238', data: J, fig: '/9j/AAAA' }, o);
+  chk('開くだけでは何も作らない', c.getFlowMarkList().marks.length === 0 && Object.keys(env.books).length === 0);
+  let r = c.saveFlowMark(v()), r2 = c.saveFlowMark(v({ name: '=HYPERLINK("x")', forNo: '' }));
+  chk('★番号が順に付く・図とデータをフォルダに', r.ok && r.id === 'M-0001' && r2.id === 'M-0002' && env.saved.map((x) => x.n).join() === 'M-0001_1版_図.jpg,M-0001_1版.json,M-0002_1版_図.jpg,M-0002_1版.json', [r, r2]);
+  chk('「=」で始まる名前を式にしない', env.books.SS1.all[0].rows[2][5].slice(0, 2) === "'=");
+  r = c.saveFlowMark(v({ id: 'M-0001', name: 'テスト商店 本店', forNo: 'x' }));
+  const L = c.getFlowMarkList().marks; chk('★直すと2版・前の版の行は残る・一覧は新しい版だけ・依頼Noは変わらない', r.ver === 2 && env.books.SS1.all[0].rows.length === 4 && L.length === 2 && L.find((m) => m.id === 'M-0001').name === 'テスト商店 本店' && L.find((m) => m.id === 'M-0001').no === '26-11238', L);
+  chk('開き直せる・図を渡せる', JSON.parse(c.getFlowMark('M-0001').data).t.tName === 'テスト' && c.getFlowMarkFig('M-0001').ver === 2 && c.getFlowMark('M-0009').ok === false);
+  chk('図やデータがおかしければ断る', !c.saveFlowMark(v({ fig: 'xx' })).ok && !c.saveFlowMark(v({ data: '{}' })).ok && !c.saveFlowMark(v({ id: 'M-0009' })).ok && env.books.SS1.all[0].rows.length === 4);
+  chk('★引当の記録とは別のタブ（どちらが先でも）', c.saveFlowAlloc({ no: '26-7777', eda: 0, type: '168', qty: 1, spans: 'HER15301' }).ok && env.books.SS1.all.map((x) => x.nm).join() === 'マーク注文,引当');
+  const pg = fs.readFileSync(__dirname + '/../gas/mark_page.html', 'utf8'), br = fs.readFileSync(__dirname + '/mark_bridge.js', 'utf8');
+  chk('★写しは今のつなぎ部分で作ってある・GAS が読めない書き方が無い', pg.includes(br) && !/<!--/.test(pg) && (pg.match(/<\/script>/g) || []).length === 2);
+}
+
 (async () => {
   console.log('■ 画面（iPhoneの幅で、注文 → 引当 → 指図書まで通す）');
   const b = await chromium.launch(), ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -104,6 +120,27 @@ console.log('■ 引き当ての記録（試作専用のスプレッドシート
   await page.click('[data-tab="done"]'); await page.click('[data-order="26-11238-0"]'); await page.click('[data-cancel]'); chk('取り消しは2回押す', env.books.SS1.s.rows[1][11] === ''); await page.click('[data-cancel]'); await page.waitForSelector('[data-save]'); chk('取り消すと引当からやり直せる', env.books.SS1.s.rows[1][11] === '取消');
   const w = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]); chk('390pxからはみ出さない', w[0] <= w[1], w);
   chk('画面のエラーなし', errs.length === 0, errs);
+  console.log('■ マーク注文書 → 指図書');
+  await ctx.route(/^https?:/, (x) => x.abort());
+  const q = { for: '26-11238', size: '50kg', co: 'エネアーク関西 亀岡', qty: '60', plate: '17192' }, W = (pg, re) => pg.waitForFunction((s) => new RegExp(s).test(document.getElementById('msg').textContent), re, { timeout: 15000 });
+  const mo = await mk.open(ctx, env, TMP + '/mark.html', 'mark_page.html', q), m = mo.page; await m.waitForFunction(() => /26-11238/.test(document.getElementById('orderNo').textContent));
+  chk('★計画表の注文の内容が入る・見本の名前は入らない', await m.inputValue('#cCo') === 'エネアーク関西 亀岡' && await m.inputValue('#cQty') === '60' && await m.inputValue('#tPlate') === '17192' && await m.inputValue('#tName') === '');
+  chk('claude.ai の中だけで動く「指図書から読み込む」は出さない', !(await m.locator('#imp').isVisible()));
+  await m.click('#orderSave'); chk('名称が無ければ保存しない', /名称を書いてください/.test(await m.textContent('#msg')));
+  await m.fill('#tName', '亀岡ガス'); await m.fill('#tSeiri', '506789'); await m.click('#orderSave'); await W(m, '保存しました');
+  chk('★番号が付く', /M-0001（1版）/.test(await m.textContent('#msg')) && /直しています/.test(await m.textContent('#orderNo')), await m.textContent('#msg'));
+  const dark = await m.evaluate(() => { const c = window.__markFigure(), g = c.getContext('2d'), n = (x, y, w, h) => { const d = g.getImageData(x, y, w, h).data; let k = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 90) k++; return k; }; return [c.width, c.height, n(440, 460, 180, 520), n(1220, 700, 180, 280)]; });
+  chk('★図：背面に字（指定色は黒で）・正面にはマークが無い', dark[0] === 1510 && dark[1] === 1152 && dark[2] > 1000 && dark[3] < 200, dark);
+  await page.click('[data-mark-reload]').catch(() => {}); if (!(await page.locator('[data-save]').count())) chk('引当の画面', false); await page.click('[data-save]');
+  await page.waitForFunction(() => window.__flow.marks !== 'load' && window.__flow.marks, null, { timeout: 15000 }); await page.waitForTimeout(400); await page.click('[data-mark-reload]');
+  await page.waitForFunction(() => window.__flow.mark && window.__flow.mark.fig, null, { timeout: 15000 }); t = await text();
+  chk('★この注文の注文書が選ばれ、商店名が入る・確かめるまで作れない', await page.inputValue('[data-f="shop"]') === '亀岡ガス' && await page.inputValue('[data-order-sel]') === 'M-0001' && await page.locator('[data-make]').isDisabled() && /マーク注文書の内容が、この注文の/.test(t));
+  chk('★計画表と食い違う整理番号を知らせる', await page.locator('[data-seiri-ng]').count() === 1);
+  chk('直すリンクはその注文書へ', /page=mark&id=M-0001$/.test(await page.getAttribute('[data-mark-for]', 'href')));
+  await page.click('[data-chk="same"]'); await page.click('[data-make]'); await page.waitForSelector('[data-pdf]', { timeout: 20000 }); chk('★注文書の図で指図書ができる', /マーク注文書 M-0001（1版）/.test(env.books.SS1.s.rows[env.books.SS1.s.rows.length - 1][16]));
+  const m2 = await mk.open(ctx, env, TMP + '/mark2.html', 'mark_page.html', { id: 'M-0001' }); await m2.page.waitForFunction(() => document.getElementById('tName').value === '亀岡ガス'); await m2.page.fill('#tName', '亀岡ガス 本店'); await m2.page.click('#orderSave'); await W(m2.page, '2版'); chk('開き直して直せる', /M-0001（2版）/.test(await m2.page.textContent('#msg')));
+  await m2.page.click('#reset'); await m2.page.click('#reset'); chk('★最初から書いたら別の注文になる', /新しいマーク注文/.test(await m2.page.textContent('#orderNo')));
+  chk('注文書の画面のエラーなし', mo.errs.length === 0 && m2.errs.length === 0 && errs.length === 0, [mo.errs, m2.errs, errs]);
   const bad = await mk.open(ctx, mk({ csvErr: 'CSVが見つかりません', plan }), TMP + '/bad.html'); await bad.page.waitForSelector('[role=alert]'); chk('読めないときは理由と「もう一度読む」', /CSVが見つかりません/.test(await bad.page.evaluate(() => document.body.innerText)) && await bad.page.locator('button').count() === 1);
   await b.close(); fs.rmSync(TMP, { recursive: true });
   console.log('\n===== ' + pass + ' PASS / ' + fail + ' FAIL ====='); process.exit(fail ? 1 : 0);
