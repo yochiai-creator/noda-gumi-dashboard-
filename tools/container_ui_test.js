@@ -28,7 +28,7 @@ const SP = '/tmp/claude-0/-home-user-GAS-/302da6aa-62eb-5fdd-b3ab-d0a545e5e7fd/s
   await page.click('[data-tab="ship"]'); await page.waitForTimeout(300);
   await page.$eval('[data-sub="container"]', (e) => e.click()); await page.waitForTimeout(800);
   const txt = await page.evaluate(() => (document.querySelector('[data-ctnr]') || {}).innerText || 'NONE');
-  chk('★出荷タブに「コンテナ」の切り替え・月ごとの行き先の合計（台数・20k・50k）とファイル', /12月[\s\S]*委託品出荷計画配布分[\s\S]*東北\s+14台\s+20k 1,080・50k 640本[\s\S]*北海道\s+4台/.test(txt), txt);
+  chk('★出荷タブに「コンテナ」の切り替え・月ごとの行き先の合計（台数・20k・50k）とファイル', /委託品出荷計画配布分[\s\S]*東北\s+14台\s+20k 1,080・50k 640本[\s\S]*北海道\s+4台/.test(txt) && txt.split('\n').includes((t.getMonth() + 1) + '月'), txt);
   chk('★12/28 名前は「委託品出荷計画」（切り替えは「委託品」）', /^委託品出荷計画/.test(txt.trim()) && (await page.$eval('[data-sub="container"]', (e) => e.innerText.trim())) === '委託品' && !/コンテナ予定/.test(txt), txt);
   chk('★今日から先の日だけ（過ぎた日はたたむ）・今日の印', /過ぎた日 1日/.test(txt) && /今日/.test(txt) && (await page.$$('[data-ctnr-day]')).length === 3, txt);
   chk('★日ごとに コンテナ名・刻印・サイズ・本数（3Pも）', /北海道コンテナ2[\s\S]*20kg\s+(引当済\s+)?120本[\s\S]*20kg 3P\s+(引当済\s+)?60本[\s\S]*50kg\s+(引当 70\s+)?80本/.test(txt), txt);
