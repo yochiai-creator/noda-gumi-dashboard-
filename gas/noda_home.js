@@ -46,7 +46,12 @@ function home_lots_(lots) {
   var o = { 保留件数: 0, 保留本数: 0, 未受検本数: 0, 受検済本数: 0 };
   (lots || []).forEach(function (l) {
     if (l.状態 === '取消' || l.状態 === '出荷済') return;
-    if (l.保留) { o.保留件数++; o.保留本数 += Number(l.本数) || 0; return; }
+    if (l.保留) {
+      var n = l.保留の番号 ? hold_count_(l.保留の番号) : Number(l.本数) || 0;
+      if (n) { o.保留件数++; o.保留本数 += n; }
+      o.受検済本数 += l.状態 === '受検済' ? hold_count_(l.解けた番号) : 0;
+      return;
+    }
     if (l.状態 === '未受検') o.未受検本数 += Number(l.本数) || 0;
     if (l.状態 === '受検済') o.受検済本数 += Number(l.本数) || 0;
   });
@@ -79,7 +84,7 @@ function getHomeSummary(force) {
     try { out.ship = home_ship_(getShipProgress(false)); } catch (e1) { out.notes.push('出荷の進捗が読めませんでした'); }
     try { ready = getShipReady(false); } catch (e2) { out.notes.push('出荷前の準備が読めませんでした'); }
     try { watch = getOrderWatch(false); } catch (e3) { out.notes.push('注文の動きが読めませんでした'); }
-    try { out.lots = home_lots_(lot_readAll_()); } catch (e4) { out.notes.push('生産ロットが読めませんでした'); }
+    try { out.lots = home_lots_(hold_readLots_()); } catch (e4) { out.notes.push('生産ロットが読めませんでした'); }
     try {
       var ap = getArmShipPlan(false), g = ap && ap.days && ap.days[0];
       if (g) out.arm = { label: g.label, weekday: g.weekday, 台数: g.count };

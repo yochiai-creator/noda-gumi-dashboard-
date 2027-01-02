@@ -115,8 +115,10 @@ function srdy_orderCheck_(ranges, lots, today, until) {
       var c = ov[1] - ov[0] + 1;
       covered += c;
       var tag = l.ロットID + '（' + ov[0] + (ov[0] === ov[1] ? '' : '〜' + ov[1]) + '）';
-      if (l.保留) { g.保留 += c; g.保留のロット.push(tag + ' ' + l.保留); }
-      else if (l.状態 === '未受検') { g.未受検 += c; g.未受検のロット.push(tag); }
+      var h = hold_in_(l, ov[0], ov[1]); c -= h;   // ★ 1/2 保留は番号ごと（基幹で解けた番号は数えない。noda_hold.js）
+      if (h) { g.保留 += h; g.保留のロット.push(tag + ' ' + l.保留 + (c ? ' ' + h + '本' : '')); }
+      if (!c) return;
+      if (l.状態 === '未受検') { g.未受検 += c; g.未受検のロット.push(tag); }
       else g.出せる += c;
     });
     g.ロット無し += Math.max(0, n - covered);
@@ -157,7 +159,7 @@ function getShipReady(force) {
       out.sizes = srdy_stockCheck_(op.orders || [], kikan, plan, today, until);
       var ranges = [];
       try { ranges = shipact_index_().ranges || []; } catch (e3) { out.notes.push('指図書が読めませんでした: ' + String(e3 && e3.message || e3)); }
-      out.orders = srdy_orderCheck_(ranges, lot_readAll_(), today, until);
+      out.orders = srdy_orderCheck_(ranges, hold_readLots_(), today, until);
     } catch (e) {
       out.error = String(e && e.message || e);
     }

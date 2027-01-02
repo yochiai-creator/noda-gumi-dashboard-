@@ -10,6 +10,7 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); } else {
 
 const sb = { Logger: { log() {} }, Object, JSON, Number, String, Math, isFinite };
 vm.createContext(sb);
+vm.runInContext(fs.readFileSync(__dirname + '/../gas/noda_hold.js', 'utf8'), sb);
 vm.runInContext(fs.readFileSync(__dirname + '/../gas/noda_stock_recon.js', 'utf8'), sb);
 
 // 12/1 の在庫照会CSV と同じ形（倉庫,営業拠点,O.No.,O.No.,分類,分類,刻印月,容器番号,容器番号,本社出荷日,実在庫数,引当済数,引当可能数,仕様,バルブ,ソート）

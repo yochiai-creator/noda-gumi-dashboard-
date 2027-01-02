@@ -109,6 +109,13 @@ function recon_compare_(kikan, lots, opt) {
     }
     if (!RECON_CONFIG.IN_STOCK[lot.状態]) return;
     // ★ 12/3 保留（品質不良など）は基幹の引当可能から外れるので、比べる在庫から外して「保留」に出す
+    if (lot.保留 && lot.保留の番号) {
+      // ★ 1/2 基幹に合わせる（noda_hold.js）：まだ保留の番号だけ保留、解けて在庫にある番号は在庫、指図書が出た番号は引当・出荷
+      lot.保留の番号.forEach(function (sp) { for (var h1 = sp[0]; h1 <= sp[1]; h1++) HOLD[pre + ':' + h1] = lot; });
+      (lot.解けた番号 || []).forEach(function (sp) { for (var h2 = sp[0]; h2 <= sp[1]; h2++) A[pre + ':' + h2] = { lot: lot, where: lot.置場番号 ? lot.置場番号 + ' ' + lot.置場名 : '置場なし' }; });
+      for (var h3 = a; h3 <= b; h3++) { var k3 = pre + ':' + h3; if (!HOLD[k3] && !A[k3] && !OUT[k3]) RES[k3] = lot; }
+      return;
+    }
     if (lot.保留) {
       for (var hm = a; hm <= b; hm++) {
         var hk = pre + ':' + hm;
@@ -160,7 +167,7 @@ function recon_compare_(kikan, lots, opt) {
       if (k.仕様 !== '底黒') return;
       cat = '底黒';
       info = { ロットID: a.ロットID, 状態: a.状態, 置場: aw.where, 刻印月: k.刻印月 };
-    } else if (k && ISS[e.k] && opt.csvDay && String(ISS[e.k].proc || '') > opt.csvDay) {
+    } else if (k && ISS[e.k] && opt.csvDay && hold_issueDay_(ISS[e.k]) > opt.csvDay) {
       cat = 'あとで引当';
       info = { 仕様: k.仕様, 刻印月: k.刻印月, アプリ: '指図書 ' + ISS[e.k].no + (ISS[e.k].date ? '（出荷 ' + String(ISS[e.k].date).slice(5).replace('-', '/') + '）' : '') };
     } else if (k && hd) {
@@ -214,7 +221,7 @@ function recon_pad_(n, w) {
 
 /* 画面から：基幹との突き合わせ */
 function getStockRecon(force) {
-  return nc_cached_('stockRecon2', force, 600, function () {
+  return nc_cached_('stockRecon3', force, 600, function () {
     var out = { error: null, file: '', sizes: [], at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm') };
     try {
       var f = inv_getLatestCsv_(INV_CONFIG.FOLDER_ID);
@@ -225,7 +232,7 @@ function getStockRecon(force) {
       try { issued = (shipact_index_().ranges || []).filter(function (r) { return r && r.prefix && r.b >= r.a; }); shipped = lot_splitShips_(lot_shipRanges_(shipact_index_()), today).past; } catch (eS) { Logger.log('指図書が読めないので入込場の番号は外したまま: ' + eS); }
       var dk = inv_fileDateKey_(out.file);
       out.csvDay = dk ? String(dk).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : '';
-      out.sizes = recon_compare_(kikan, lot_readAll_(), { shipped: shipped, issued: issued, csvDay: out.csvDay });
+      out.sizes = recon_compare_(kikan, hold_readLots_(kikan, out.csvDay), { shipped: shipped, issued: issued, csvDay: out.csvDay });
     } catch (e) {
       out.error = String(e && e.message || e);
     }

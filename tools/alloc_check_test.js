@@ -5,7 +5,7 @@ let pass = 0, fail = 0;
 const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); } else { fail++; console.log('  FAIL ' + n + (e !== undefined ? '  -> ' + JSON.stringify(e).slice(0, 600) : '')); } };
 const sb = { Logger: { log() {} }, JSON, Object, Number, String, Math, Date, RegExp, Array, isNaN, isFinite, Boolean, Error, parseInt };
 vm.createContext(sb);
-['noda_ship_ready.js', 'noda_dispatch_engine.js', 'noda_dispatch_grid.js', 'noda_ship_done.js', 'noda_alloc_check.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
+['noda_hold.js', 'noda_ship_ready.js', 'noda_dispatch_engine.js', 'noda_dispatch_grid.js', 'noda_ship_done.js', 'noda_alloc_check.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
 
 console.log('■ 範囲を読む・重なり');
 chk('★「HEP87401〜87432」「HXR06001」を読む', JSON.stringify(sb.alc_parseSpan_('HEP87401〜87432')) === '{"p":"HEP","a":87401,"b":87432}' && JSON.stringify(sb.alc_parseSpan_('HXR06001')) === '{"p":"HXR","a":6001,"b":6001}' && sb.alc_parseSpan_('ほか') === null);

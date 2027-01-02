@@ -57,7 +57,7 @@ function trace_find_(q, lots, ranges, kikan, today) {
                     受検日: lot.受検日 || '', 入庫日: lot.入庫日 || '',
                     置場: lot.置場番号 ? (lot.置場番号 + ' ' + (lot.置場名 || '')).trim() : '',
                     置場にある: inPlace && lot.状態 !== '取消',
-                    保留: lot.保留 || '', 保留日: lot.保留日 || '',
+                    保留: hold_in_(lot, n, n) ? lot.保留 : '', 保留日: hold_in_(lot, n, n) ? lot.保留日 || '' : '',
                     引当: trace_inSpans_(trace_spansOf_(lot.引当の番号), n) ? (lot.引当の依頼 || '引当') : '' });
   });
 
@@ -116,7 +116,7 @@ function traceContainer(text) {
   } catch (e) { notes.push('基幹の在庫照会CSVが読めませんでした: ' + String(e && e.message || e)); }
   var ranges = [];
   try { ranges = shipact_index_().ranges || []; } catch (e2) { notes.push('指図書が読めませんでした: ' + String(e2 && e2.message || e2)); }
-  var out = trace_find_(q, lot_readAll_(), ranges, kikan, today);
+  var out = trace_find_(q, hold_readLots_(), ranges, kikan, today);
   out.file = file;
   out.notes = notes;
   out.error = null;

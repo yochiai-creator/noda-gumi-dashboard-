@@ -5,7 +5,7 @@ let pass = 0, fail = 0;
 const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); } else { fail++; console.log('  FAIL ' + n + (e !== undefined ? '  -> ' + JSON.stringify(e).slice(0, 500) : '')); } };
 const sb = { Logger: { log() {} }, JSON, Object, Number, String, Math, Date, RegExp, Array, isNaN, isFinite, Boolean, Error, parseInt };
 vm.createContext(sb);
-['noda_ship_ready.js', 'noda_stock_recon.js', 'noda_ship_done.js', 'noda_alloc_plan.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
+['noda_hold.js', 'noda_ship_ready.js', 'noda_stock_recon.js', 'noda_ship_done.js', 'noda_alloc_plan.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
 
 console.log('■ 機種');
 chk('★注文の品名 → 機種（168・123・165・166）', sb.alp_orderType_('新軽量２型 １１８Ｌ（５０ｋｇ）ＬＰガス容器') === '168' && sb.alp_orderType_('新軽量１１８Ｌ（５０ｋｇ）ＬＰガス容器') === '123'

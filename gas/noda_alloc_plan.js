@@ -59,11 +59,11 @@ function alp_minus_(spans, minus) {
 function alp_pool_(lots) {
   var out = [];
   (lots || []).forEach(function (l) {
-    if (!(l.状態 === '受検済' || l.状態 === '入庫済') || l.保留) return;
+    if (!(l.状態 === '受検済' || l.状態 === '入庫済') || (l.保留 && !(l.解けた番号 || []).length)) return;
     var size = String(l.サイズ || '');
     if (ALP_CONFIG.SIZES.indexOf(size) < 0) return;
     var type = alp_lotType_(l), prefix = String(l.容器接頭辞 || '').toUpperCase();
-    alp_minus_(recon_lotSpans_(l), recon_spansOf_(l.引当の番号)).forEach(function (s) {
+    alp_minus_(l.保留 ? l.解けた番号 : recon_lotSpans_(l), recon_spansOf_(l.引当の番号)).forEach(function (s) {
       out.push({ type: type, size: size, prefix: prefix, a: s[0], b: s[1], lot: l.ロットID, 置場: l.置場名 || '', w: String(l.容器No開始 || '').length });
     });
   });

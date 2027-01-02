@@ -267,7 +267,7 @@ function getOrderWatch(force) {
       } catch (e1) { stock = null; out.notes.push('在庫照会CSVが読めませんでした'); }
       var ready = {}, lotsAll = null;
       try {
-        lotsAll = nc_lap_('生産ロット', lot_readAll_);
+        lotsAll = nc_lap_('生産ロット', function () { return hold_readLots_(); });
         srdy_orderCheck_(idx.ranges || [], lotsAll, '0000-00-00', '9999-12-31').forEach(function (g) {
           var r = ready[g.依頼No] = ready[g.依頼No] || { 保留: 0, 未受検: 0 };
           r.保留 += g.保留; r.未受検 += g.未受検;

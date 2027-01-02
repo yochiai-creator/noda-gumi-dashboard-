@@ -86,7 +86,8 @@ function getProdLots(state, limit) {
     lots: [], totals: null, error: null
   };
   try {
-    var all = lot_readAll_();
+    var all = lot_readAll_(), left = nc_peek_(HOLD_CONFIG.CACHE) || {};
+    all.forEach(function (l) { if (l.保留 && left[l.ロットID] != null) l.保留残 = left[l.ロットID]; });   // 先読みが数えた、まだ保留の本数（noda_hold.js）
     out.totals = lot_totals_(all);
     var want = String(state || '').trim();
     /* 打ち消した行は既定では出さない。画面に残すと本数を数え間違える。

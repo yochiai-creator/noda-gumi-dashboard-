@@ -1977,7 +1977,7 @@ function ProdLotCard({
       style: {
         color: "#7c3aed"
       }
-    }, l.保留, l.保留日 ? "（" + l.保留日.slice(5).replace("-", "/") + "〜）" : ""), onHold && /*#__PURE__*/React.createElement("button", {
+    }, l.保留, l.保留日 ? "（" + l.保留日.slice(5).replace("-", "/") + "〜）" : "", l.保留残 != null ? l.保留残 ? "　残り " + l.保留残 + "本（ほかは基幹で解けた）" : "　基幹では全部解けた" : ""), onHold && /*#__PURE__*/React.createElement("button", {
       type: "button",
       disabled: saving,
       "data-lot-unhold": l.ロットID,

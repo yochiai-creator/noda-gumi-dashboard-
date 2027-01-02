@@ -10,7 +10,7 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); } else {
 
 const sb = { Logger: { log() {} }, JSON, Object, Number, String, Math, Date, RegExp, Array, isNaN, isFinite, Boolean, Error, parseInt };
 vm.createContext(sb);
-['noda_orderplan_engine.js', 'noda_ship_ready.js', 'noda_dispatch_engine.js', 'noda_dispatch_grid.js', 'noda_order_watch.js', 'noda_ship_done.js', 'noda_stock_recon.js', 'noda_alloc_plan.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
+['noda_orderplan_engine.js', 'noda_hold.js', 'noda_ship_ready.js', 'noda_dispatch_engine.js', 'noda_dispatch_grid.js', 'noda_order_watch.js', 'noda_ship_done.js', 'noda_stock_recon.js', 'noda_alloc_plan.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
 
 console.log('■ 計画表の行を読む（枝番も）');
 const P = (t) => ({ getText: () => t });

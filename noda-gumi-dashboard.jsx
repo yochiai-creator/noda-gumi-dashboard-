@@ -832,7 +832,7 @@ function ProdLotCard({ data, types, locations, onAdd, onInspect, onStockIn, onCa
                 {l.保留 ? (
                   <span className="flex flex-wrap items-center gap-2 mt-0.5" data-lot-hold={l.ロットID}>
                     <span className="text-[10px] font-bold px-1.5 rounded" style={{ color: "#fff", background: "#7c3aed" }}>保留</span>
-                    <span className="text-[10px] font-semibold" style={{ color: "#7c3aed" }}>{l.保留}{l.保留日 ? "（" + l.保留日.slice(5).replace("-", "/") + "〜）" : ""}</span>
+                    <span className="text-[10px] font-semibold" style={{ color: "#7c3aed" }}>{l.保留}{l.保留日 ? "（" + l.保留日.slice(5).replace("-", "/") + "〜）" : ""}{l.保留残 != null ? (l.保留残 ? "　残り " + l.保留残 + "本（ほかは基幹で解けた）" : "　基幹では全部解けた") : ""}</span>
                     {onHold && (
                       <button type="button" disabled={saving} data-lot-unhold={l.ロットID}
                         onClick={() => { if (window.confirm(l.容器接頭辞 + l.容器No開始 + "〜 の保留を解きますか？")) onHold(l.ロットID, ""); }}

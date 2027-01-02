@@ -10,6 +10,7 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); } else {
 
 const sb = { Logger: { log() {} }, JSON, Object, Number, String, Math, Date, RegExp, Array, isNaN, isFinite, Boolean, Error };
 vm.createContext(sb);
+vm.runInContext(fs.readFileSync(__dirname + '/../gas/noda_hold.js', 'utf8'), sb);
 vm.runInContext(fs.readFileSync(__dirname + '/../gas/noda_home.js', 'utf8'), sb);
 
 console.log('■ 気をつけること');

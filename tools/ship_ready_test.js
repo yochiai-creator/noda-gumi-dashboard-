@@ -10,7 +10,7 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); } else {
 
 const sb = { Logger: { log() {} }, JSON, Object, Number, String, Math, Date, RegExp, Array, isNaN, isFinite, Boolean, Error };
 vm.createContext(sb);
-['noda_ship_ready.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
+['noda_hold.js', 'noda_ship_ready.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
 
 console.log('■ 読み方');
 chk('品名 → サイズ（全角も）', sb.srdy_size_('新軽量１１８Ｌ（５０ｋｇ）ＬＰガス容器') === '50kg' && sb.srdy_size_('８７Ｌ（２０ｋｇ）ＬＰガス容器（直付）') === '20kg' && sb.srdy_size_('７１Ｌ（３０ｋｇ）　ＬＰガス容器') === '30kg' && sb.srdy_size_('新軽量47L (20kg) LPガス容器') === '20kg');

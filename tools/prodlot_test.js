@@ -68,6 +68,7 @@ function build(lotRows, locations, ranges, headRow) {
   sb.__logs = []; sb.__rows = rows; sb.__locs = locs; sb.__yardCalls = []; sb.__sheet = sheet;
   vm.createContext(sb);
   vm.runInContext(fs.readFileSync(GAS + 'noda_common_cache.js', 'utf8'), sb);
+  vm.runInContext(fs.readFileSync(GAS + 'noda_hold.js', 'utf8'), sb);
   vm.runInContext(fs.readFileSync(GAS + 'noda_prod_lot.js', 'utf8'), sb);
   sb.yardGetSpreadsheet_ = () => ss;
   sb.yardReadAllRecords_ = () => locs.map((r) => Object.assign({}, r));

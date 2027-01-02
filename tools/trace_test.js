@@ -11,7 +11,7 @@ const chk = (n, c, e) => { if (c) { pass++; console.log('  OK   ' + n); } else {
 const sb = { Logger: { log() {} }, JSON, Object, Number, String, Math, Date, RegExp, Array, isNaN, isFinite, Boolean, Error,
   Utilities: { formatDate: () => '2026-12-04' } };
 vm.createContext(sb);
-['noda_trace.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
+['noda_hold.js', 'noda_trace.js'].forEach((f) => vm.runInContext(fs.readFileSync(__dirname + '/../gas/' + f, 'utf8'), sb));
 sb.shipact_fileUrl_ = (id) => 'https://drive.google.com/file/d/' + id + '/view';
 
 console.log('■ 番号の読み方');
